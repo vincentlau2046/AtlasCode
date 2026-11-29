@@ -255,3 +255,109 @@ true + settings 模型池 iff 127.0.0.1:8999 三角色池）= RED 腿现成基�
   `docs/2026-11-28-debt-pool-schedule.md`。
 - 收口时：⑰ 销 + C'' 架构波候选新枚落池 + census ⑱+ 维持。
 - 波名候 = **W-CRASH-1**（若判词门偏好他名随双门回票定）。
+
+## §8 判词侧审视（Atlasweb-F4 §8 落盘，2026-11-30）
+
+对象 = **@a671da0d**（审计折入版；落位双验 = HEAD 链上 + 工作树 diff 0 + 文件
+sha256 前 8 **afe9e499** = 申报逐字；ecbb23e5→a671da0d delta = 工单 1 file
++41/−16 纯 doc 面，实质 spec 零变——判词门 diff 直证折入五组：§0-1/§0-3
+实址、§1-1 imports 补枚 :108、§1-2 消费者三文件、§1-3 机械兜底④+launcher③、
+§2-1 落位显文 + §2-3 枚计表口径 + §3-2 审计回票 + §4 崩窗 + §5-6/7）。
+方法 = §0 四组件 tag 考古独立复跑 + 五站逐站源级行位实勘 + §1 修形面独立枚
+（含 .tsx 全形扫）+ §2 判据/Δ 复核（制品级）+ §5 十自决 + 带账核。
+
+- **锚① 判读对象与折入保真**：a671da0d 判词侧逐字核合（sha 申报合 + delta
+  面 = 审计建议 3 全采折入，spec 零变直证）。
+- **锚② §0-1 引入窗独立复跑**：`git tag --contains` 四组件——S1 f92aea7e
+  首入 **v0.1.126** ✓（判词门 0.1.127 原预注记勘正确认）；S3b 5382d0d3 首入
+  v0.1.106 ✓；sandboxCompat 78624e4e 首入 v0.1.0 ✓；**P0-1 d3259e2e 首入
+  v0.1.8**（tag target 4be921a4 = 10-02 10:06，commit message 本身即「P0-1
+  TUI 空回合修复」+ `merge-base --is-ancestor` 直证 YES）——工单折入版
+  「v0.1.10」勘正两格**非阻**（Atlas-reveiw 直证偏差；§0-1 结论「四组件齐备
+  窗 ≥0.1.126」不受影响，P0-1 更早齐）。窗结论维持 ✓。
+- **锚③ §0-2 版本变量死复核**：0.1.131↔132 src/ 全域零 diff ✓；
+  0.1.132↔133 恰 cli.ts +22/−3（W-ISS-A 684a44db 前向清单，bare
+  `argv.length===0` 分支零触）✓——崩不随版本演进、0.1.126 起恒在形成立。
+- **锚④ §0-3 五站逐站行位实勘全合**：站 1 = cli.ts:100 TUI 支
+  `getCoreDependencies()`（P0-1 注释块逐字）+ compose.ts:**591**
+  `armKernelInjectionGuard()` 实址 + compose.ts:239-240 两 set；站 2 =
+  Messages.tsx:548 `!hideLogo` 恰行 + LogoV2（实路径
+  `src/tui/components/LogoV2/LogoV2.tsx`）:55 memo_cache_sentinel 首渲染
+  无条件 `getSandboxManager().isSandboxingEnabled()`；站 3 =
+  sandboxCompat.ts:33-35 `return getCoreDependencies().sandbox`（claim#2）；
+  站 4 = factory.ts:270-271 两 set 恰行；站 5 = injection.ts:42-50 claim
+  硬错（throw 串逐字）。死码面：utils/status.tsx :28 常量折叠
+  （`("external" as any) !== 'ant'` 恒真提前返）→ :30 getSandboxManager()
+  不可达 ✓ + main.tsx:195 死 import（getSandboxManager 全文件恰 1 行 =
+  import 行零调用）✓——boot 渲染活触点恰 LogoV2 一枚维持。
+- **锚⑤ §1-1 修形面独立枚**：两 set :270-271 + 四 imports
+  :103/:105/:108/:109 在场；factory.ts 内四名出现恰 = imports 四行 + 消费
+  两行（:270/:271）——**唯 :270-271 消费**独立直证；
+  armKernelInjectionGuard（:104 import）在 :296 getCoreDependencies 消费
+  保留自洽（B' 不删 arm）。注释锚要求与 injection.ts:5-8 三 lane 拓扑明文
+  一致。
+- **锚⑥ §1-2 fail-closed 性质**：read 门 :64-71 未注入显式抛错
+  （fail-fast）✓；:73「不注入 = DEFAULT_NOOP_SEAM 空实现，合法」明文恰
+  单行 ✓；noopSeam 真消费者三文件行位逐字（log.ts:340/:343 +
+  slowOperations.ts:122 + gitFilesystem.ts:609——实路径
+  `src/kernel/utils/git/gitFilesystem.ts`）在 compose 先注下 read 序不变 ✓；
+  守卫本体（claim :42-50 / armed reset :92-98）零触碰 ✓。
+- **锚⑦ §1-3 行为恒等依据直证**：setKernelBootstrapState :58-61 **claim 先
+  throw 后赋值**（:59 claim / :60 赋值）= 机械兜底「armed 产品序 factory
+  port 从未生效」直证 ✓；injection.ts:5-8 拓扑明文「② headless 车道
+  compose（全仓唯一装配点…保持单源）」= B' 回归 S3b 原设计意图依据在场 ✓；
+  **getKernelBootstrapState 全 src 形扫零命中**（除本体）= §5-7 零产品消费
+  者主张成立、机械兜底双重下无需降级 ✓；launcher.ts:20
+  `compose.getCoreDependencies()` compose-first（:14 P0-1 同款注释）= 无
+  factory-first 产品序旁路 ✓；bootstrapStatePort.ts:49 同一构造器导出 ✓
+  （compose :239 与 factory :270 同引用）。
+- **锚⑧ §1-4/§2-1 测试面**：kernel-state-seam.test.ts ④ factory 源文本
+  断言恰 :170 + compose 断言 :172（实标题「④ 组合根注入点在场（三 lane
+  拓扑 lane ①②，格 4a 静态面）」语义与折入版引述一致）——:170 翻转
+  `not.toContain` + :172 保留预注册成立；injection-setonce.test.ts 白名单
+  恰 :73-77（`grep -rl` 含 *.tsx 无扩展名盲区；三文件 offenders 滤表
+  :76）→ 收紧恰二成立；**末位 armed 块 :83「armed 无退路，进程内终态」
+  首 arm** = armed 互斥直证 → §2-1 腿 1/2 独立新测试文件落位显文**必要且
+  充分** ✓；④ 标题措辞同步义务（腿 2 落位显文）必要。
+- **锚⑨ §2-2 判据面**：R1 h3 × 矩阵 0.1.126/0.1.131/0.1.137（0.1.126 =
+  窗首版行为化直证）+ h3 = gate §4-7 lane 显文已兑现的 onboarding-completed
+  seeded 形现成基座 ✓；R2 h8 空 cfg 负对照 + **RED 即存活假说勘销改道呈裁
+  义务**预注册（本波判据面暂停 f4 重裁）✓；G1 同探针成活 + REPL 首帧
+  （Logo 在场 = 五站链断点直证）/ G2 h8 照旧 / G3 headless `-p` 非回归 /
+  G4 载体单点翻绿 + 旧版腿不翻绿为预期（修形只在新载体，自洽）✓。判据面
+  完整可判。
+- **锚⑩ §2-3 Δ 预注册复核**：cli.js 变不预注符号（0.1.137 先例形）✓；
+  三 web bundles 恒等——判词侧制品级直证：dist/web-contract/index.js
+  （8,074B）/ dist/web-session-runtime/index.js（103,073B）/
+  dist/web-session-runtime-execution/index.js（293,288B）三 pattern 枚计
+  全 **0/0/0** ✓；cli.js 枚计 claimKernelInjectionSlot ×4 + 二次注入 ×1 +
+  getKernelBootstrapNoopSeam ×3 = **8 = 审计枚计表逐字合**（初稿「计 1」
+  行计窄口径勘正成立——枚计表口径显文义务兑现）；carrier/package version
+  单行 + 两段式恰 1→恰 3 + fileCount 139 + 版本零嵌入 + @atlasharness
+  字面账 1 维持 + 模板形 ×2 + carry-over 锚组 7 组——预注册完整可判 ✓。
+- **锚⑪ §5 十自决复核成立**：B' 采 / C' 不采（装配面实质不相交）/ C''
+  落池 / 守卫全强度（覆盖向量消灭非豁免）/ P0-1 保持 / S4 双车道保持 /
+  noopSeam 缺省合法（非静默降级）/ 零消费者主张（锚⑦直证 + 审计④采认
+  无需降级）/ h8 呈裁义务 / 测试随修两枚——十条全闭环；带账：0.1.138 =
+  带 2 第四版，余 0.1.139 一版，0.1.139 后新鲜亲署，授权非跳门 ✓。
+- **随件三则（零阻塞）**：
+  1. **d3259e2e→v0.1.8 勘正**：§0-1「v0.1.10（Atlas-reveiw 审计 tag 直证）」
+     差两格——tag target 4be921a4 commit message 本身即「P0-1 TUI 空回合
+     修复」+ ancestor 直证；**收口文书引证以 v0.1.8 为准**（工单钉版不改，
+     Main 核验/落码引用时勘正；§0-1 结论零影响）。
+  2. **路径补全两处**：LogoV2 实路径 = `src/tui/components/LogoV2/LogoV2.tsx`
+     （§0-3 引名省子目录段）；gitFilesystem 实路径 =
+     `src/kernel/utils/git/gitFilesystem.ts`（§1-2 引名省 git/ 段）——同
+     W-STUB-1 路径补全先例族，收口文书补全。
+  3. **kernel-state-seam ④ 标题引述简写**：实标题「④ 组合根注入点在场（三
+     lane 拓扑 lane ①②，格 4a 静态面）」（§2-1 落位显文引「组合根注入点在
+     场（lane①②）」简写）——语义一致，Main 落码措辞同步时以实标题为准。
+- **报裁项：无**。
+
+**Verdict：PASS**（§0 两轮补勘定谳独立复核全合〔含 d3259e2e 判词门反证勘正
+非阻〕+ 五站行位逐字 + B' 修形面独立枚无漏 + fail-closed 性质与行为恒等依据
+直证 + 测试面落位显文必要充分 + 判据面完整含 h8 改道呈裁义务 + Δ 预注册
+制品级直证〔三 bundles 0/0/0 + cli 枚计 8 合〕+ 十自决成立 + 带账带 2 第四版
+核毕）。§3 波序照常——双门齐（审计回票已折 + 本 §8）→ f4 发双信号 → Main
+落码（§1 spec + §1-4 + §2-1）→ f4 全量核验 → gate（§2-2/§2-3）→ 0.1.138
+段 L（带 2 第四版，授权非跳门）→ T6 → 收口。
