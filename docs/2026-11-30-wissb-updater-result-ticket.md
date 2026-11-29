@@ -1,0 +1,137 @@
+# W-ISS-B 工单——#7 updater 面单源化+缓存回写 / #9 headless 拒绝可分辨 / #17 CHANGELOG 随件（0.1.134 候）
+
+> 出处：排程单 `docs/2026-11-29-iss-wave-schedule.md` §1 W-ISS-B（GitHub
+> issues #7/#9/#17，外部实验室报告 vs 0.1.127）。落码归 Main；e2e 判据；
+> 双门 = Atlasweb-F4 审视 + Atlas-reveiw 审计。波前 §0 活码重核
+> @ 2026-11-29 master `15cea8f1`（0.1.133 收口后树）。
+
+## §0 活码重核（2026-11-29 @ `15cea8f1`）
+
+| # | 面点 | 实勘 |
+|---|---|---|
+| 1 | **#7① 根因（TUI 面死区常量，真缺口）** | ① `UPDATE_PKG_SPEC = '@atlasharness/atlascode'` 硬编码 @ `src/tui/utils/updateCheck.ts:28`（消费 :39 `buildUpdateUpgradeCommand` → `npm install -g <spec>` + :171 `npm view <spec> version` 查 latest）；② MACRO 运行时 polyfill @ `src/tui/main.tsx:28–31`：`PACKAGE_URL: '@atlasharness/atlascode'` 硬编码（VERSION 已同源 `getVersion()` argv[1] 上行——同源先例在场，唯 PACKAGE_URL 未随）；③ MACRO.PACKAGE_URL 消费面 6 文件：autoUpdater.ts（:326 `npm view ${PACKAGE_URL}@<tag>` / :357 dist-tags / :449–450 install spec）+ localInstaller.ts + doctorDiagnostic.ts + nativeInstaller/installer.ts + AutoUpdater.tsx + tui/cli/update.ts（TUI update face，main.tsx :3252 `program.command('update').alias('upgrade')` 接线）——**@atlaswork 安装跑 TUI 面自动升级/doctor/install 流全部指向主面名**（镜像面遮蔽真缺口） |
+| 2 | **#7① 勘正（bin 面已自识别——issue 前提部分过时）** | cli bin `update`/`update --check`（parse.ts :955–963 接线 → `src/cli/handlers/update.ts` updateHandler :253）**自 v0.1.0 起零硬编码**（commit 26faa1c0 2026-09-29 + 31f75bd4 2026-09-30，头注明文「自识别（零硬编码包名）：自 process.argv[1] realpath 向上找最近 package.json（含 name）= 包根」）：`--check` 走 `npmViewLatest(pkg.name)`（:279），全量走 `npmChannelUpdate(pkg.name)`（:301 → `npm install -g ${name}@latest`）——**@atlaswork 安装的 bin 面本就 in-place**。issue #7 的「channel regression 覆装死通道」预测对 bin 面不成立；「死通道 frozen at 0.1.126」前提亦过时（双组织 lockstep 自 2026-11-20 镜像纪律起每版双发，@atlasharness latest = @atlaswork latest = 0.1.133）。**issue #7 回帖候选须诚实登记此勘正**（收口随件拟）；报告者 grep 所见 UPDATE_PKG_SPEC 字面 = TUI 面常量，非 bin 面行为 |
+| 3 | **#7② 缓存回写缺口（真缺口，双路径）** | `~/.atlas/update-check.json` 写方 = `UpdateCachePort`（`src/tui/utils/updateCheck.ts:78–81` 接口 + :99 `createDiskUpdateCache` + :129 `diskUpdateCache`）；读方 = statusline nudge（updateStore.ts :48 → `resolveLatestVersion` cache-first 24h TTL）。**cli updateHandler 两路径均零回写**：`--check` 支 `npmViewLatest` 查后不写（:279）；全量 npm/git 支升级成功后不写（:301/:302）——handlers/update.ts 全文件无 cache import（grep 直证）。后果：手动 update 后 nudge 状态陈旧 ≤24h 窗；issue 证据 2（2026-11-20 陈旧值存留）与代码合。TUI 面自身（resolveLatestVersion 过期重查支）有写缓存，缺口仅在 cli updateHandler 手动路径 |
+| 4 | **#9 根因（result 面不可分辨，真缺口）** | `buildResultMessage` @ `src/cli/print.ts:1523–1548`：`subtype: loopResult.terminated ? 'success' : 'error_max_turns'` + `is_error: isError \|\| !loopResult.terminated`——权限拒绝不终止 loop → terminated true → **subtype success + is_error false + exit 0**（issue #9 三信号逐字）。拒绝裁定三点（既有流）：headless ask→auto-deny（:1177「headless 无 prompt 路由：ask 决策转干净 auto-deny」）/ approvalChannel denied/expired/EOF→deny（:1304–1322，0.1.129 C1-b 通道）/ behavior==='deny'（:1349）。issue 复现 `--permission-prompts none` 命中 :1177 支。修形 = **additive 字段**（schedule 预注记：print/result 契约面） |
+| 5 | **#17 一行缺件（真缺口）** | `package.json` `files: ["dist"]`（:10–12）→ CHANGELOG.md（repo 根在盘，~289KB）不入制品——round-trip 0.1.133 tgz 134 files 无 CHANGELOG（SRI/T6 双证）。issue 附带两面**不入本波**（登记面）：GitHub Releases 停 0.1.122（release notes 发布链 = Main 面另议）；0.1.129 `--approval-channel` `.hideHelp()`（opt-in 显文既有裁定，W-ISS-C 候再议） |
+| 6 | 域界（BR-8 红线） | `src/shared/identity.ts:21` `PACKAGE_NAME = '@atlasharness/atlascode'` = **品牌串单一事实源**（UA 品牌 BR-8 面，0.1.21 收口）——**本波不动**（品牌面 vs 更新面语义分立；修形只换更新/安装/doctor 面的目标名派生源，UA/品牌串零变） |
+| 7 | 载体面 | 修形触 `src/tui/main.tsx`（polyfill）+ `src/tui/utils/updateCheck.ts`（spec 派生）+ `src/cli/handlers/update.ts`（回写）+ `src/cli/print.ts`（result 字段）+ `package.json`（files 行）→ **cli.js 变 = 打包面 → 0.1.134 候（带 1 末版）**；runtime/execution 恒等预期；fileCount 134→135（#17）Δ 预注册 |
+
+## §1 格与范围
+
+- **格 1（#7① 更新面单源化，窄形）**：TUI 面更新/安装目标名改**自识别派生**
+  ——polyfill `PACKAGE_URL` 值 = 安装根 package.json name（`resolvePackageRoot`
+  同源解析，dev 态命中 repo 包根）＋ `UPDATE_PKG_SPEC` 同源化（派生自同一
+  安装根 name，消 :28 字面）。回落形预注册：解析失败（无包根祖先）回落
+  identity `PACKAGE_NAME`（dev/异常态保守回落，行为面显文）。**域界**：
+  identity.ts 品牌串零触（§0-6）；`UPDATE_NPM_REGISTRY` 常量不动（双 org 同
+  registry）；in-place 语义 = 装哪个 org 升哪个 org（用户双组织裁定延伸：
+  本地测试统一走 @atlaswork 面 → @atlaswork 安装自升 @atlaswork）。
+  落位裁量归 Main（resolvePackageRoot 现居 cli/handlers；若 tui 面导入
+  跨域可提升 util 或内联同源 walk，判据只钉行为面）。
+- **格 2（#7② update 面缓存回写）**：cli updateHandler 两支回写——
+  `--check` 支 live 查询成功后 `cache.write({latest, checkedAtMs})`；全量
+  支升级成功后回写（`{latest: <升级后版本或 null>, checkedAtMs: now}`——
+  形面归 Main 落码裁量，判据钉「回写发生 + 内容自洽」）。失败支不写
+  （fail 静默现状维持）。port 复用 `UpdateCachePort`（注入形判据，unit
+  零真盘）。
+- **格 3（#9 additive `permission_denials` result 字段）**：result 消息
+  增 **additive** 字段 `permission_denials`（拒绝发生序数组，元素
+  `{toolName, reason}`——reason 取既有 {allowed:false, reason} 面）；
+  **零拒绝时字段缺席**（预注册：缺席 = 零拒绝，最小 wire 面）；既有字段
+  （subtype/is_error/exit/usage/…）**逐字零变**（契约面 additive-only，
+  CC 相容）；三点拒绝源（§0-4）全数入账。
+- **格 4（#17 files 一行）**：`package.json` `files: ["dist", "CHANGELOG.md"]`
+  ——fileCount 134→135 Δ 预注册；CHANGELOG.md 入制品根。
+- **格 5（非目标，防扩格）**：identity.ts 品牌串/UA 面（BR-8，零触）；
+  auto-updater 策略行为（nudge 频次/TTL/opt-in 门，零触——只换目标名）；
+  update 双通道语义（git/npm 支行为，零触）；#9 exit code/subtype 语义
+  （零触，additive-only）；GitHub Releases 发布链（另面登记）；hideHelp
+  面（登记）；issue #7 「死通道」前提（勘正登记不修——双 org lockstep
+  现状即正确）。
+
+## §2 判据格（RED 先行）
+
+1. **RED（0.1.133 制品级）**：① 双面直证——main-face 制品树 `node
+   dist/cli.js`（包根 name=@atlasharness）TUI 面消费 `@atlasharness` 字面
+   在场（dist grep `UPDATE_PKG_SPEC = "@atlasharness/atlascode"` +
+   polyfill 字面）；**mirror-face 制品树（包根 name=@atlaswork）同样指向
+   @atlasharness = 遮蔽直证**；② `update --check` 后 update-check.json
+   无回写（前照后照）；③ `-p --permission-prompts none` + 工具需批
+   prompt → result 事件**无** `permission_denials` 字段 + subtype success
+   + exit 0（issue 三信号复现）；④ tgz 无 CHANGELOG.md。
+2. **GREEN（0.1.134 制品级 + unit 判别）**：① **双面对称判据**（本波判据
+   主钉）：main-face 树（name=@atlasharness）→ 更新/安装目标
+   `@atlasharness/atlascode`；mirror-face 树（name=@atlaswork）→ 目标
+   `@atlaswork/atlascode`（镜像纪律下同 tgz 仅 name 行异 → 派生自然分叉
+   = 零镜像特判直证）；dev 树回落形显文；② `update --check` live 成功后
+   update-check.json 回写（前照后变 + 内容自洽 latest/checkedAtMs）；
+   全量支 unit 判别（注入 cache port spy + 注入 updater）；③ 拒绝路径
+   result 含 `permission_denials`（≥1 元素，toolName/reason 形）+ 零拒绝
+   面字段缺席 + 既有字段逐字对照 0.1.133 恒等；④ tgz 含 CHANGELOG.md +
+   fileCount 135。
+3. **Δ 账预注册**：cli.js 变（预期；首差面归 Main 落码后 f4 锚实勘）；
+   runtime/execution 恒等预期；carrier json 恰 version 单行（bundles 恒
+   等形特例延续）；**fileCount 134→135**；manifest = version 行 + files
+   行两行 diff。
+4. **段 L 自洽腿 + T6**：0.1.134 registry 直拉谓词 + 载体对账（W-FC-4
+   常态化形）；**双 org 行为对称腿**（mirror-face 树探针 = 格 2-① 判据
+   制品级延伸，e2e 判定单预注册）。
+
+## §3 修形定形（落码归 Main）
+
+- **候选 A（采）**：格 1 自识别窄形（resolvePackageRoot 同源/等价 walk，
+  polyfill 求值序不变量 §0-1 显文：polyfill 系普通语句 ESM import 提升
+  后执行——消费点均运行时读，加载期读 MACRO 的模块禁增）+ 格 2 回写
+  （port 注入）+ 格 3 additive 字段（缺席形）+ 格 4 files 行。五面单
+  gate 单载体。
+- **候选 B（弃）**：双 org registry 探测（查两 org 择新）——网络面扩张 +
+  in-place 语义破 + 镜像纪律对冲；弃。
+- **候选 C（弃）**：#9 exit code/subtype 语义变更（blocked→error 类）——
+  契约破坏面（additive-only 红线，CC 相容），弃；如用户后续要硬信号，
+  独立波另议（契约变更需呈批）。
+
+## §4 信号面
+
+双门齐 → 双信号（Main 落码格 1–4 / e2e 判据 §2 四格）→ gate → **0.1.134
+段 L**（带 1 末版，授权非跳门）→ 锚实勘（f4）→ T6 载体对账（含双 org
+行为对称腿）→ 收口（排程 §5 翻转 + issue #7/#9/#17 回帖候选——#7 候选
+含 §0-2 勘正显文）。
+
+## §5 审视记录（f4 逐点，2026-11-29）
+
+- **自决 1（#7 域勘正第三例）**：§0-2 勘正——bin 面自 v0.1.0 自识别，
+  issue「死通道/覆装」前提对 bin 面不成立（W-FC-2/3 域勘正先例同形）；
+  修形面收窄为 TUI 面单源化 + 回写，真缺口两件；回帖候选诚实登记勘正。
+- **自决 2（判据主钉 = 双面对称）**：镜像纪律（同 tgz 仅 name 行异）使
+  「自识别派生」可在制品级双面对称直证——main-face 树 @atlasharness ∥
+  mirror-face 树 @atlaswork，零特判零分支；比单面 grep 强一阶（字面消失
+  只证 dead 常量移除，不证派生正确）。
+- **自决 3（格 3 缺席形）**：零拒绝 = 字段缺席（非 `[]`）——最小 wire 面
+  + 与 0.1.120 usage 缺席形先例同构（缺席 = 字段不出现非 null）；判定单
+  预注册缺席/在场两态。
+- **自决 4（polyfill 求值序不变量）**：§0-1 显文随件格 1——PACKAGE_URL
+  派生须守 main.tsx 现行求值序不变量（ESM import 提升后执行；消费点运行
+  时读）；加载期读 MACRO 的模块若存在则该点改直接 import（Main 落码裁量，
+  判据面 = 行为）。
+- **自决 5（fileCount Δ）**：134→135 预注册（#17 入件）；unpackedSize
+  Δ = CHANGELOG.md 字节数量级（~289KB），非 +190B 形——T6 判读勿套
+  W-ISS-A 值。
+- **自决 6（带账）**：0.1.134 = 带 1 末版（带状账边界：0.1.135 起带 2，
+  W-ISS-C 波前再核亲署转述）。
+- **报裁项：无**（六项全自决闭环；候选 C 附带显文：#9 硬信号语义若用户
+  后续要求，独立波呈批）。
+
+## §6 验收件
+
+RED 确认 + GREEN 判定单（e2e，四格）+ 0.1.134 段 L 全链 + 锚实勘（f4）+
+T6 载体对账（双 org 对称腿）+ 排程 §5 翻转 + 收口文书（含 issue
+#7/#9/#17 回帖候选三件，#7 含勘正显文）。
+
+## §7 审计采记（Atlas-reveiw 回票，2026-11-30 折入）
+
+（候审计门回票后落档）
+
+## §8 判词侧审视（Atlasweb-F4，2026-11-30）
+
+（候审视门回票后落档）

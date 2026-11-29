@@ -82,11 +82,18 @@ tsc exit 0，零版号收口——含 G3 翻案→修正→复验弧，收口文
 
 **滚动新增（2026-11-29，W-ISS-A gate 分账① 落面）**：
 
-- **⑨ bootstrapState.ts:260 stub 违 cache 契约**（`getApiKeyFromFd =
-  (() => ({})) as any` 返 `{}` 非 `undefined` → 恒 cache 命中 → resolver
-  返 `{key:<object>, source:'OPENAI_API_KEY'}` → **auth status 恒谎报
-  loggedIn:true**，env -i + 空 HOME 亦然）。三证据链：env -i node 复现 +
+- **⑨ bootstrapState.ts 双 stub 违 cache 契约（双 stub 同修面，判词侧
+  源级复证 + f4 在盘直证 2026-11-29）**：`getApiKeyFromFd`（:260）+
+  `getOauthTokenFromFd`（:261）同 `(() => ({})) as any` 形——返 `{}`
+  非 `undefined` → 恒 cache 命中 → resolver 返垃圾对象 → **auth status
+  恒谎报 loggedIn:true**，env -i + 空 HOME 亦然；**修形须双 stub 同改**
+  （return null = #279 wave-C :247–253 在场先例），单修 api-key 留 oauth
+  半病（oauth wiring 消费点 authFileDescriptor.ts:180）。三证据链：env -i node 复现 +
   strace 31 路径零凭据读 + bun 活源 debug（fdChannel KEY len=undefined）。
+  **影响面两处（Atlas-reveiw 收口采认 2026-11-29 独立旁证补记）**：auth
+  status 谎报 loggedIn:true + setup-token 引导误报（同 env -i 条件输出
+  「Warning: You already have authentication configured via environment
+  variable or API key helper.」= 同 stub 假命中第二显形）。
   同族 = engine-gate classifier unreachable + #279 wave-C 两修（同文件
   :247–253）漏网第三枚。独立 bug 波候选，非阻 W-ISS-A。
 - **⑩ cosmetic**：W-ISS-A 修形 commit 684a44db 注释「四面注册」与

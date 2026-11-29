@@ -60,5 +60,5 @@
 | 波 | 工单 | 状态 |
 |---|---|---|
 | W-ISS-A | `docs/2026-11-29-wissa-interactive-entry-ticket.md`（双门齐版 @b38c52f6） | ✅ **收口** @2026-11-29（全链终态：双门齐→落码 684a44db→gate GATE-PASS `r-20261129-wissa-gate.md`→0.1.133 段 L（bump cecda6ae + tag 双远端 + 双 org 直发 8e94f11d/2acb6051 + round-trip 双 MATCH + SRI e51a7fca 面 `docs/sri/v0.1.133.md` @54067df0）→锚实勘 12/12（Δ 单窗 +190B 恰修形）→T6 GATE-PASS `r-20261129-wissa-t6-carrier-0133.md`（自洽腿 + 五面 Δ + 零他变恰三件）；收口文书 `docs/2026-11-29-wissa-closure.md`（含 issue #10 回帖候选 f4 拟待过目）；分账① → 挂账池 ⑨ / cosmetic → ⑩；带 1 余 0.1.134） |
-| W-ISS-B | 未出稿 | ⏳ 排程 |
+| W-ISS-B | `docs/2026-11-30-wissb-updater-result-ticket.md`（出稿版：§0 七行含 #7 域勘正——bin 面自 v0.1.0 自识别，issue「死通道」前提部分过时，真缺口 = TUI 面单源化 + cli updateHandler 缓存回写） | 🔄 **出稿已发双门**（2026-11-29：候 Atlas-reveiw 审计 §7 + Atlasweb-F4 审视 §8；判据主钉 = 双 org 行为对称腿；0.1.134 候 = 带 1 末版） |
 | W-ISS-C | 未出稿 | ⏳ 排程（波前逐件复核先行） |
