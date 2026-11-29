@@ -103,3 +103,21 @@ tsc exit 0，零版号收口——含 G3 翻案→修正→复验弧，收口文
   duration_ms/duration_api_ms/stop_reason/modelUsage 等字段缺席 +
   `as SDKMessage` cast 绕过校验；W-ISS-B 只补 permission_denials 最小
   additive，整体对齐独立候选（契约面对齐面，非阻）。
+- **⑫ NPM_DEPRECATION_MESSAGE 组织字面（W-ISS-B f4 落码核验新发现
+  2026-11-29，同 #7① 病族第三处——消息面非行动通道）**：
+  `src/tui/hooks/notifs/useNpmDeprecationNotification.tsx:10`
+  `NPM_DEPRECATION_MESSAGE = 'AtlasCode is installed via npm (npm install
+  -g @atlasharness/atlascode; …)'` 硬编码主面名——@atlaswork npm 安装的
+  TUI 启动提示指错 org（REPL.tsx:754 活消费，0.1.133 制品在位直证 = cli.js
+  byte 17320222）。**工单 §0-1 清单外**（清单口径 = MACRO.PACKAGE_URL
+  消费面 + UPDATE_PKG_SPEC，本字面系独立消息串）；同波裁定零扩格（消息
+  面纯提示、无行动通道，GREEN 主钉 strace argv 不受扰；中波扩格须重双门
+  不值）。修形候 = 模板化 `npm install -g ${UPDATE_PKG_SPEC}`（主面渲染
+  逐字不变，镜像面自正）——W-ISS-C 波前复核候选 / 独立小波候选。**连带
+  更正**：工单 §0-1 与 e2e 预注册「制品字面 3 处 = spec+polyfill+identity、
+  修后降 1」归属错——f4 制品级上下文直证（0.1.133 cli.js 恰 3 处 =
+  ①UPDATE_PKG_SPEC 定义 ②NPM_DEPRECATION_MESSAGE ③MACRO polyfill；
+  identity PACKAGE_NAME 在 cli.js **零出现**〔buildUserAgent 不经
+  PACKAGE_NAME，cli bundle 无消费者 → tree-shaken〕）；修后预期 = **2 处**
+  （deprecation 消息 + identity 经 updateCheck 回落新活），非 1——e2e
+  辅判别已发更正单（2026-11-29）。
