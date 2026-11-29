@@ -145,10 +145,13 @@ tsc exit 0，零版号收口——含 G3 翻案→修正→复验弧，收口文
   加载，侥幸良性）；**loadPluginCommands.ts:438/:874
   `isBareMode() && getInlinePlugins().length === 0` 恒 false →
   --bare 模式短路失效（marketplace 自动加载不跳过，与码注文档语义
-  偏差，非崩）**；setInlinePlugins **全仓零调用方**（「main.tsx:889
-  调用点」之说经 f4 复核不存在——两 main.tsx 零 InlinePlugins 命中）
-  → --plugin-dir inline 面 = parse.ts:32 裁登记明文的**有意死面**
-  （「--plugin-dir 选项保留为惰性数据」）。同文件 :136–139
+  偏差，非崩）**；setInlinePlugins = **调用在、效果零**（main.tsx:172 import +
+  :886 preAction 守卫支 `setInlinePlugins(pluginDir)` + :887
+  clearPluginCache 同支 → 均落 no-op stub，pluginDir 值不入状态；
+  初稿「全仓零调用方」系 f4 grep `--include="*.ts"` 排除 .tsx 盲区，
+  审计活码反证 :886 在场成立）→ --plugin-dir inline 面 = parse.ts:32
+  裁登记明文的**有意死面**（「--plugin-dir 选项保留为惰性数据」）+
+  残留调用挂 no-op（调用点去留随死面清理候选）。同文件 :136–139
   getIsRemoteMode 先例码注仍在档。**修形候**：getter 返 `[]`
   （合同形中性；行为变更显文 = --bare 短路恢复文档语义）；setter
   实写入 = 面激活决策（裁登记在案）超出 stub 修复、独立裁不入本条；
