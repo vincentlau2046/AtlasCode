@@ -79,3 +79,15 @@ tsc exit 0，零版号收口——含 G3 翻案→修正→复验弧，收口文
 **⑧**（适配器终态自动重连候选，S1 三态语义变更险面，W-FC-2 审计建议 3
 落面）——待独立波另议不排程。带内余量 **0.1.133–134 两版**（W-FC-5 零版
 号零耗）。**排程单六件使命完成（W-FC-1..5 全闭环）。**
+
+**滚动新增（2026-11-29，W-ISS-A gate 分账① 落面）**：
+
+- **⑨ bootstrapState.ts:260 stub 违 cache 契约**（`getApiKeyFromFd =
+  (() => ({})) as any` 返 `{}` 非 `undefined` → 恒 cache 命中 → resolver
+  返 `{key:<object>, source:'OPENAI_API_KEY'}` → **auth status 恒谎报
+  loggedIn:true**，env -i + 空 HOME 亦然）。三证据链：env -i node 复现 +
+  strace 31 路径零凭据读 + bun 活源 debug（fdChannel KEY len=undefined）。
+  同族 = engine-gate classifier unreachable + #279 wave-C 两修（同文件
+  :247–253）漏网第三枚。独立 bug 波候选，非阻 W-ISS-A。
+- **⑩ cosmetic**：W-ISS-A 修形 commit 684a44db 注释「四面注册」与
+  五族清单列举差一（措辞面零行为）；随次触文件顺修或独立小波，不排。
