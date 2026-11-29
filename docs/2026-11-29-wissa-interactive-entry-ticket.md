@@ -44,11 +44,24 @@
     判定单预注册**（e2e 择一并显文）。
   - 共同面：探针 env 钉凭据族 unset（审计建议 1：宿主 OPENAI_API_KEY 致
     auth status loggedIn:true——锚须凭据无关或钉 env 保确定性）；格 2
-    六面回归探针逐面 PASS。
-- **格 4（非目标，防扩格）**：launchRepl 落盘 / 全 word-leading 谓词形前向
-  （skill/task/config/open/ssh/server 等 TUI 面其余 ~46 子命令——活码核实
-  未做，后波候 + 壳波 #152 面）；install/doctor npm 形态语义修正（产品语
-  义变更独立面，W-ISS-C 候）；接缝文案本身措辞改（未列清单面维持原文案）。
+    六面回归探针逐面 PASS；**逐命令非 TTY 期望面预注册表**（判词随件②
+    折入——OAuth/prompt 流非 TTY 合法阻塞面，timeout-kill 判读须预注册
+    方机械）：
+
+    | 命令 | 非 TTY 期望面 |
+    |---|---|
+    | agents / auth status / plugin list | 自终止 exit ∈ {0,1} |
+    | install | 自终止；诚实失败码若 ∉{0,1}，以正向执行痕锚判真执行（退出值登记不阻） |
+    | doctor | 长延迟健康检查：探针窗内锚在场即 PASS；timeout 杀（124）= 期望面显文 |
+    | setup-token | OAuth/prompt 流非 TTY 合法阻塞：窗内 Welcome/Auth 首屏锚即 PASS；timeout 杀（124）= 期望面显文 |
+- **格 4（非目标，防扩格；判词随件① 枚举订正折入）**：launchRepl 落盘 /
+  全 word-leading 谓词形前向——**未前向 word-leading 全枚举（判词侧锚④
+  订正）= server / ssh / open（三族落 cli 接缝留存面，→ remote 族波/壳波
+  #152 scope 收窄至此）+ mcp(7 形)/update(upgrade)/auto-mode(3 形，gated)
+  （已在 cli 域注册面，非 seam）≈ 6 族 ~14 形**；skill/task/config 系
+  REPL slash 面非 bin 子命令，不在 seam 面（出稿版 "~46 子命令" 系误计，
+  含此三词勘正）；install/doctor npm 形态语义修正（产品语义变更独立面，
+  W-ISS-C 候）；接缝文案本身措辞改（未列清单面维持原文案）。
 
 ## §2 判据格（RED 先行）
 
@@ -62,7 +75,7 @@
    |---|---|---|---|
    | agents | ① | `active agents`（内置 agents 列举形） | exit ∈ {0,1} |
    | auth status | ① | 凭据无关 JSON 键（如 `loggedIn` 键在场形；值不判——凭据族 unset 后 false/true 均真执行） | exit ∈ {0,1} |
-   | plugin list | ① | `plugin` 列举/空装形字串 | exit ∈ {0,1} |
+   | plugin list | ① | `No plugins installed`（空装形逐字钉——审计微注记 1；有装形时锚 = plugin 列举字串，判定单登记） | exit ∈ {0,1} |
    | install | ① | `Checking installation status` | exit ∈ {0,1}（npm 形安装失败 exit 1 = 真执行痕，审计实证） |
    | doctor | ② | 健康检查输出形（Checking/检查族首屏） | 探针窗内锚在场即 PASS；退出 = 驻留/探针杀显文 |
    | setup-token | ② | Welcome/Auth 首屏形 | 同上 |
@@ -80,9 +93,11 @@
 - **候选 B（弃）**：cli 公共域 parse.ts 重新注册五族 + 结构化降级文案——
   功能不恢复（issue 主诉 = 命令应工作），且 cli 域注册面膨胀（五族全 option
   面重刻 = 大 diff）；弃。
-- **候选 C（弃）**：全 word-leading 谓词形前向——五族外 ~46 子命令活码未
-  核（handler 模块或有裁面缺件 → module-not-found 崩形），险面未证；登记
-  后波（逐件活码核实后或随壳波 #152）；弃。
+- **候选 C（弃）**：全 word-leading 谓词形前向——五族外残余 word-leading
+  形（判词侧锚④ 订正枚举 ≈6 族 ~14 形：server/ssh/open 落 seam 留存面 +
+  mcp/update/auto-mode 已注册面）活码未全核（handler 模块或有裁面缺件 →
+  module-not-found 崩形），险面未证；弃形理由 a fortiori 增强（残余面较
+  出稿版估计更小更具体）；接缝留存面收窄后归壳波 #152 scope 显文；弃。
 
 ## §4 信号面
 
@@ -108,7 +123,14 @@
   同路双环境实证 doctor/setup-token exit 124 在案）；两类分形 + 正向执行
   痕锚 + 探针 env 钉 + 判据环境形预注册全折（§1 格 3 + §2-2）。审计实证
   同时 = 候选 A 可执行面预证（TUI 支同路六命令真输出在案）。
-- **报裁项：无**（七项全自决闭环）。
+- **自决 8（判词随件①② + 审计微注记 1 采认，双门齐版定谳）**：① 格 4/
+  §3 候选 C 枚举订正（skill/task/config 系 REPL slash 面非 bin 子命令；
+  残余 ≈6 族 ~14 形非 ~46——判词侧制品级直证 + 注册面全列；#152 scope
+  收窄具体化）；② 格 3 逐命令非 TTY 期望面预注册表（OAuth/prompt 流合法
+  阻塞面 timeout 判读机械化）；③ plugin list 锚钉 `No plugins installed`
+  逐字。判词侧 §8 九锚 + sha256 回执（780eeb7d…）@74a91a3d 版实勘，§8
+  原文留档不改（W-FC-3 lane 落盘回执链同形）。
+- **报裁项：无**（八项全自决闭环）。
 
 ## §6 验收件
 
