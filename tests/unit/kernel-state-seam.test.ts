@@ -165,9 +165,12 @@ describe('S3b 切片 1 格 4b：fail-fast / 缺省语义（两态相反）', () 
     expect(getKernelBootstrapNoopSeam()).toBe(seam)
   })
 
-  test('④ 组合根注入点在场（三 lane 拓扑 lane ①②，格 4a 静态面）', () => {
+  test("④ 组合根注入点拓扑（lane② compose 在场 + lane① factory B' 缺席，格 4a 静态面）", () => {
     const factory = readFileSync(join(REPO, 'src/tui/factory.ts'), 'utf8')
-    expect(factory).toContain('setKernelBootstrapState(createKernelBootstrapStatePort())')
+    // B'（P0 崩面修形 W-CRASH-1）：factory 卸 kernel 槽重注入——缺席断言
+    // （kernel 槽单源 = compose 组合根，S3b lane② 原设计）。
+    expect(factory).not.toContain('setKernelBootstrapState(createKernelBootstrapStatePort())')
+    expect(factory).not.toContain('createKernelBootstrapStatePort')
     const compose = readFileSync(join(REPO, 'src/atlascode/compose.ts'), 'utf8')
     expect(compose).toContain('setKernelBootstrapState(createKernelBootstrapStatePort())')
     // 适配器真实现包装 bootstrapState（零行为变更单源）

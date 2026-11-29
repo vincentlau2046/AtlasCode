@@ -70,10 +70,11 @@ describe('S1 arming 点与调用点纪律（条件③⑥，源级扫描锁形）
     expect(offenders, `unexpected setSessionEnv callers: ${JSON.stringify(offenders)}`).toEqual([])
   })
 
-  test('src 内 setKernelBootstrapState 调用点穷尽：injection.ts（本体）+ compose.ts + factory.ts 外零调用者', () => {
+  test('src 内 setKernelBootstrapState 调用点穷尽：injection.ts（本体）+ compose.ts 外零调用者', () => {
     const { execFileSync } = require('node:child_process') as typeof import('node:child_process')
     const out = execFileSync('grep', ['-rl', '--include=*.ts', '--include=*.tsx', 'setKernelBootstrapState(', 'src'], { cwd: repoRoot }).toString().trim().split('\n')
-    const offenders = out.filter(f => f !== 'src/kernel/state/injection.ts' && f !== 'src/atlascode/compose.ts' && f !== 'src/tui/factory.ts')
+    // B'（P0 崩面修形 W-CRASH-1）：factory 卸 kernel 槽重注入——白名单收紧恰二。
+    const offenders = out.filter(f => f !== 'src/kernel/state/injection.ts' && f !== 'src/atlascode/compose.ts')
     expect(offenders, `unexpected setKernelBootstrapState callers: ${JSON.stringify(offenders)}`).toEqual([])
   })
 })

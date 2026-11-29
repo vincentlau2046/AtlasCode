@@ -99,15 +99,7 @@ import { settingsChangeDetector } from './utils/settings/changeDetector'
 import { getManagedSettingsDropInDir } from '../kernel/utils/settings/managedPath'
 import { getCwdState, getOriginalCwd, setCwdState } from 'src/bootstrap'
 import { getAdditionalDirectoriesForClaudeMd } from 'src/tui/bootstrapState.js'
-import {
-  setKernelBootstrapNoopSeam,
-  armKernelInjectionGuard,
-  setKernelBootstrapState,
-} from '../kernel/state/injection.js'
-import {
-  createKernelBootstrapNoopSeam,
-  createKernelBootstrapStatePort,
-} from './bootstrapStatePort.js'
+import { armKernelInjectionGuard } from '../kernel/state/injection.js'
 import { getPlatform } from '../kernel/utils/platform'
 import { getConfigDirNameForProject } from '../kernel/utils/configDir'
 import { getAtlasTempDir } from './utils/permissions/filesystem'
@@ -265,10 +257,11 @@ export function createCoreDependencies(
     getOriginalCwd: () => getOriginalCwd(),
     setCwdState: (cwd: string) => setCwdState(cwd),
   })
-  // 0.1.106 S3b 切片 1（lock-face 必答④ lane ①）：kernel/state 缝注入——
-  // 真状态实现包装 bootstrapState（零行为变更），先于 REPL 首帧消费面。
-  setKernelBootstrapState(createKernelBootstrapStatePort())
-  setKernelBootstrapNoopSeam(createKernelBootstrapNoopSeam())
+  // kernel 槽单源 = compose 组合根（S3b lane② 原设计；本根不重注，read 门
+  // fail-closed 兜底）。（P0 崩面修形 W-CRASH-1：原 :270-271 二次注入两
+  // kernel 槽 set 调用卸除——S1 守卫 armed 后 factory 首建二次 claim = 硬错，
+  // 达 REPL 渲染的 boot ≥0.1.126 必崩；本根删注后零二次注入路径，覆盖向量
+  // 消灭而非豁免。）
 
   return {
     modelProvider, // 单例，经注入窗口
