@@ -174,8 +174,9 @@ function createSortedHelpConfig(): {
  * 两 flag = provider 缺省 undefined，MAX_THINKING_TOKENS env 回落面随交互缺省
  * 一并裁）/ effort（--effort，argParser 校验 low/medium/high/xhigh/max 后透传）。
  * 裁登记（选项注册惰性数据、字段不入契约，见头注主面段）：taskBudget /
- * includePartialMessages / forkSession / enableAuthStatus / betas / workload /
- * file / chrome / agents / settingSources。
+ * includePartialMessages / enableAuthStatus / betas / workload /
+ * file / chrome / settingSources。forkSession / agents 已入契约回填
+ *（W-ISS-C C2 格 5/6，0.1.136）。
  */
 
 /**
@@ -283,6 +284,10 @@ export function buildHeadlessOptions(
     replayUserMessages:
       options.replayUserMessages === true ? true : undefined,
     agent: options.agent as HeadlessOptions['agent'],
+    // W-ISS-C C2 格 5（#14）：--fork-session 透传（仅 resume/continue 消费）
+    forkSession: options.forkSession === true ? true : undefined,
+    // W-ISS-C C2 格 6（#15）：--agents JSON 原串透传（print.ts 内联解析 fail-loud）
+    agents: options.agents as HeadlessOptions['agents'],
     disablePersistence:
       options.sessionPersistence === false ? true : undefined,
     // ── D-5b（S-4，§8.73.2）：headless 5 高频选项 + --effort 真消费映射 ──

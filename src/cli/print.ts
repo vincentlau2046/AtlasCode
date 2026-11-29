@@ -202,6 +202,12 @@ import { installStreamJsonStdoutGuard } from './streamJsonStdoutGuard'
 // pending-gated / kernel 权威超时 / 禁复用 SDK control_request 面）
 import { ApprovalStreamClosedError, StreamJsonApprovalChannel } from './approvalChannel'
 import { resolveHeadlessSystemPrompt } from './headlessPrompt'
+// W-ISS-C C2 格 6（#15，0.1.136）：--agents JSON 定义 headless 车道解析 +
+// 查找 fail-loud（内联实现：无 cli→tui import 先例〔boundaries 纪律〕，
+// engine 无 JSON agent 解析面〔本格即纵切落点〕；--agents 入 Agent 工具
+// spawn 列表 = engine 面，不在本波，回票登记）
+import { type AgentDefinition, getBuiltInAgents } from '../engine'
+import { asSystemPrompt } from 'src/shared'
 // N9-debug（user-e2e 1606 §7 项 6）：headless debug 面真 sink（shared no-op
 // 换绑 cli 域 writer；charter C-4 不动）
 import { flushDebugSink, initDebugSink, logForDebugging } from './debugSink'
@@ -245,9 +251,10 @@ export interface HeadlessOptions {
   // D-5b（S-4，§8.73.2）：headless 高频 5 选项 + --effort 真消费回填（Path B
   // registered-unmapped 核销）——Stage 1 声明。Stage 2 = buildHeadlessOptions
   // 映射（含 -file 读支，parse.ts）；Stage 3 = AgentLoopDeps/queryOneRound 引擎
-  // 面真消费（loop.ts + modelprovider chat/roles）。其余 8（taskBudget/teleport/
-  // includePartialMessages/forkSession/enableAuthStatus/workload/setupTrigger/
-  // sessionStartHooksPromise）留登记不回填。
+  // 面真消费（loop.ts + modelprovider chat/roles）。其余 6（taskBudget/teleport/
+  // includePartialMessages/enableAuthStatus/workload/setupTrigger/
+  // sessionStartHooksPromise）留登记不回填。forkSession/agents 已回填
+  //（W-ISS-C C2 格 5/6，0.1.136）。
   systemPrompt?: string
   appendSystemPrompt?: string
   fallbackModel?: string
@@ -270,6 +277,13 @@ export interface HeadlessOptions {
   // opt-in——ask 权限决断改走 stdout approval_request + stdin 决策行（形 A）。
   // flag 缺席 = 零行为变更；C1-g 互斥/限定校验在 parse.ts 启动期（fail-closed）。
   approvalChannel?: 'stream-json'
+  // W-ISS-C C2 格 5（#14，0.1.136）：--fork-session 透传（仅 --resume/--continue
+  // 时消费；engine processResumedConversation fork 分支 = fresh startup session
+  // ID + contentReplacements 播种）。flag 缺席 = undefined = 原行为零变。
+  forkSession?: boolean
+  // W-ISS-C C2 格 6（#15，0.1.136）：--agents JSON 定义（print.ts 内联解析，
+  // fail-loud；flag 缺席 = undefined = 原行为零变）。
+  agents?: string
 }
 
 // 本地窄型（result wire 消息读面；writer 支类型自明，避免与 sdkTypes 循环）
@@ -493,11 +507,122 @@ export async function connectMcpStartup(args: {
     const mcpResults = await connectAll()
     const mcpOk = mcpResults.filter(r => r.status === 'fulfilled').length
     logForDebugging(mcpConnectLine(mcpOk, mcpResults.length - mcpOk))
+    // W-ISS-C C2 格 7（#16，0.1.136）：spawn/connect 失败 stderr 显形（逐台
+    // 一行）。警告谓词二态：blockedByPolicy（③ 策略封禁，markBlocked 置位）
+    // 出 policy 句（error 串剥前缀提 reason）；其余 failed 态出 failed 句。
+    // connected/pending/disabled 不告警；run 完成语义零变（不因 dead server
+    // 阻断）。non-blocking 支（⑤ 上支）失败异步晚到无同步点 = 登记不扩。
+    for (const conn of manager.list()) {
+      if (conn.type !== 'failed') continue
+      if (conn.blockedByPolicy) {
+        const reason =
+          conn.error?.replace(
+            /^MCP server ".*" blocked by enterprise policy: /,
+            '',
+          ) ?? 'enterprise policy'
+        process.stderr.write(
+          `warning: MCP server '${conn.name}' blocked by policy (${reason}) — its tools are unavailable\n`,
+        )
+      } else {
+        process.stderr.write(
+          `warning: MCP server '${conn.name}' failed to start (${conn.error ?? 'connection failed'}) — its tools are unavailable\n`,
+        )
+      }
+    }
   }
   const mcpConnections = await buildMcpEngineConnectionsLocal(manager)
   const mcpTools = createMcpTools(mcpConnections)
   syncMcpClientRegistryLocal(manager)
   return { mcpConnections, mcpTools, nonBlocking }
+}
+
+// ── W-ISS-C C2 格 6（#15，0.1.136）：--agents 解析 + agent 查找（headless
+// fail-loud 车道）────────────────────────────────────────────────────
+
+/**
+ * --agents JSON 解析（print.ts 内联最小实现）。形：{ "<name>": { description,
+ * prompt } }。坏 JSON / 非对象 / 条目缺 string description+prompt → stderr
+ * `Error: ...` + exit 1（#15 fail-loud 销项：原行为 = 静默 no-op）。
+ * 成功 → engine AgentDefinition[]（source 'user'；getSystemPrompt 闭包捕获）。
+ * 导出 = 判别单测面（tests/unit/wissc-c2-headless.test.ts）。
+ */
+export function parseHeadlessAgentsJson(
+  agentsJson: string,
+): AgentDefinition[] {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(agentsJson)
+  } catch (error) {
+    process.stderr.write(
+      `Error: invalid --agents JSON: ${error instanceof Error ? error.message : String(error)}\n`,
+    )
+    process.exit(1)
+  }
+  if (
+    parsed === null ||
+    typeof parsed !== 'object' ||
+    Array.isArray(parsed)
+  ) {
+    process.stderr.write(
+      'Error: --agents must be a JSON object mapping agent names to {description, prompt}\n',
+    )
+    process.exit(1)
+  }
+  const definitions: AgentDefinition[] = []
+  for (const [name, value] of Object.entries(
+    parsed as Record<string, unknown>,
+  )) {
+    const def = (value ?? {}) as Record<string, unknown>
+    // 键名双形式（S1 波 #243 同语义：description 为主，whenToUse 兼容）
+    const description = def.description ?? def.whenToUse
+    if (typeof description !== 'string' || typeof def.prompt !== 'string' || def.prompt.length === 0) {
+      process.stderr.write(
+        `Error: --agents entry '${name}' must have string 'description' and non-empty 'prompt' fields\n`,
+      )
+      process.exit(1)
+    }
+    const prompt = def.prompt
+    definitions.push({
+      agentType: name,
+      source: 'user',
+      whenToUse: description,
+      getSystemPrompt: () => prompt,
+    })
+  }
+  return definitions
+}
+
+/**
+ * headless agent 系统提示词解析（#15）：agentName = --agent 优先，回落
+ * settings agent（TUI 合并序同形）；查找序 cliAgents（--agents，flag 胜，
+ * TUI builtIn→plugin→user 后写覆盖序的用户侧）→ built-ins。未知名 →
+ * stderr `Error: agent '<name>' not found (available: ...)` + exit 1。
+ * 命中 → agent 系统提示词（TUI buildEffectiveSystemPrompt 合成序：agent >
+ * custom(--system-prompt) > base 块；appendSystemPrompt 恒追加——见消费点）。
+ * 未指定 agent → undefined（prompt 选择回落 resolveHeadlessSystemPrompt 原行为）。
+ */
+async function resolveHeadlessAgentPrompt(
+  options: HeadlessOptions,
+): Promise<string | undefined> {
+  const cliAgents = options.agents !== undefined
+    ? parseHeadlessAgentsJson(options.agents)
+    : []
+  const agentName = options.agent ?? getInitialSettings().agent
+  if (!agentName) return undefined
+  const found =
+    cliAgents.find(a => a.agentType === agentName) ??
+    getBuiltInAgents().find(a => a.agentType === agentName)
+  if (!found) {
+    const available = [...getBuiltInAgents(), ...cliAgents]
+      .map(a => a.agentType)
+      .join(', ')
+    process.stderr.write(
+      `Error: agent '${agentName}' not found (available agents: ${available || '(none)'})\n`,
+    )
+    process.exit(1)
+  }
+  const prompt = await found.getSystemPrompt({})
+  return prompt.length > 0 ? prompt : undefined
 }
 
 // ── 本地 IO / 消息构造 ───────────────────────────────────────────────
@@ -1194,6 +1319,9 @@ export async function runHeadless(
   // #240（cli-debug P3）：基线行 ② 模型解析（sessionModel = --model 池头
   // 语义；未设 = 角色池头缺省）
   logForDebugging(modelLine(role, options.model ?? roleModel))
+  // W-ISS-C C2 格 6（#15）：--agent/--agents fail-loud 解析（组装前判——
+  // 坏 JSON/未知 agent 名在此 exit 1，无模型形亦可判，工单判据环境条款）
+  const headlessAgentPrompt = await resolveHeadlessAgentPrompt(options)
   const bundle = await createAgentLoopDeps({
     allowedToolsCli: options.allowedTools ?? [],
     disallowedToolsCli: options.disallowedTools ?? [],
@@ -1238,7 +1366,15 @@ export async function runHeadless(
     // systemPrompt 选择（./headlessPrompt，N11 修正语义）：--system-prompt
     // 整替；仅 --append-system-prompt = base 环境块 + append 合并（旧整替
     // 致弱模型失 agent 身份接地）；未设 = base 块（P1-C 0405 收口）。
-    systemPrompt: resolveHeadlessSystemPrompt(options),
+    // W-ISS-C C2 格 6（#15）：--agent 命中时 agent 系统提示词最高优先（TUI
+    // buildEffectiveSystemPrompt 序：agent > custom > base），append 恒追加；
+    // 未命中/未指定 = 原路径逐字（零回归锚）。
+    systemPrompt: headlessAgentPrompt
+      ? asSystemPrompt([
+          headlessAgentPrompt,
+          ...(options.appendSystemPrompt ? [options.appendSystemPrompt] : []),
+        ])
+      : resolveHeadlessSystemPrompt(options),
     thinkingConfig: options.thinkingConfig,
     // responseFormat = --json-schema 经 modelprovider toResponseFormat（结构化
     // 输出 response_format；未设 --json-schema → undefined = 非结构化）。
@@ -2090,8 +2226,10 @@ async function loadResumedMessages(
   // engine processResumedConversation = E-wave-end 组合根前向接缝调用点（TUI 走
   // sessionRestore.ts 变体，headless 一直未接线）：switchSession(resumedId) +
   // resetSessionFilePointer（转录写指针回挂被 resume 文件）+ 元数据恢复。
-  // forkSession 恒 false（headless 无 --fork-session 面；contentReplacements 播种
-  // 仅 fork 分支消费，本车道不需要）。文件缺失/空转录走上方 early-return，
+  // forkSession（W-ISS-C C2 格 5，#14，0.1.136）：--fork-session 在场 =
+  // engine fork 分支（fresh startup session ID + contentReplacements 播种 +
+  // 元数据恢复剥 worktreeSession/goal）；缺席 = false 原行为（switchSession
+  // + resetSessionFilePointer）。文件缺失/空转录走上方 early-return，
   // 行为不变（fresh session，优雅降级）。
   await processResumedConversation(
     {
@@ -2103,7 +2241,7 @@ async function loadResumedMessages(
       >[0]['messages'],
       sessionId: resumedId,
     },
-    { forkSession: false, sessionIdOverride: resumedId },
+    { forkSession: options.forkSession ?? false, sessionIdOverride: resumedId },
   )
   return conversation as unknown as Message[]
 }

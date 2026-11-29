@@ -222,6 +222,19 @@ export async function getInputPrompt(
         'Warning: no stdin data received in 3s, proceeding without it. ' +
           'If piping from a slow command, redirect stdin explicitly: < /dev/null to skip, or wait longer.\n',
       )
+      // #13 (0.1.136): the stdin stream stayed flowing and event-loop
+      // referenced, so after the result printed the process hung until the
+      // far end closed the pipe (e.g. `sleep 25 | atlas -p` exited ~25s
+      // late). Pause + unref releases the handle; pause (not destroy) keeps
+      // the fd intact for any late consumer and never raises EPIPE/EBADF.
+      // Guarded unref: bun's stdin lacks unref for already-closed //dev/null
+      // forms (net.Socket-backed pipes have it) — those forms are EOF'd and
+      // hold no event-loop reference anyway; the hang case is the held-open
+      // pipe, where unref exists.
+      process.stdin.pause()
+      if (typeof process.stdin.unref === 'function') {
+        process.stdin.unref()
+      }
     }
     return [prompt, data].filter(Boolean).join('\n')
   }
