@@ -266,6 +266,44 @@ action-stub 型活消费穷举（⑬ 孪生教训泛化）。
 - **census 候选编号顺延**：工单 §0 普查新枚原记「⑰+ 候」→ **⑰ 由
   崩面占用，census 候选自 ⑱+ 起**（落池时逐枚编号）。
 
+## 滚动销账（2026-11-30，W-CRASH-1 全链终态 @0.1.138）
+
+**⑰ 销**（P0 崩面修形全链闭环；工单
+`docs/2026-11-30-p0-tui-boot-crash-ticket.md` 三段链 ecbb23e5 → 审计折入
+a671da0d → 判词 §8 折入 66656110〔双门齐，sha fdb5dd29 逐字保持〕→ 落码
+Main **90341d69**〔B'：factory.ts 卸两 kernel 槽 set 调用 + 四失引用
+imports，arm 保留，read 门 fail-closed 承担；injection/compose/cli 零触〕
+→ f4 全量核验 PASS〔diff 逐字 + 判别四件独立进程全绿 + tsc 0 + 全量
+6360/0 EXIT=0〕→ gate **GATE-PASS** `r-20261130-wcrash1-gate.md`（R1
+h3 seeded 形 PTY 崩复刻 × 版本矩阵 0.1.126/0.1.131/0.1.137 三版同形 +
+五站 stack 制品级逐字 + h8 全空 HOME 负对照**不崩**〔存活假说加强〕+
+G1 载体成活五站断点 + G4 单点翻绿 + Δ 枚计表全组）→ 0.1.138 段 L
+（bump ba009780 + tag v0.1.138 双远端 + 双 org 直发 `b46d761b`/`cdcbc9c5`
+镜像 name-only 恰 1 + round-trip 三向 MATCH 139/139 + **cli 945a2feb
+三源同值** Δ−201B + 三 bundles 恒等 + 全树恰 3 两段式）→ SRI
+`docs/sri/v0.1.138.md` @6d92cbb7（§5 崩面修复兑现账：**≤0.1.137 用户升
+0.1.138 即恢复 TUI 可重启，「勿重启」警告解除**）→ T6 载体对账
+**GATE-PASS** `r-20261130-wcrash1-t6-carrier-0138.md`（registry 实拉双
+org：枚计表全组制品级 == gate 载体逐字 + 镜像 name-only + npm view 双
+org 直证 + SRI §1–§5 对表全合；lane 零尾项））：
+
+- **用户面终态**：TUI REPL boot 崩面（0.1.126 起）根除；现装 ≤0.1.137
+  用户升级 0.1.138 即恢复；headless `-p` 各版本本免疫维持。
+- **判词随件三则随收口归档**：① d3259e2e 首入 = **v0.1.8**（判词门 tag
+  反证定谳，落码/收口文书引用以 v0.1.8 为准）② 路径补全（LogoV2 =
+  components/LogoV2/、gitFilesystem = kernel/utils/git/）③ seam ④ 实
+  标题落码措辞以其为准。
+
+**⑱ 新枚落池（census 顺延首枚；架构波候，不排程）——kernel 组合根深
+归一（C''）**：W-CRASH-1 工单 §5-3 裁定随收口落池——B' 修形 = 覆盖向量
+消灭（factory 卸二次注入，read 门 fail-closed 兜底），但 compose/factory
+**双组合根装配面并存**的结构面维持（S3b lane② 原设计「全仓唯一装配点」
+靠纪律非靠结构保证；injection-setonce 静态守卫 + 判别单测两腿为回归网）。
+C'' = claim 归一深修（双组合根 → 单装配源结构化，B0 §7 精神禁静默跳注
+的架构级兑现）。险面：compose/factory 装配面实质不相交（C' 不采依据在
+案），归一须先勘装配面交集图谱 + 回归面预注册；架构波候选，与挂账
+⑩⑪⑮ 互斥独立，不排程待另议。
+
 **现役池余**：⑩（cosmetic cli.ts 注释差一）/ ⑪（print result 与 SDK
-schema 整体偏差）/ ⑮（MCP transport 句柄面）+ **⑰ 崩面（已排程
-0.1.138 候）** + census ⑱+ 候。带 2 余 0.1.138–139 两版。
+schema 整体偏差）/ ⑮（MCP transport 句柄面）+ **⑱（C'' 深归一，架构波
+候不排程）**。⑰ 销。带 2 余 **0.1.139 一版**（0.1.139 后需新鲜亲署）。
