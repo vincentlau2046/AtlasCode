@@ -16,7 +16,8 @@
 - S1 守卫 f92aea7e（11-21 05:22 commit）→ `git tag --contains` 首入
   **v0.1.126**（tag 11-21 07:50）。
 - claim#2 触发面 sandboxCompat 78624e4e（2026-09-29）首入 v0.1.0；
-  S3b 5382d0d3 首入 v0.1.106；P0-1 d3259e2e 首入 0.1.x 早期。
+  S3b 5382d0d3 首入 v0.1.106；P0-1 d3259e2e 首入 **v0.1.10**（Atlas-reveiw
+  审计 tag 直证）。
 - 四组件齐备窗 = **≥0.1.126**。
 
 ### §0-2 版本变量死：0.1.131↔132↔133 崩链面零 diff
@@ -30,7 +31,7 @@
 
 1. `src/atlascode/cli.ts:100` TUI 支 `getCoreDependencies()`（compose
    组合根，P0-1 d3259e2e 10-02 前置 wire = claim#1）——compose.ts:580-603
-   **先 `armKernelInjectionGuard()` 再装配注入**
+   **先 `armKernelInjectionGuard()` 再装配注入**（arm 实址 :591）
    （:239-240 `setKernelBootstrapState(createKernelBootstrapStatePort())`
    + `setKernelBootstrapNoopSeam(...)`）。
 2. REPL 渲染：`src/tui/components/Messages.tsx:548` `!hideLogo`（默认
@@ -93,8 +94,9 @@ true + settings 模型池 iff 127.0.0.1:8999 三角色池）= RED 腿现成基�
 
 - **删** :270 `setKernelBootstrapState(createKernelBootstrapStatePort())`
 - **删** :271 `setKernelBootstrapNoopSeam(createKernelBootstrapNoopSeam())`
-- **删** 随之失引用的 imports（:103/:105 两 setter + :109
-  createKernelBootstrapStatePort——若 factory 内无其他消费；Main 核验时
+- **删** 随之失引用的 imports（:103/:105 两 setter + :108
+  `createKernelBootstrapNoopSeam` + :109 `createKernelBootstrapStatePort`
+  ——四枚均唯 :270-271 消费〔Atlas-reveiw 审计补枚 :108〕；Main 核验时
   逐字确认）+ 留一行注释锚明「kernel 槽单源 = compose 组合根（S3b lane
   ② 原设计；本根不重注，read 门 fail-closed 兜底）」。
 
@@ -108,7 +110,9 @@ true + settings 模型池 iff 127.0.0.1:8999 三角色池）= RED 腿现成基�
   fail-closed 直证，非静默。
 - noopSeam：read 门 `getKernelBootstrapNoopSeam()`（:88）未注入 =
   DEFAULT_NOOP_SEAM 空实现——S3b 原设计明文「不注入 = 缺省合法」
-  （injection.ts:73-77 注释）。TUI 车道 compose 先注真缝，非缺省。
+  （injection.ts:73 明文单行）。TUI 车道 compose 先注真缝，非缺省；
+  真消费者三文件（kernel/utils/log.ts:340/:343、slowOperations.ts:122、
+  gitFilesystem.ts:609——审计补枚）在 compose 先注下 read 序不变。
 - set-once 守卫本体（armed 二次注入硬错、armed reset 硬错）**零触碰**，
   对 compose 自身回归仍设防。
 
@@ -123,6 +127,12 @@ true + settings 模型池 iff 127.0.0.1:8999 三角色池）= RED 腿现成基�
   保持单源**」——S3b 实施时 factory 重复接线即缝本体残留；S1 守卫
   （f92aea7e，B0 §7）只是让残留显形为硬错。
 - 零新守卫、零新抽象、零语义新增——纯卸除。
+- **机械兜底双重（Atlas-reveiw 审计 ④ 补强，恒等依据无需降级）**：
+  `setKernelBootstrapState` 内 claim 先 throw 后赋值 → 产品序（armed）
+  factory 的 port **从未生效过**；0.1.106–125 未 armed 期双根同构造器
+  静默覆盖亦行为恒等 → B' 行为恒等必然。
+- **第二 TUI 入口 launcher.ts 亦 compose-first 逐字（P0-1 同款）→
+  无 factory-first 产品序旁路**（审计 ③ 直证）。
 
 ### §1-4 测试面随修（预注册，非顺手）
 
@@ -142,9 +152,14 @@ true + settings 模型池 iff 127.0.0.1:8999 三角色池）= RED 腿现成基�
 1. compose-first 序（armed，compose 注入后）+ factory.getCoreDependencies
    首建 → **不抛**，`getKernelBootstrapState()` 返回即 compose 注入 port
    （同一 port 引用直证单源）。
-2. armed factory-first 序（未过 compose，reset 后直构 factory 根）→
-   build 本身不抛，首次 `getKernelBootstrapState()` **抛未注入错** =
-   序违反 fail-closed 直证。
+2. armed factory-first 序（未过 compose——fresh 态 arm 后直构 factory
+   根）→ build 本身不抛，首次 `getKernelBootstrapState()` **抛未注入错**
+   = 序违反 fail-closed 直证。**落位显文（审计建议 3）**：armed 终态
+   不可复位（armed reset = 硬错）——腿 1/2 需 armed 首注序，与既有
+   injection-setonce.test.ts 末位 armed 块同文件互斥（同进程第二次
+   armed 首注 = 硬错）→ **腿 1/2 须独立新测试文件**；连带
+   kernel-state-seam ④ 标题「组合根注入点在场（lane①②）」随 :170 翻转
+   语义反转，措辞同步（lane② compose 在场 + lane① B' factory 缺席）。
 3. un-armed 测试形（现测试车道语义）逐字不变（现两守卫单测
    injection-setonce / kernel-state-seam 语义腿维持 PASS——源文本腿按
    §1-4 翻转）。
@@ -175,8 +190,12 @@ true + settings 模型池 iff 127.0.0.1:8999 三角色池）= RED 腿现成基�
 - **cli.js 预期变**（factory.ts 入 cli bundle；删两调用+失引用 imports
   → 小负向或微 delta，**不预注符号**，0.1.137 先例形）。
 - **三 web bundles 恒等**：injection.ts + factory.ts 均不入 web bundle
-  模块图——本日 dist 直证（`claimKernelInjectionSlot|二次注入|
-  getKernelBootstrapNoopSeam` 三 bundle 计数 0/0/0，cli.js 计 1）。
+  模块图——本日 dist 直证（三 pattern 三 bundle 计 0/0/0）。**计数口径
+  显文（审计建议 2）= presence/absence 谓词 + 逐串枚计表**，禁行计
+  单一口径：Atlas-reveiw 0.1.137 制品实测 cli.js = 
+  claimKernelInjectionSlot ×4 + 二次注入 ×1 + getKernelBootstrapNoopSeam
+  ×3（枚计 8 = 行计 8）；gate/T6 复算附全组表防误判 RED（本工单初稿
+  「cli.js 计 1」系单 pattern 行计窄口径，以枚计表为准）。
 - carrier json + package.json 恰 version 单行；**全树 diff 两段式恰
   1→恰 3**（gate 期恰 1 → 段 L post-bump 恰 3）；fileCount 139 恒等。
 - 版本零嵌入（`0.1.138` cli.js 计 0）；@atlasharness 字面账计 1 维持；
@@ -187,7 +206,11 @@ true + settings 模型池 iff 127.0.0.1:8999 三角色池）= RED 腿现成基�
 1. 本工单 path-limited commit（工单 + 池档 ⑰ amendment 同 commit）+
    push 双远端。
 2. **双门**：Atlas-reveiw 审计 + Atlasweb-F4 判词 §8；双门齐后 f4 发
-   **双信号**（Main 落码 + e2e gate）。
+   **双信号**（Main 落码 + e2e gate）。审计回票（2026-11-30）：方向
+   PASS + 零必改 + 建议 3 全采折入本版 + 注记 4 实址勘正随折
+   （d3259e2e→v0.1.10 / arm :591 / 明文 :73 / 消费者三文件补枚）；
+   gate §4-2「守卫=S3b 引入」措辞以本工单三组件归因（守卫=S1
+   f92aea7e）为勘正口径，gate 单存档不改。
 3. Main 落码（§1 spec + §1-4 测试随修 + §2-1 判别单测）→ f4 全量核验
    （diff 逐字 + 单测 + tsc + 全量 tests/ 纯面）。
 4. gate（§2-2 RED/GREEN + §2-3 Δ 预注册）→ 0.1.138 段 L（f4 单点：bump
@@ -198,7 +221,8 @@ true + settings 模型池 iff 127.0.0.1:8999 三角色池）= RED 腿现成基�
 
 - 现装 0.1.133（npm-global，11-29 22:31 直证）⇒ **任何 TUI 重启即崩**
  （onboarding-completed 形；空 cfg 停留形除外）。**修复落地前勿重启
- 现役 TUI**。headless `-p` 免疫（compose 单根，永不构 factory 根）。
+ 现役 TUI**。headless `-p` 免疫（compose 单根，永不构 factory 根）；
+ ≤0.1.137 全版本均在崩窗内（0.1.126 起），headless 全版本免疫。
 - 已存活 TUI 会话（≤0.1.131 面启动）不受扰；现存 22 进程 = lane 探针
   遗存，非用户会话。
 
@@ -214,11 +238,12 @@ true + settings 模型池 iff 127.0.0.1:8999 三角色池）= RED 腿现成基�
 4. **P0-1 修形保持**：cli.ts:100 compose 前置 wire（修空回合）不动。
 5. **S4 双车道结构保持**：executionComposition「双车道单源接线」注释
    语义不扰；factory 根继续存在，仅卸 kernel 槽重注入。
-6. **noopSeam 缺省合法性**：S3b 原设计明文（injection.ts:73-77），
-   非静默降级。
+6. **noopSeam 缺省合法性**：S3b 原设计明文（injection.ts:73），非静默
+   降级；真消费者三文件在 compose 先注下 read 序不变（审计补枚）。
 7. **kernel port 零产品消费者**主张已全形扫直证（src 唯 injection.ts
-   本体；tests 消费即契约面本身）——若审计/判词门反证有漏，§1-3 行为
-   恒等依据降级为「同构造器同模块态恒等」仍成立。
+   本体；tests 消费即契约面本身）——**Atlas-reveiw 审计 ④ 采认成立且
+   无需降级**（claim 先 throw 后赋值 → factory port 产品序从未生效 +
+   0.1.106–125 未 armed 期同构造器静默覆盖亦恒等，机械兜底双重）。
 8. **h8 RED 改道呈裁义务**预注册（§2-2 R2）。
 9. **测试面两枚随修**预注册（§1-4），非顺手扩格。
 10. **带账**：0.1.138 = 带 2 第四版，余 0.1.139 一版；0.1.139 后需新鲜
