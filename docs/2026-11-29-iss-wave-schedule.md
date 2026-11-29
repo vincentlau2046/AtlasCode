@@ -59,6 +59,6 @@
 
 | 波 | 工单 | 状态 |
 |---|---|---|
-| W-ISS-A | `docs/2026-11-29-wissa-interactive-entry-ticket.md` | 🔄 双门在途（2026-11-29 出稿） |
+| W-ISS-A | `docs/2026-11-29-wissa-interactive-entry-ticket.md`（双门齐版 @b38c52f6） | 🔄 **双信号已发**（2026-11-29：审计门 = 方向 PASS + 必改 1 折 + 点核 PASS @d558995b 零悬项；判词门 = PASS 零阻格九锚 + 随件①②折；Main 落码格 1 / e2e 判据四格在途） |
 | W-ISS-B | 未出稿 | ⏳ 排程 |
 | W-ISS-C | 未出稿 | ⏳ 排程（波前逐件复核先行） |
