@@ -61,7 +61,10 @@ atlascode --help   # 别名 `atlas` 同效
 
 - **三角色模型池**（`premium` / `fast` / `small`）：`modelRoles.<role>` =
   `{ provider, model?, models?（池，水平回退序）, baseURL?, apiKey? }`；
-  `defaultRole` 选主循环默认角色（缺省 `small`）。
+  `defaultRole` 选主循环默认角色（合法值 `premium`/`fast`/`small`；未设或非法时
+  headless `-p` 车道缺省 `premium`，TUI 引导面缺省 `small`）。
+  `--model` 亦接受角色别名 `small`/`premium`/`fast`（等价该角色池；未知 ref
+  启动即报错退出，0.1.135 起）。
 - **Provider 表**：`providers.<name>` =
   `{ baseURL, apiKey, api, models: [{ id, name?, contextWindow?, maxTokens? }],
   defaultContextWindow?, defaultMaxTokens? }`；模型引用 `"<provider>/<modelId>"`。

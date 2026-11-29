@@ -196,6 +196,8 @@ export { isClientRequestTimeout, shouldRetryModelError, llmTimeoutRemediationHin
 export { ModelPoolExhaustedError, classifyRefFailure, type ModelPoolRefFailure } from './modelprovider'
 export { buildOpenAIParams } from './params'
 export { modelToRole, normalizeModelStringForAPI } from './roles'
+// W-ISS-C C1 格 1/2（#8①/#8②+#12）：--model ref 严格解析 + defaultRole 读面
+export { resolveModelRefStrict, resolveDefaultRole, type ModelRefStrictResolution } from './roles'
 
 export { extractConnectionErrorDetails, formatAPIError, getSSLErrorHint, sanitizeAPIError } from './errorUtils'
 export {

@@ -97,10 +97,17 @@ export class ModelPoolExhaustedError extends Error {
     const fix = hasQuota
       ? 'Top up your provider quota, or switch to another provider/model (settings.json modelRoles/providers, or --model), then retry.'
       : 'Check provider credentials/quota, or switch to another provider/model (settings.json modelRoles/providers, or --model), then retry.'
+    // W-ISS-C C1 格 3（#11，issue #11）：404 → /v1 定向句（消息面追加，failures
+    // 结构零变；quota_exhausted 分支文案二态不扰——404 句与 quota/credentials 句
+    // 独立叠加）。
+    const has404 = failures.some(f => f.code === 'api_error_404')
+    const fix404 = has404
+      ? ' api_error_404 often means the URL path is wrong — if the gateway serves an OpenAI-compatible API under /v1, append /v1 to the provider baseURL (settings.json providers.<name>.baseURL).'
+      : ''
     super(
       `All ${failures.length} model(s) in pool for role '${role}' failed:\n` +
         lines +
-        `\nFix: ${fix}`,
+        `\nFix: ${fix}${fix404}`,
     )
     this.name = 'ModelPoolExhaustedError'
     this.role = role

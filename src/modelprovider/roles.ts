@@ -155,14 +155,8 @@ export function getRoleModels(
   // providers 表前缀查（裸 model id → 持该 id 的 providers 表项加前缀；未知 ref
   // 原样透传 → resolveModel undefined → chat "unknown provider" 显形）。零
   // anthropic default provider 注入——池内 ref 全部来自用户 settings.json。
-  const normalizeRef = (ref: string): string => {
-    if (ref.includes('/')) return ref
-    for (const [pName, pCfg] of Object.entries(providers)) {
-      const models: any[] = (pCfg as any).models || []
-      if (models.some((m: any) => m?.id === ref)) return pName + '/' + ref
-    }
-    return ref
-  }
+  const normalizeRef = (ref: string): string =>
+    normalizeModelRefWithProviders(ref, providers)
 
   // issue #3-1（0.1.123）：pool arm 同样过 normalizeRef —— 0.1.70 H-2 只覆盖了
   // sessionModel / env / fallbackModel 三个 arm，池条目原样透传导致裸 id 命中
@@ -190,6 +184,63 @@ export function getRoleModels(
     if (!refs.includes(fb)) refs.push(fb)
   }
   return refs
+}
+
+/**
+ * providers 表前缀查单源（W-ISS-C C1 格 1 抽取）：裸 model id → 持该 id 的
+ * providers 表项加 `provider/` 前缀；带 `/` 或未知裸 id 原样透传。原为
+ * getRoleModels 内闭包，resolveModelRefStrict 需同形前缀查（工单「单源不复制」
+ * 条款）故提为模块级纯函数——行为逐字零变。
+ */
+function normalizeModelRefWithProviders(
+  ref: string,
+  providers: Record<string, unknown>,
+): string {
+  if (ref.includes('/')) return ref
+  for (const [pName, pCfg] of Object.entries(providers)) {
+    const models: any[] = (pCfg as any).models || []
+    if (models.some((m: any) => m?.id === ref)) return pName + '/' + ref
+  }
+  return ref
+}
+
+export type ModelRefStrictResolution =
+  | { kind: 'provider'; model: ResolvedModel }
+  | { kind: 'role'; role: ModelRole }
+  | { kind: 'unconfigured-role'; role: ModelRole }
+  | { kind: 'unknown' }
+
+/**
+ * W-ISS-C C1 格 1（#8①）：--model ref 严格解析（fail-fast 判别单源）。
+ * 合法集（工单 + 审计别名合法集折入）= provider ref ∪ 角色别名：
+ *  - provider ref：normalizeRef 同形前缀查后 resolveModel 命中（裸 id 命中
+ *    providers 表的归一路径同此）；
+ *  - 角色别名 {premium,fast,small}（help 明文广告面）：getRoleModel(alias)
+ *    有配 → 'role'；角色未配 → 'unconfigured-role'（定向报错形，非 unknown）。
+ *  - 其余 → 'unknown'。判别序 provider 在前（provider 与别名撞名时 provider
+ *  ref 合法性并集语义优先，避免把合法 provider ref 误报为未配角色）。
+ */
+export function resolveModelRefStrict(ref: string): ModelRefStrictResolution {
+  const providers = getEndpointConfigSource().getProviders()
+  const model = resolveModel(normalizeModelRefWithProviders(ref, providers))
+  if (model) return { kind: 'provider', model }
+  if ((MODEL_ROLES as readonly string[]).includes(ref)) {
+    const role = ref as ModelRole
+    return getRoleModel(role) !== undefined
+      ? { kind: 'role', role }
+      : { kind: 'unconfigured-role', role }
+  }
+  return { kind: 'unknown' }
+}
+
+/**
+ * W-ISS-C C1 格 2（#8②/#12）：settings.defaultRole 读面——∈ 三角色校验；
+ * 未设或非法 = 'premium'（headless 既有缺省，零回归锚 §5-2）。
+ */
+export function resolveDefaultRole(raw: unknown): ModelRole {
+  return (MODEL_ROLES as readonly string[]).includes(raw as string)
+    ? (raw as ModelRole)
+    : 'premium'
 }
 
 /** Resolve a "provider/model-id" reference to a fully-resolved model. */

@@ -171,9 +171,12 @@ import {
   getProviderContextWindow,
   getModelProvider,
   modelToRole,
+  resolveDefaultRole,
+  resolveModelRefStrict,
   toResponseFormat,
   type ModelProvider,
   type ModelRole,
+  type ModelRefStrictResolution,
 } from '../modelprovider'
 import {
   type RequiresActionDetails,
@@ -1100,6 +1103,29 @@ export async function runHeadless(
     process.exit(1)
   }
 
+  // W-ISS-C C1 格 1（#8①，issue #8）：--model 未知 ref fail-fast（组装前判，
+  // 无模型形亦可判——工单判据环境条款）。合法集 = provider ref（normalizeRef
+  // 同形前缀查 + resolveModel 命中）∪ 角色别名 {premium,fast,small}（parse.ts:776
+  // + main.tsx:917 help 明文广告面）；角色未配 = 定向报错（非 unknown 形）。
+  // modelToRole 别名直映射裁定（工单格 1 Main 采）：--model <alias> → role 直判
+  // 该 alias + sessionModel 不 pin 别名字面（见 role 判定处）——免「role 仍判
+  // 'small' 而 sessionModel 指不可解析字面」语义分叉。
+  const strictModelRef: ModelRefStrictResolution | undefined = options.model
+    ? resolveModelRefStrict(options.model)
+    : undefined
+  if (strictModelRef?.kind === 'unconfigured-role') {
+    process.stderr.write(
+      `Error: role '${strictModelRef.role}' is not configured (modelRoles.${strictModelRef.role})\n`,
+    )
+    process.exit(1)
+  }
+  if (strictModelRef?.kind === 'unknown') {
+    process.stderr.write(
+      `Error: unknown model ref '${options.model}' (no provider entry in settings.json providers table)\n`,
+    )
+    process.exit(1)
+  }
+
   const structuredIO = createStructuredIO(inputPrompt, {
     replayUserMessages: options.replayUserMessages,
   })
@@ -1153,9 +1179,17 @@ export async function runHeadless(
   // ── 权限上下文 + 工具池 + loop deps（组合根 createAgentLoopDeps，
   // W3-3b §8.74.15：①②③④⑤ 经构建器单入口，headless 行内组装块替换）──
   const hasPromptRoute = options.permissionPromptToolName === 'stdio'
+  // W-ISS-C C1 格 2（#8②+#12，issue #8/#12）：未设 --model → 读 settings
+  // defaultRole（∈ 三角色校验；未设/非法 = 'premium' 不变——零回归锚 §5-2）。
+  // 格 1 别名直映射（Main 采）：纯别名（非 provider 命中）→ role 直判该 alias；
+  // 其余合法 ref → modelToRole 既有语义逐字不变（role 判定 = 已配角色值匹配面）。
   const role: ModelRole = options.model
-    ? modelToRole(options.model)
-    : 'premium'
+    ? strictModelRef?.kind === 'role'
+      ? strictModelRef.role
+      : modelToRole(options.model)
+    : resolveDefaultRole(
+        (settings.settings as { defaultRole?: string }).defaultRole,
+      )
   const roleModel = getRoleModel(role)
   // #240（cli-debug P3）：基线行 ② 模型解析（sessionModel = --model 池头
   // 语义；未设 = 角色池头缺省）
@@ -1194,7 +1228,11 @@ export async function runHeadless(
     // 派生，未设 = 'premium' 缺省不变）
     role,
     // 会话主模型 pin（--model 池头语义；未设 = 角色池原行为）
-    sessionModel: options.model,
+    // W-ISS-C C1 格 1 别名直映射（Main 采）：纯别名形不 pin 别名字面为
+    // sessionModel（getRoleModels 池头 normalizeRef 不解析别名 → 不可解析池头），
+    // 走该角色池原序（pool head 语义保持）。provider 命中形（含别名撞 provider
+    // 名）照旧 pin 字面。
+    sessionModel: strictModelRef?.kind === 'role' ? undefined : options.model,
     disablePersistence: options.disablePersistence,
     // D-5b（S-4）：headless 5 选项 + --effort → LLM 调用真消费面（引擎链）。
     // systemPrompt 选择（./headlessPrompt，N11 修正语义）：--system-prompt
