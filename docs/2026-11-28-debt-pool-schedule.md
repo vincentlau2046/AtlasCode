@@ -103,6 +103,13 @@ tsc exit 0，零版号收口——含 G3 翻案→修正→复验弧，收口文
   duration_ms/duration_api_ms/stop_reason/modelUsage 等字段缺席 +
   `as SDKMessage` cast 绕过校验；W-ISS-B 只补 permission_denials 最小
   additive，整体对齐独立候选（契约面对齐面，非阻）。
+  **家族并记第二 producer**（W-ISS-B 收口采认审计注记 1，2026-11-30）：
+  print.ts:1924–1937 inline 致命错误 result（旧仓错误 result 逐字面，
+  error_during_execution；无模型等初始化致命形）不走 buildResultMessage，
+  permission_denials 字段缺席——发布 0.1.134 env -i 实跑 JSON 直证。即
+  「result messages always carry permission_denials」断言仅覆盖
+  completed-turn / permission-blocked 的 loop 结果面；致命错误 producer
+  零版号归 ⑪ 家族，回帖措辞已随之收窄（收口文书 §2-2）。
 - **⑫ NPM_DEPRECATION_MESSAGE 组织字面（W-ISS-B f4 落码核验新发现
   2026-11-29，同 #7① 病族第三处——消息面非行动通道）**：
   `src/tui/hooks/notifs/useNpmDeprecationNotification.tsx:10`

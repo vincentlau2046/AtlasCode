@@ -40,7 +40,7 @@ Registered, not fixed in this wave: one informational startup message (the npm-i
 
 Fixed in **0.1.134** (`@atlasharness/atlascode@0.1.134` / `@atlaswork/atlascode@0.1.134`).
 
-Result messages now always carry a `permission_denials` array (zero denials = `[]`, never absent), so a permission-blocked headless run is machine-readable instead of indistinguishable from success. Shape:
+Result messages from the headless agent loop — the completed-turn and permission-blocked faces — now always carry a `permission_denials` array (zero denials = `[]`, never absent), so a permission-blocked headless run is machine-readable instead of indistinguishable from success. One scope note: a fatal initialization error (e.g. no usable model) is emitted by a separate, pre-existing error-result producer that does not include this field; that producer is tracked separately. Shape:
 
 - Elements follow the in-tree SDK contract `SDKPermissionDenialSchema`: `{tool_name, tool_use_id, tool_input}` (snake_case triple), plus a `reason` key on the raw/JSON output face. Note: a schema-strict parse of an element strips `reason` (zod default) — the triple itself is the authoritative contract; `reason` is a debugging-face addition.
 - Collection happens at the permission-gate wrapper layer, so every deny path is accounted — verified with a real-engine run (local gateway): two different tools denied in the same turn both appear as elements with real `tool_use_id`s, and the elements pass `SDKPermissionDenialSchema.array().parse()`.
@@ -65,6 +65,7 @@ Registered, not fixed in this wave (both noted in the report): the GitHub Releas
 - **⑫ 挂账落面**：NPM_DEPRECATION_MESSAGE 组织字面（useNpmDeprecationNotification.tsx:10，消息面无行动通道，零扩格裁定）→ `docs/2026-11-28-debt-pool-schedule.md` ⑫ @bc47e824；修形候 = 模板化 `${UPDATE_PKG_SPEC}`，W-ISS-C 波前候选。
 - **瞬态观察项**（非波面）：gate 期 RED② npm 冷启动首跑查询失败（同 env 复跑成功）；镜像传播窗 try 3 ~40s。
 - **探针勘注**：只读命令走白名单不触发 ask → 需批判据探针须写操作形（判定单 §4-5 显文备查）。
+- **收口采认注记 1（审计侧，非阻，改词即关）**：致命初始化错误 result（print.ts:1924–1937 inline producer，`error_during_execution`，不走 buildResultMessage）不含 permission_denials（发布制品 env -i 实跑直证）→ §2-2 回帖措辞收窄为 loop 结果面（completed-turn/permission-blocked）+ 独立 producer 显文；该 producer 零版号并入挂账 ⑪ 家族第二枚（debt-pool 同步修订）。
 
 ## §4 带账与后链
 
