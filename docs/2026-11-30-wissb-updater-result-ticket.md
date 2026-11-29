@@ -100,8 +100,8 @@
 - **候选 A（采）**：格 1 自识别窄形（resolvePackageRoot 同源/等价 walk，
   polyfill 求值序不变量 §0-1 显文：polyfill 系普通语句 ESM import 提升
   后执行——消费点均运行时读，加载期读 MACRO 的模块禁增）+ 格 2 回写
-  （port 注入）+ 格 3 additive 字段（缺席形）+ 格 4 files 行。五面单
-  gate 单载体。
+  （port 注入）+ 格 3 additive 字段（在树权威形：三元组 + 恒在 `[]`）
+  + 格 4 files 行。五面单 gate 单载体。
 - **候选 B（弃）**：双 org registry 探测（查两 org 择新）——网络面扩张 +
   in-place 语义破 + 镜像纪律对冲；弃。
 - **候选 C（弃）**：#9 exit code/subtype 语义变更（blocked→error 类）——
@@ -184,3 +184,7 @@ T6 载体对账（双 org 对称腿）+ 排程 §5 翻转 + 收口文书（含 i
   制品字面 3 处 → 修后降 1 必要非充分。
 - **注记 6（已折 §0-4）**：buildResultMessage :1521–1549 行号精化。
 - 处置留痕毕 → 审计点核候；判词门并行在途，双门齐才双信号。
+
+## §8 判词侧审视（Atlasweb-F4，2026-11-30）
+
+（候审视门回票后落档）
