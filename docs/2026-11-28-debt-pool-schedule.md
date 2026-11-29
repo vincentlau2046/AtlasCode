@@ -243,6 +243,26 @@ action-stub 型活消费穷举（⑬ 孪生教训泛化）。
   - **用户面**：现役 TUI 会话（≤0.1.131 面启动 ×13）不受扰；**修复
     落地前勿重启现役 TUI 会话**（f4 巡检 etime 证据，2026-11-30）。
   - 判定单 `r-20261130-wstub1-gate.md` §4-2 + SRI v0.1.137 §5。
+  - **波前补勘定谳（2026-11-30 两轮；工单
+    `docs/2026-11-30-p0-tui-boot-crash-ticket.md` §0 全档，本条为指针
+    amendment，原预注记文字保留存档）**：(a) **引入窗勘正 = 0.1.126 起**
+    （f92aea7e `git tag --contains` 首入 v0.1.126——上「0.1.127 入版」
+    勘正一格；版本变量死：0.1.131–133 崩链面零 diff，恰 cli.ts W-ISS-A
+    面非崩链）；(b) **「实机 ×13 存活实例」勘销 = e2e 探针遗存**（/proc
+    cwd `/tmp/atlasweb-e2e-*` + ATLAS_CONFIG_DIR 重定向空 cfg 直证，非
+    用户实机）；**判别变量 = boot 是否达 REPL transcript 渲染**（h3
+    onboarding-completed seeded 形 = 必崩〔lane §4-7 显文已兑现〕/ h8
+    空 cfg 停留形 = 存活假说负对照待验）；**机制五站源码直证**（cli:100
+    compose arm+inject claim#1 → Messages.tsx:548 !hideLogo 默认渲染 →
+    LogoV2.tsx:55 memo-sentinel 首渲染无条件 → sandboxCompat:34 factory
+    首建 :270-271 两 kernel 槽二次注入 → injection.ts:44 armed+consumed
+    硬错）；**用户面实然级**：现装 0.1.133（11-29 22:31 直证）⇒ TUI
+    重启必崩、headless -p 免疫、修复落地前勿重启。**修形 = B'（采）**：
+    factory.ts 卸两 kernel 槽 set 调用单文件改形，fail-closed 由既有
+    read 门（getKernelBootstrapState fail-fast / noopSeam 缺省合法）
+    承担，injection.ts/compose.ts/cli.ts 零触；C' 不采（compose/factory
+    装配面实质不相交，回归面不可控）；C'' 深归一 = 架构波候新枚。工单
+    已出稿，双门（Atlas-reveiw 审计 + Atlasweb-F4 判词 §8）流程中。
 - **census 候选编号顺延**：工单 §0 普查新枚原记「⑰+ 候」→ **⑰ 由
   崩面占用，census 候选自 ⑱+ 起**（落池时逐枚编号）。
 
