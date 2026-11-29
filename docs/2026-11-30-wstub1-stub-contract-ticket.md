@@ -46,18 +46,32 @@
   getCachedClaudeMdContent（yoloClassifier.ts:414）/ getSdkAgentProgressSummaries
   Enabled（LocalAgentTask.tsx:403 + resumeAgent.ts:253）/ getLastApiCompletion
   Timestamp（sideQuery.ts:218 NaN 算术面）/ getCurrentTurnTokenBudget +
-  getBudgetContinuationCount（REPL.tsx:2735/:2798/:2802，TOKEN_BUDGET gate 门后）/
-  registerHookCallbacks（hook 注册 sink no-op 面）/ waitForScrollIdle（await 零效面）/
-  getSessionCounter（init.ts:8 死 import 候）。**零活消费澄清**：isReplBridgeActive =
-  peerBridge.ts:51 自有真实现（bootstrap 枚仅注释引用）；getPromptId /
-  getSessionCronTasks = engine 侧「整砍」注释（零活）。
+  getBudgetContinuationCount（REPL.tsx:2735/:2798/:2802 + attachments.ts:3389 +
+  Spinner.tsx:234，TOKEN_BUDGET gate 门后）/ registerHookCallbacks（hook 注册
+  sink no-op 面：loadPluginHooks:148/:206 + sessionFileAccessHooks:155）/
+  waitForScrollIdle（await 零效面）/ getSessionCounter（`src/tui/entrypoints/
+  init.ts:8` 死 import 候）。**零活消费澄清**：isReplBridgeActive =
+  peerBridge.ts:51 自有真实现（bootstrap 枚仅注释引用）。〔出稿原「getPromptId /
+  getSessionCronTasks = engine 整砍注释零活」系误判——审计勘正：TUI 孪生文件
+  活消费在案（throw-face/垃圾落盘），已折格 7——⑬ 孪生/注释面判死须活码穷举
+  教训复演二例。〕
+- **action-stub 族（审计注记 1，census getter-only 盲区）**：`(() => ({}))` 非
+  getter 型有活 TUI 消费全 no-op——regenerateSessionId（clear/conversation.ts:183）
+  / markPostCompaction ×3 / handlePlanModeTransition ×4 / clearBetaHeaderLatches /
+  setStatsStore / setUseCoworkPlugins ×4 / resetSdkInitState / handleAutoMode
+  Transition / clearInvokedSkills（clear/caches.ts:105）/ markScrollActivity
+  （ScrollBox.tsx:107）/ clearRegisteredPluginHooks ×2——按 §5-1 setters 面激活
+  口径不入本波；**closure 时 pool ledger 单列「action-stub 族」账**。
+  〔消费点增补（审计建议 3）：getSdkAgentProgressSummariesEnabled 另有
+  AgentTool.ts:282；getCurrentTurnTokenBudget 另有 attachments.ts:3389 /
+  Spinner.tsx:234。路径补全：messages.ts:5444 = `src/tui/utils/messages.ts`。〕
 - **⑫ 活码**：`useNpmDeprecationNotification.tsx:10` 全串在位（含
   `npm install -g @atlasharness/atlascode` 字面段）；消费链 = REPL.tsx:754
   `useNpmDeprecationNotification()` hook 调用（⑫ 档消费引用合）；模板源 =
   `src/tui/utils/updateCheck.ts:54` `export const UPDATE_PKG_SPEC`（W-ISS-B 单源
   活体）。
 
-## §1 波内容（六格修形 spec，全单文件族 = bootstrapState.ts 例外格 6）
+## §1 波内容（七格修形 spec，全单文件族 = bootstrapState.ts 例外格 6）
 
 | 格 | 池项 | 修形（逐字） | 语义 |
 |---|---|---|---|
@@ -67,6 +81,7 @@
 | 4 | ⑭伴 | :152 `getLastAPIRequest` → `(() => null) as any` | Feedback.tsx:212 payload 诚实 null（现态 `{}` 垃圾对象） |
 | 5 | ⑯ | :114 `getCodeEditToolDecisionCounter` + :115 `getCommitCounter` + :162 `getPrCounter` → `(() => null) as any` | throw-face 消除 → 意图中立 no-op（`null?.add`）；:273/:274 同文件先例形 |
 | 6 | ⑫ | useNpmDeprecationNotification.tsx:10 消息字面段模板化：`npm install -g @atlasharness/atlascode` → `` npm install -g ${UPDATE_PKG_SPEC} ``（import 自 updateCheck.ts） | 主面渲染产物逐字不变（运行时拼接同值）；@atlaswork 安装面自正（镜像 org 自报本名）；REPL.tsx:754 消费零触 |
+| 7 | 普查勘正（审计必改 2 折入裁） | :265 `getSessionCronTasks` → `(() => []) as any`；:163 `getPromptId` → `(() => null) as any`；:278 `getScheduledTasksEnabled` → `(() => false) as any` | 三枚契约已定（array ∥ string\|nullish ∥ boolean）= 惰性哨兵形同 ⑬ 判据：cronScheduler.ts:345 `for…of` + cronTasks.ts:288 `.map` 现态 `{}` 非迭代 = 门后 throw-face（feature('AGENT_TRIGGERS') 默认 off；门开时 truthy `getScheduledTasksEnabled` 使 start() 恒 enable → 1s tick 未捕获 TypeError 复现）；sessionStorage.ts:1029 `getPromptId() ?? undefined` truthy 穿透 → transcript JSONL `"promptId":{}` 垃圾（**无门核心持久化路径**）；setters :212/:266/:267 不动（面激活界） |
 
 **范围外显文**：§0 普查新枚（⑰+ 候）本波零触，closure 时落池；⑪/⑮ 维持不排；
 ⑩ cosmetic（atlascode/cli.ts 注释差一）不同文件族不折。
@@ -90,14 +105,22 @@
 - **格 6**：RED = @atlaswork 安装 TUI 启动提示指错 org（字面 `npm install -g
   @atlasharness/atlascode` 实录，0.1.136 制品在位）；GREEN = 同形提示自报本名 +
   主面渲染**逐字不变**（运行时拼接同值）；制品级 = cli.js `@atlasharness` 字面账
-  3 → **2**（UPDATE_PKG_SPEC 定义 + MACRO polyfill；deprecation 模板化后组织字面
-  不再独立出现）。
-- **Δ 账预注册**：cli.js 变（TUI 源码入 bundle）量级 = 六格单行改（小负向或小正向，
+  **2 → 1**（0.1.136 实测基线 = identity `PACKAGE_NAME` 单枚 + deprecation 全串
+  两枚〔审计直证 offset 5737/17326565〕；UPDATE_PKG_SPEC 已于 W-ISS-B 0.1.134
+  去字面化——出稿「3→2」系 0.1.133 前旧账转录勘误，W-FC-2「跨版对账预告须先核
+  基线在盘形态」教训复演登记；模板化后仅 identity 单枚留存）。
+- **格 7**：RED = 判别单测直证 truthy 现态 `for (const t of getSessionCronTasks())`
+  throw + `getSessionCronTasks().map` throw + `getPromptId() ?? undefined` = `{}`
+  穿透形 + FEATURE_AGENT_TRIGGERS=true env 形 tick TypeError 复现；GREEN =
+  `[]` 迭代/.map no-throw（gate-on env 形）+ transcript promptId 零垃圾
+  （undefined 落盘省略形）+ `getScheduledTasksEnabled()` false 形 start() 不
+  auto-enable（诚实惰性）。
+- **Δ 账预注册**：cli.js 变（TUI 源码入 bundle）量级 = 七格单行改（小负向或小正向，
   不预注符号）；三 web bundles 恒等预期；carrier 恰 version 单行；fileCount 139
-  恒等；零 .d.ts；全树 diff = cli.js + 两 version 行 + 格 6 源文件（useNpm
-  DeprecationNotification.tsx 不入 bundle 面则全树 diff 恰 3——以实测为准预注册
-  口径）；**Δ 非单窗法**（TUI 源码散布 mid-bundle，0.1.134 先例）→ 全树 diff +
-  carry-over 锚组（0.1.136 五组维持计不变）+ 版本零嵌入 + 字面账（上）。
+  恒等；零 .d.ts；**全树 diff 恰 3 = cli.js + package.json version + carrier
+  version 单行**（0.1.136 T6 同形口径定稿——七格源文件皆入 cli bundle，pack 无
+  src）；**Δ 非单窗法**（TUI 源码散布 mid-bundle，0.1.134 先例）→ 全树 diff +
+  carry-over 锚组（0.1.136 五组维持计不变）+ 版本零嵌入 + 字面账（格 6）。
 - 判别单测新件入 tests/（不入 pack）。
 
 ## §3 波序与载体
@@ -121,3 +144,12 @@ gate → 0.1.137 段 L（bump/tag/双远端/npm 双 org 直发/round-trip/SRI）
    格 6 增 import + 模板段；净向凭实测）——自决采。
 7. **格 4 无 e2e 腿**（不可 e2e 显文，单测判据充分）——自决采。
 8. **⑩/⑪/⑮/新枚不折**——维持池档。
+9. **审计回票折入（@回票轮）**：必改 1（格 6 字面账 3→2 勘正为 2→1，基线 = 审计
+   registry 直测两枚，UPDATE_PKG_SPEC 已 0.1.134 去字面化——出稿旧账转录勘误）+
+   必改 2（getPromptId/getSessionCronTasks「零活」误判勘正 + 三枚契约哨兵形折入
+   格 7：getSessionCronTasks→[]、getPromptId→null、getScheduledTasksEnabled→false
+   ——契约已定非真值语义未定，同 ⑬ 判据）——自决采。建议 1（Δ 全树 diff 恰 3
+   定稿）/ 建议 2（路径行号精确化）/ 建议 3（census 消费点增补）/ 注记 1（action-stub
+   族 closure 时 pool ledger 单列账）——自决采。注记 2/3 复核确认收档。
+10. **census 方法论注记**：本波普查仅覆盖 getter 型 = 系统性盲区（审计注记 1
+   直证）——后续 census 须含 action-stub 型活消费穷举（⑬ 孪生教训泛化）。
