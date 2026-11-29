@@ -47,20 +47,31 @@
 
 ## §1 C1 格与范围（0.1.135 候 = 模型车道/错误面三件）
 
-### 格 1（#8①）--model 未知 ref fail-fast
+### 格 1（#8①）--model 未知 ref fail-fast（**审计必改 2 折入：别名合法集**）
 
 - **触面**：`src/modelprovider/roles.ts`（新增导出 `resolveModelRefStrict(ref)`：
   normalizeRef 同形前缀查 + resolveModel，单源不复制）+ `src/cli/print.ts`
   （composition 处判别）。
-- **修形**：`options.model` 存在且 `resolveModelRefStrict(options.model) ===
-  undefined` → stderr `Error: unknown model ref '<ref>' (no provider entry in
-  settings.json providers table)` + 进程退出非 0（headless 与 TUI 组装前
-  同判——TUI 面同病同修，/model 显示面不受扰）。normalizeRef 命中 providers
-  表的裸 id = 合法路径（resolve 成功即过）。
+- **修形**：`options.model` 存在且非法 → 进程退出非 0。**合法集（审计折入）**
+  = provider ref ∪ role alias {premium, fast, small}：
+  - provider ref：normalizeRef 后 `resolveModel` 命中 = 合法；
+  - role alias（help 明文广告 `--model 'small'/'premium'`，parse.ts:776 +
+    main.tsx:917 实勘）：`getRoleModel(alias)` 有配 = 合法；**角色未配 →
+    定向报错** `role '<alias>' is not configured (modelRoles.<role>)`（非
+    unknown ref 形）；
+  - 其余 → stderr `Error: unknown model ref '<ref>' (no provider entry in
+    settings.json providers table)` + 退出非 0。
+  - **modelToRole 别名直映射建议**（Main 可裁）：'premium'→'premium' 等
+    直映射，免 alias 放行后 role 仍判 'small' 而 sessionModel 指 premium
+    模型的语义分叉；若不采，判据须显文钉现行为（role 判定 = 已配角色值
+    匹配面）。
+  - normalizeRef 命中 providers 表的裸 id = 合法路径（resolve 成功即过）。
 - **判据（RED 先行）**：RED 0.1.134 制品 `--model 'ghost-provider-xyz/m1'`
   -p → exit 0 无警告、经 settings 池成功（fail-open 直证）；GREEN → 退出
-  非 0 + 报错含 ref 字面。零回归腿：`--model <合法 ref>` 行为逐字不变；
-  未设 --model 零变。
+  非 0 + 报错含 ref 字面。零回归腿（**审计折入扩**）：`--model <合法 ref>`
+  行为逐字不变 + **三别名形各一**（'small'/'premium'/'fast' 已配形照常
+  通过，helps-text 锚）；未设 --model 零变。判据环境：无模型/seeded 引擎
+  二择显文（fail-fast 腿在组装前判，无模型形亦可判）。
 
 ### 格 2（#8② + #12）主循环 role 尊重显式 defaultRole
 
@@ -101,23 +112,31 @@
 - **判据**：dummy 引擎 `sleep 25 | atlas -p '…'`：RED result ~turn 终印后
   exit 挂至 ~25s（EOF 门直证）；GREEN → result 印后 ~即刻 exit 0。
   `/dev/null` 形零回归；有数据管道形（真管道输入）零回归。
+  **判据环境（审计建议①折入）**：**无模型形可直判**——无模型 `-p` ~3s
+  出 error result 后挂至 EOF 即 RED 形（免真引擎 seeded 面）。
 - **TUI 车道 main.tsx:805 同形 = 登记不修**（交互进程生命周期语义异，
   §5-4）。
 
-### 格 5（#14）--fork-session headless 接线
+### 格 5（#14）--fork-session headless 接线（**审计必改 1 折入：契约字段不在，三处触面**）
 
-- **触面**：`src/cli/print.ts:2055-2068`（processResumedConversation opts）+
-  HeadlessOptions.forkSession 透传核（parse.ts:177 面已在）；`--continue`
-  路径同 seam 一并核（§5-5）。
-- **修形**：opts 改 `{ forkSession: options.forkSession ?? false,
-  sessionIdOverride: resumedId }`；engine/session/restore.ts:131-170 fork
-  支原样消费（保留 fresh startup session ID + 不挂原链）。无 resume/continue
-  时 --fork-session = no-op 合法（help 文案「use with --resume or
-  --continue」）。
+- **触面（审计勘正折入，原工单「单点接线」不成立）**：`HeadlessOptions`
+  **无 forkSession 字段**（print.ts:222-269 契约头；parse.ts:177 恰为
+  裁登记清单「字段不入契约」——原引用行恰证其不在）。修形触面**三处**：
+  ① `src/cli/print.ts` HeadlessOptions 增 `forkSession?: boolean`；
+  ② `src/cli/parse.ts` buildHeadlessOptions 映射回填（并同步裁登记注释
+  移出 forkSession）；③ `src/cli/print.ts` ~:2060-2072
+  processResumedConversation opts 接 `options.forkSession ?? false`。
+  flag 注册面 parse.ts:718 + main.tsx:912 已在（无需动）。
+- **修形**：engine/session/restore.ts:131-170 fork 支原样消费（保留
+  fresh startup session ID + 不挂原链）。无 resume/continue 时
+  --fork-session = no-op 合法（help 文案「use with --resume or
+  --continue」）；`--continue` 路径同 seam 一并核（§5-5）。
 - **判据**：RED（0.1.134）`-r <id> --fork-session` 改写实验 →
   result.session_id == 原 id + 原会话 resume 可见改写（issue 99 形）；
   GREEN → fork run session_id ≠ 原 id + 原会话 resume 内容不变（原链
   保真直证）。零回归腿：无 --fork-session resume = 行为逐字不变。
+  **判据环境（审计建议①折入）**：**既有 session 无模型形可判**（error
+  result 亦带 session_id——session_id 断言免真引擎）。
 
 ### 格 6（#15）headless --agent/--agents 接线 + fail-loud
 
@@ -135,6 +154,9 @@
   身份回复 exit 0（静默忽略直证）；GREEN → 回复带 TELLER-MARK（agent
   prompt 生效直证）。未知 agent 名腿 → 退出非 0 + 报错含 agent 名。
   零回归腿：未设 --agent → 主 agent 行为逐字不变。
+  **判据环境（审计建议①折入）**：TELLER-MARK 腿**须真引擎**（seeded
+  HOME + 网关，W-FC-2 / W-ISS-B 建议 2 同形显文）；未知 agent 名腿在
+  组装前判 = 无模型形可判。
 
 ### 格 7（#16）MCP spawn 失败 stderr 显形
 
@@ -142,14 +164,20 @@
 - **修形**：阻塞支 `await connectAll()` 后逐台失败（rejected results ∥
   manager.list() 非 connected 非 disabled 态）→ stderr
   `warning: MCP server '<name>' failed to start (<reason>) — its tools are
-  unavailable`（逐台一行）。**resilience 保真锚**：run 完成语义零变
-  （不因 dead server 阻断）。non-blocking 支（MCP_CONNECTION_NONBLOCKING）
-  = 登记不扩（失败异步晚到，§5-7）；stream-json init `mcp_servers` 状态
-  字段 = 候选 B 不入本波（SDK 契约面独立议）。
+  unavailable`（逐台一行）。**警告谓词二态（审计建议②折入）**：
+  manager.list() 非 connected 集含 **blocked（策略封禁）** ∥ failed/pending
+  ——统一「failed to start」会误标策略面；预注册谓词 = 仅真 spawn/connect
+  失败出 failed 句，blocked 出另句（`blocked by policy (<reason>)`）或
+  过滤不告警（Main 择一，判据随定形钉）。**resilience 保真锚**：run 完成
+  语义零变（不因 dead server 阻断）。non-blocking 支
+  （MCP_CONNECTION_NONBLOCKING）= 登记不扩（失败异步晚到，§5-7）；
+  stream-json init `mcp_servers` 状态字段 = 候选 B 不入本波（SDK 契约面
+  独立议）。
 - **判据**：broken-mcp.json 形（command=definitely-not-exist-cmd-xyz +
   --strict-mcp-config）：RED → 零警告 exit 0（静默直证）；GREEN → stderr
   含 warning 行（含 server 名）+ run 照常完成 exit 0（工具缺席语义不变）。
-  零回归腿：健康 MCP server 形零警告。
+  零回归腿：健康 MCP server 形零警告。**判据环境（审计建议①折入）**：
+  **无模型形可判**（警告面 stderr 直读，免真引擎）。
 
 ## §3 信号面
 
@@ -212,9 +240,27 @@
   ModelPoolExhaustedError 404 文案 / forkSession 透传 / agents 解析与
   未知报错 / stdin 超时支停流（可测面内）。
 
-## §7 审计采记（Atlas-reveiw 回票折入）
+## §7 审计采记（Atlas-reveiw 回票折入，2026-11-30）
 
-（待审计门回票后补）
+- **审计轮 1**（对出稿 @6af1d3ca）：判定 = **方向 PASS + 必改 2 + 建议 2 +
+  注记 5**。三处域勘正主体逐行核真成立（含 0.1.134 发布制品三 web
+  bundles grep modelprovider/roles **0 命中** = Δ 恒等预期独立支持）。
+- **必改 1 → 格 5 折入**：HeadlessOptions 无 forkSession 字段（print.ts
+  契约头 + parse.ts:177 裁登记清单实证，f4 复核确认）——修形触面改三处
+  （契约字段 + parse 回填 + opts 接线）。
+- **必改 2 → 格 1 折入**：--model help 明文广告 role alias（parse.ts:776/
+  main.tsx:917 实勘，f4 复核确认）——合法集扩 = provider ref ∪ role
+  alias；别名未配定向报错；零回归腿补三别名形；modelToRole 直映射 =
+  Main 可裁（不采则判据钉现行为）。
+- **建议 2① → 各格判据环境预注册折入**（#13/#16 无模型直判、#14 既有
+  session 无模型形、#15 TELLER-MARK 真引擎显文、#11 dummy server）。
+- **建议 2② → 格 7 折入**：警告谓词二态（blocked ∥ failed 分句或过滤，
+  Main 择一）。
+- **注记①（收口时点）**：#8② 回帖措辞须避免「override 自动生效」宣称
+  （生效前提 = 角色被咨询）；README 缺省偏差 doc-face 同帖登记。
+- **注记②**：行号微差（fork 调用 ~:2060-2072 / connectMcpStartup 阻塞支
+  ~:485-489）不影响判据。
+- **注记④⑤**：§5 十条自决采认 + 波拆 C1/C2 合理。
 
 ## §8 判词侧审视（Atlasweb-F4 §8 落盘）
 
