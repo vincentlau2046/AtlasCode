@@ -60,5 +60,5 @@
 | 波 | 工单 | 状态 |
 |---|---|---|
 | W-ISS-A | `docs/2026-11-29-wissa-interactive-entry-ticket.md`（双门齐版 @b38c52f6） | ✅ **收口** @2026-11-29（全链终态：双门齐→落码 684a44db→gate GATE-PASS `r-20261129-wissa-gate.md`→0.1.133 段 L（bump cecda6ae + tag 双远端 + 双 org 直发 8e94f11d/2acb6051 + round-trip 双 MATCH + SRI e51a7fca 面 `docs/sri/v0.1.133.md` @54067df0）→锚实勘 12/12（Δ 单窗 +190B 恰修形）→T6 GATE-PASS `r-20261129-wissa-t6-carrier-0133.md`（自洽腿 + 五面 Δ + 零他变恰三件）；收口文书 `docs/2026-11-29-wissa-closure.md`（含 issue #10 回帖候选 f4 拟待过目）；分账① → 挂账池 ⑨ / cosmetic → ⑩；带 1 余 0.1.134） |
-| W-ISS-B | `docs/2026-11-30-wissb-updater-result-ticket.md`（折入版：出稿 @07a9ddbc + 审计回票折 §7——方向 PASS + 必改 1 格 3 形面改在树权威 SDKPermissionDenialSchema 三元组+恒在 `[]` 形〔出稿 `{toolName,reason}`+缺席形撤回〕+ 建议 2/3 折 + 注记 4→挂账 ⑪） | 🔄 **审计回票已折，候点核 + 判词门**（2026-11-29：判词门并行在途；双门齐才双信号；0.1.134 候 = 带 1 末版） |
+| W-ISS-B | `docs/2026-11-30-wissb-updater-result-ticket.md`（**双门齐版**：出稿 @07a9ddbc → 审计折 @a9171e70 → 点核顺修 @d89d83cd → 判词 §8 落盘〔sha 94e9fe34…判词门 PASS 九锚 + 随件三则〕+ 随件折入） | 🔄 **双信号已发**（2026-11-29：审计门 = 方向 PASS + 必改 1 折 + 点核 PASS 零悬项；判词门 = PASS 九锚 + 随件三则折；Main 落码格 1–4 / e2e 判据四格在途；0.1.134 候 = 带 1 末版） |
 | W-ISS-C | 未出稿 | ⏳ 排程（波前逐件复核先行） |
