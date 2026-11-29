@@ -8,7 +8,8 @@
     "atlascode": "dist/cli.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "CHANGELOG.md"
   ],
   "exports": {
     "./package.json": "./package.json",

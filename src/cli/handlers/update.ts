@@ -33,9 +33,15 @@
  *     npm 通道 registry 查询失败（P-1 未 publish 期）→ 明示"无远端可查"，exit 1。
  */
 import { execFile, type ExecFileOptions } from 'node:child_process'
-import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
+import {
+  diskUpdateCache,
+  resolveInstallRootPackage,
+  type InstallRootPackage,
+  type UpdateCachePort,
+} from '../../shared/index.js'
 
 /**
  * 本 @types/node 版本 ExecFileOptions 不含 stdio（CommonOptions 面）——
@@ -80,42 +86,12 @@ function execFileResult(
 }
 
 /**
- * 自 process.argv[1] realpath 向上找"含 name 的最近 package.json"= 包根。
- * 返回包根 + 包名 + 版本（版本缺省 'unknown'）。零硬编码包名（self-identifying）。
+ * 包根自识别（W-ISS-B 格 1：walk 本体提升 shared/installRoot 单源——tui 面
+ * UPDATE_PKG_SPEC / MACRO.PACKAGE_URL 派生与本 handler 共用同一 walk，镜像
+ * 纪律下双 org 安装各自派生目标名）。语义逐字不变（原 resolvePackageRoot）。
  */
-export function resolvePackageRoot(): {
-  root: string
-  name: string
-  version: string
-} | null {
-  let current: string
-  try {
-    current = dirname(realpathSync(process.argv[1] ?? ''))
-  } catch {
-    return null
-  }
-  for (let dir = current; ; dir = dirname(dir)) {
-    const pkgPath = join(dir, 'package.json')
-    if (existsSync(pkgPath)) {
-      try {
-        const pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) as {
-          name?: string
-          version?: string
-        }
-        if (typeof pkg.name === 'string' && pkg.name.length > 0) {
-          return {
-            root: dir,
-            name: pkg.name,
-            version: typeof pkg.version === 'string' ? pkg.version : 'unknown',
-          }
-        }
-      } catch {
-        // 不可解析 package.json —— 继续向上找
-      }
-    }
-    if (dir === dirname(dir)) break // 到文件系统根
-  }
-  return null
+export function resolvePackageRoot(): InstallRootPackage | null {
+  return resolveInstallRootPackage()
 }
 
 function readVersion(root: string): string {
@@ -248,10 +224,40 @@ async function npmChannelUpdate(name: string): Promise<void> {
 export type UpdateOptions = {
   /** 仅报告版本（npm view / git 本地版本），不拉取不重建（H6 前向接缝核销）。 */
   checkOnly?: boolean
+  /**
+   * W-ISS-B 格 2：更新检查缓存 port 注入（unit 判别零真盘；缺省 = 真盘
+   * ~/.atlas/update-check.json diskUpdateCache）。回写失败静默不阻塞主流程。
+   */
+  updateCache?: UpdateCachePort
+  /** W-ISS-B 格 2：registry 查询注入（unit 判别零真网；缺省 = 真 `npm view`）。 */
+  npmViewLatest?: (name: string) => Promise<string | null>
+  /** W-ISS-B 格 2：npm 升级器注入（unit 判别零真网；缺省 = 真 `npm install -g`）。 */
+  npmUpdate?: (name: string) => Promise<void>
+  /** W-ISS-B 格 2：通道判定注入（unit 判别；缺省 = 安装根 .git 探测）。 */
+  installChannel?: 'git' | 'npm'
+}
+
+/**
+ * W-ISS-B 格 2：更新检查缓存回写（best-effort——写失败静默不阻塞 update
+ * 主流程；latest=null 语义 = 检查无数据，缓存 < 24h 抑制 nudge 反复打网，
+ * 与 UpdateCacheEntry 契约同形）。失败支不写（fail 静默现状维持）。
+ */
+async function recordCacheWrite(
+  cache: UpdateCachePort,
+  latest: string | null,
+): Promise<void> {
+  try {
+    await cache.write({ latest, checkedAtMs: Date.now() })
+  } catch {
+    // 回写失败 = 静默（update 主流程已完成/进行中，不因缓存败而报错）
+  }
 }
 
 export async function updateHandler(options: UpdateOptions = {}): Promise<void> {
   const { checkOnly = false } = options
+  const cache = options.updateCache ?? diskUpdateCache
+  const viewLatest = options.npmViewLatest ?? npmViewLatest
+  const runNpmUpdate = options.npmUpdate ?? npmChannelUpdate
 
   const pkg = resolvePackageRoot()
   if (!pkg) {
@@ -263,7 +269,10 @@ export async function updateHandler(options: UpdateOptions = {}): Promise<void> 
     return
   }
 
-  const isGit = existsSync(join(pkg.root, '.git'))
+  const isGit =
+    options.installChannel !== undefined
+      ? options.installChannel === 'git'
+      : existsSync(join(pkg.root, '.git'))
   const channel = isGit ? 'git' : 'npm'
   process.stderr.write(
     `AtlasCode update：安装根 ${pkg.root}（${pkg.name}，当前版本 ${pkg.version}，通道 ${channel}）\n`,
@@ -276,7 +285,7 @@ export async function updateHandler(options: UpdateOptions = {}): Promise<void> 
         `git 通道：本地版本 ${pkg.version}。拉取最新请运行 \`atlas update\`（git pull --ff-only + bun install + build）。\n`,
       )
     } else {
-      const latest = await npmViewLatest(pkg.name)
+      const latest = await viewLatest(pkg.name)
       if (latest === null) {
         process.stderr.write(
           `npm 通道：registry 查询失败（\`npm view ${pkg.name} version\` 非零）——P-1 未 publish 期本地常态，无远端可查。\n`,
@@ -284,6 +293,8 @@ export async function updateHandler(options: UpdateOptions = {}): Promise<void> 
         process.exitCode = 1
         return
       }
+      // W-ISS-B 格 2：live 查询成功后回写缓存（nudge 读面 24h 内免重复打网）
+      await recordCacheWrite(cache, latest)
       if (semverGt(latest, pkg.version)) {
         process.stderr.write(
           `npm 通道：发现更新 ${pkg.version} → ${latest}。运行 \`atlas update\` 升级。\n`,
@@ -296,8 +307,20 @@ export async function updateHandler(options: UpdateOptions = {}): Promise<void> 
   }
 
   if (isGit) {
+    // git 通道（源码自升级）不回写 npm 检查缓存——registry latest 与源码
+    // 通道无涉，回写反而注入失真值（裁量显文：nudge 面对源码安装维持现状）。
     await gitChannelUpdate(pkg.root)
   } else {
-    await npmChannelUpdate(pkg.name)
+    await runNpmUpdate(pkg.name)
+    if (process.exitCode === 1) {
+      // 升级失败（npmChannelUpdate 失败支置 exitCode=1 返回，不抛）→ 不回写
+      //（格 2 失败支不写；刚升级失败的 latest 无 nudge 价值，缓存维持旧值）。
+      return
+    }
+    // W-ISS-B 格 2：npm 通道升级成功后回写缓存（输出面零变更）——latest 取
+    // registry 权威值（查询瞬时失败 = null 负缓存语义，抑制刚升级后的 nudge
+    // 24h，自洽）。
+    const latest = await viewLatest(pkg.name)
+    await recordCacheWrite(cache, latest)
   }
 }

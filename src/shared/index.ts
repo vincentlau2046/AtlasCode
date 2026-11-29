@@ -258,3 +258,22 @@ export {
   getActiveProductDefinition,
   type ProductDefinition,
 } from "./ProductDefinition"
+
+// W-ISS-B 格 1（issue #7①）：安装根自识别单源（argv[1] 上行 walk）——tui 面
+// UPDATE_PKG_SPEC / MACRO.PACKAGE_URL 派生与 cli bin 面 updateHandler 共用。
+export {
+  resolveInstallRootPackage,
+  type InstallRootPackage,
+} from "./installRoot"
+
+// W-ISS-B 格 2（issue #7②）：更新检查缓存 port 族（自 tui/utils/updateCheck
+// 提升——cli bin 面 updateHandler 回写与 tui nudge 读面共用同一 port）。
+export {
+  UPDATE_CHECK_CACHE_TTL_MS,
+  createDiskUpdateCache,
+  diskUpdateCache,
+  getUpdateCachePath,
+  isUpdateCacheFresh,
+  type UpdateCacheEntry,
+  type UpdateCachePort,
+} from "./updateCache"

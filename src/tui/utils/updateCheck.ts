@@ -15,19 +15,44 @@
  * semver 比较 / 缓存新鲜度 = 纯函数；缓存与 `npm view` 皆经**可注入 seam**
  * （cache port + fetchLatest）——测试注内存 fake cache + fake fetch，零网络/零真盘。
  */
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
 import { execFileNoThrowWithCwd } from '../../kernel/utils/execFileNoThrow.js'
-import { getAtlasConfigHomeDir, isEnvTruthy } from '../../kernel/utils/envUtils.js'
+import { isEnvTruthy } from '../../kernel/utils/envUtils.js'
 import { gt } from '../../kernel/utils/semver.js'
+import {
+  PACKAGE_NAME,
+  UPDATE_CHECK_CACHE_TTL_MS,
+  diskUpdateCache,
+  isUpdateCacheFresh,
+  resolveInstallRootPackage,
+  type UpdateCacheEntry,
+  type UpdateCachePort,
+} from '../../shared/index.js'
+
+// W-ISS-B 格 2：缓存 port 族提升至 shared/updateCache（cli bin 面 updateHandler
+// 回写与 tui nudge 读面共用同一 port；域边界 cli 禁入 tui/kernel，shared = 唯一
+// 共同叶子）——此处 re-export 保面（既有消费方 updateStore/tests 零 diff）。
+export {
+  createDiskUpdateCache,
+  diskUpdateCache,
+  getUpdateCachePath,
+  isUpdateCacheFresh,
+  UPDATE_CHECK_CACHE_TTL_MS,
+  type UpdateCacheEntry,
+  type UpdateCachePort,
+} from '../../shared/updateCache.js'
 
 /** registry 恒 npmjs（0.1.43 npmmirror CN 只读坑教训固化；B-2 命令行 registry 段必在场）。 */
 export const UPDATE_NPM_REGISTRY = 'https://registry.npmjs.org'
-/** 包 spec（单一事实源 = npm 发布名；与 MACRO.PACKAGE_URL 同源）。 */
-export const UPDATE_PKG_SPEC = '@atlasharness/atlascode'
-/** 24h 磁盘缓存（低频版本检查，避免每次启动打 registry；B-1 缓存过期语义可测）。 */
-export const UPDATE_CHECK_CACHE_TTL_MS = 24 * 60 * 60 * 1000
+/**
+ * 包 spec（W-ISS-B 格 1，issue #7①：安装根 package.json name 自识别派生——
+ * 与 cli bin 面 updateHandler 同源 walk（shared/installRoot）；解析失败回落
+ * identity PACKAGE_NAME（dev/异常态保守回落，行为面显文）。镜像纪律下
+ * @atlaswork 安装自动派生 @atlaswork 目标名（in-place 语义，零特判）。
+ * 与 MACRO.PACKAGE_URL 同源（tui/main.tsx polyfill 即取本常量）。
+ */
+export const UPDATE_PKG_SPEC =
+  resolveInstallRootPackage()?.name ?? PACKAGE_NAME
 /** 版本检查超时（ms）——有界，永不阻塞 session（B-1 检查失败静默面）。 */
 const UPDATE_CHECK_TIMEOUT_MS = 5_000
 
@@ -66,67 +91,7 @@ export function isAutoUpdateOptedIn(
   return settings?.autoUpdate === true
 }
 
-// ── 缓存 port（可注入 seam：真盘默认 + 测试注内存 fake，unit 层无真盘纪律）────
-
-/** 缓存条目（磁盘 JSON 形状；latest=null 表检查失败，亦缓存以免失败态反复打网）。 */
-export interface UpdateCacheEntry {
-  latest: string | null
-  checkedAtMs: number
-}
-
-/** 缓存 port——抽象磁盘读写，测试注内存 fake（unit 无真盘）。 */
-export interface UpdateCachePort {
-  read(): Promise<UpdateCacheEntry | null>
-  write(entry: UpdateCacheEntry): Promise<void>
-}
-
-/** 缓存文件路径（~/.atlas/update-check.json；dir 注入供测试/非常规 home）。 */
-export function getUpdateCachePath(dir?: string): string {
-  const root = dir ?? getAtlasConfigHomeDir()
-  return join(root, 'update-check.json')
-}
-
-/** 缓存新鲜判定（纯函数；B-1 缓存过期语义：now- checkedAtMs < TTL 才用缓存）。 */
-export function isUpdateCacheFresh(
-  checkedAtMs: number,
-  nowMs: number,
-  ttlMs: number = UPDATE_CHECK_CACHE_TTL_MS,
-): boolean {
-  return nowMs - checkedAtMs < ttlMs
-}
-
-/** 真盘缓存 port（fs/promises 异步，autoUpdater.ts 同源 idiom；读/写失败 = 静默不阻塞）。 */
-export function createDiskUpdateCache(dir?: string): UpdateCachePort {
-  return {
-    async read(): Promise<UpdateCacheEntry | null> {
-      try {
-        const raw = await readFile(getUpdateCachePath(dir), 'utf8')
-        const parsed = JSON.parse(raw) as Partial<UpdateCacheEntry>
-        if (
-          (parsed.latest === null || typeof parsed.latest === 'string') &&
-          typeof parsed.checkedAtMs === 'number'
-        ) {
-          return { latest: parsed.latest, checkedAtMs: parsed.checkedAtMs }
-        }
-        return null
-      } catch {
-        return null
-      }
-    },
-    async write(entry: UpdateCacheEntry): Promise<void> {
-      try {
-        const root = dir ?? getAtlasConfigHomeDir()
-        await mkdir(root, { recursive: true })
-        await writeFile(getUpdateCachePath(dir), JSON.stringify(entry), 'utf8')
-      } catch {
-        // 缓存写失败 = 静默（不阻塞 session）
-      }
-    },
-  }
-}
-
-/** 缺省真盘缓存 port（~/.atlas）。 */
-export const diskUpdateCache: UpdateCachePort = createDiskUpdateCache()
+// ── 缓存 port：族本体已提升 shared/updateCache（见顶部 re-export）──────────
 
 /**
  * B-1：解析 latest 版本（缓存优先 + 过期重查 + 失败静默）。

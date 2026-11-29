@@ -1291,7 +1291,25 @@ export async function runHeadless(
     hasPromptRoute ? onPermissionPrompt : undefined,
   )
 
-  const checkPermission: PermissionGate = async (tool, input) => {
+  // ── W-ISS-B 格 3（issue #9）：权限拒绝记账 ──
+  // 收集点 = PermissionGate wrapper 层 verdict.allowed === false 全量记账
+  //（审计建议 3：三拒绝源——headless auto-deny / 审批通道 denied·expired·
+  // EOF / SDK prompt 路由 behavior deny——为样例锚非完备枚举，wrapper 层
+  // 收口防漏）。形面 = 在树唯一权威 SDKPermissionDenialSchema（kernel/
+  // entrypoints/sdk/coreSchemas.ts）三元组 snake_case {tool_name,
+  // tool_use_id, tool_input} + reason 附加键（zod 默认 strip：emit/raw-JSON
+  // 消费面可达、权威 parse 消费面被 strip = 非缺陷，语义钉 emit 面）。
+  // tool_use_id 缺省回落 ''（显文钉值防歧义）；tool_input 非对象退化边 →
+  // 保守空对象形（权威 schema tool_input = record，实路径 effectiveInput
+  // 恒对象形）。result 面恒在（零拒绝 = []，见 buildResultMessage）。
+  const permissionDenials: Array<{
+    tool_name: string
+    tool_use_id: string
+    tool_input: Record<string, unknown>
+    reason?: string
+  }> = []
+
+  const routePermissionVerdict: PermissionGate = async (tool, input) => {
     // 单次重建门（createPermissionGate 决策体单一事实源；构建点读
     // tpcRef.current = 活 TPC，工具面 getAppState 活读）
     const gate = createPermissionGate(tpcRef.current, {
@@ -1349,6 +1367,24 @@ export async function runHeadless(
       if (decision.behavior === 'deny') {
         return { allowed: false, reason: decision.message }
       }
+    }
+    return verdict
+  }
+
+  // wrapper（格 3 收口）：路由裁定后记账——allowed===false 全量入册（含
+  // 直拒面最终 return verdict 分支），verdict 本体逐字透传（行为零变更）。
+  const checkPermission: PermissionGate = async (tool, input, callContext) => {
+    const verdict = await routePermissionVerdict(tool, input)
+    if (verdict.allowed === false) {
+      permissionDenials.push({
+        tool_name: (tool as { name: string }).name,
+        tool_use_id: callContext?.toolUseId ?? '',
+        tool_input:
+          input !== null && typeof input === 'object' && !Array.isArray(input)
+            ? (input as Record<string, unknown>)
+            : {},
+        ...(verdict.reason !== undefined ? { reason: verdict.reason } : {}),
+      })
     }
     return verdict
   }
@@ -1538,6 +1574,11 @@ export async function runHeadless(
       num_turns: loopResult.turns,
       result: resultText,
       usage: aggregated.usage,
+      // W-ISS-B 格 3（issue #9）：permission_denials 恒在（零拒绝 = []，非
+      // 缺席）——在树权威 SDKResultSuccess/ErrorSchema 已声明必填；元素形 =
+      // SDKPermissionDenialSchema 三元组 + reason 附加键（语义钉 emit/
+      // raw-JSON 面，权威 parse 面 strip）。既有字段逐字零变（additive-only）。
+      permission_denials: permissionDenials,
       ...(aggregated.totalCostUsd !== undefined
         ? { total_cost_usd: aggregated.totalCostUsd }
         : {}),

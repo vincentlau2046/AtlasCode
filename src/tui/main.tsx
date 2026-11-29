@@ -11,6 +11,7 @@ const ensureKeychainPrefetchCompleted: any = () => Promise.resolve();
 //    (~65ms on every macOS startup)
 import { profileCheckpoint, profileReport } from '../kernel/utils/startupProfiler.js';
 import { getVersion, restrictedBypassError, setRestrictedMode } from 'src/engine';
+import { UPDATE_PKG_SPEC } from './utils/updateCheck.js';
 // §8.74.23（npm 通道 + 自动更新接线）：PACKAGE_URL 供 tui/utils/autoUpdater 的
 // TUI 自检端点（`npm view ${MACRO.PACKAGE_URL}@<tag> version` + installGlobalPackage
 // `npm i -g ${MACRO.PACKAGE_URL}`）——缺此字段时版本检查静默失败（现补）。
@@ -21,12 +22,19 @@ import { getVersion, restrictedBypassError, setRestrictedMode } from 'src/engine
 // resolveCliVersion 语义；'0.0.0' 回落明示未知）。~20 处 MACRO.VERSION 消费点
 // （banner/autoUpdater/userAgent/telemetry/heapDump…）均经此 polyfill 读同一源。
 //
+// PACKAGE_URL 同源化（W-ISS-B 格 1，issue #7①）：原硬编码 '@atlasharness/atlascode'
+// 字面在 @atlaswork 镜像安装下使 TUI 面更新/安装/doctor 流全部指向主面名——
+// 现取 UPDATE_PKG_SPEC（tui/utils/updateCheck：安装根 package.json name 自识别
+// 派生，shared/installRoot 同源 walk；解析失败回落 identity PACKAGE_NAME）。
+// 镜像纪律下 @atlaswork 安装自动派生 @atlaswork 目标名（in-place，零特判）。
+//
 // 求值序不变量：此赋值是普通语句，ESM import 提升 → 所有 import 求值后才执行。
-// 当前 MACRO.VERSION 消费点均在运行时（渲染/事件处理）读，非模块加载期，故安全；
-// 新增「加载期读 MACRO.VERSION」的模块须改直接 import getVersion()，勿依赖此 polyfill。
+// 当前 MACRO.VERSION/PACKAGE_URL 消费点均在运行时（渲染/事件处理）读，非模块
+// 加载期，故安全；新增「加载期读 MACRO」的模块须改直接 import（getVersion() /
+// UPDATE_PKG_SPEC），勿依赖此 polyfill。
 (globalThis as any).MACRO = {
   VERSION: getVersion(),
-  PACKAGE_URL: '@atlasharness/atlascode',
+  PACKAGE_URL: UPDATE_PKG_SPEC,
 };
 
 profileCheckpoint('main_tsx_entry');
