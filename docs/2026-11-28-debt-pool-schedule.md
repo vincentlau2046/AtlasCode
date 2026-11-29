@@ -128,14 +128,29 @@ tsc exit 0，零版号收口——含 G3 翻案→修正→复验弧，收口文
   PACKAGE_NAME，cli bundle 无消费者 → tree-shaken〕）；修后预期 = **2 处**
   （deprecation 消息 + identity 经 updateCheck 回落新活），非 1——e2e
   辅判别已发更正单（2026-11-29）。
-- **⑬ getInlinePlugins 数组契约 stub 违约（W-ISS-C 判词门独立枚 ⑧，
-  2026-11-30；⑨ 家族同谱系第五枚）**：`src/tui/bootstrapState.ts:133`
-  `getInlinePlugins = (() => ({})) as any`——契约 = 数组而 stub 返 `{}`。
-  双消费腿：pluginLoader.ts:3191 `inlinePlugins.length > 0`（`{} > 0` =
-  false **侥幸良性**）∥ spawnUtils.ts:67 `for (const d of inlinePlugins)`
-  （**可达即 TypeError: not iterable**——可达路径 = buildInheritedCliFlags
-  spawnUtils.ts:33 → swarm PaneBackendExecutor，实勘归 bug 波）。同文件
-  :136–139 getIsRemoteMode 码注即同族先例（truthy stub 危害显文 +
-  「Must default to boolean false」修形在场）；spawnUtils.ts:18「inlinePlugins
-  面未落」裁除登记 = stub 有意但类型违约。修形候 = `(() => [])` 或类型化
-  导出。非阻 W-ISS-C（七格面零触）；bug 波候选。
+- **⑬ inlinePlugins 契约违约（--plugin-dir 接线死面 + --bare 短路失效）
+  —— 2026-11-30 审计勘正 + f4 独立复核合流改判；原判词门锚⑧ TypeError
+  可达链不成立作废（⑨ 家族同谱系第五枚）**：`src/tui/bootstrapState.ts:133`
+  `getInlinePlugins = (() => ({})) as any` + **:202 `setInlinePlugins`
+  同为 `(() => ({})) as any`（no-op setter，stub 对）**——契约 = 数组而
+  getter 返 `{}`。**勘正一（原可达链作废）**：TypeError 腿所属
+  `src/tui/utils/swarm/spawnUtils.ts`（:66-67 `for...of`）**全仓零
+  importer**（绝对/相对双 grep 穷举零命中）= 死代码不可达；活
+  buildInheritedCliFlags = `src/swarm/spawnUtils.ts:63`（:18 明言
+  getInlinePlugins 裁除不消费），PaneBackendExecutor 实址
+  backends/PaneBackendExecutor.ts:33 导入的即此活件——原
+  「buildInheritedCliFlags → PaneBackendExecutor」TypeError 链不经过
+  stub 消费面。**勘正二（真缺陷面改判）**：活消费者三处——
+  pluginLoader.ts:3188-3191 `{}.length > 0` 恒 false（inline 支永不
+  加载，侥幸良性）；**loadPluginCommands.ts:438/:874
+  `isBareMode() && getInlinePlugins().length === 0` 恒 false →
+  --bare 模式短路失效（marketplace 自动加载不跳过，与码注文档语义
+  偏差，非崩）**；setInlinePlugins **全仓零调用方**（「main.tsx:889
+  调用点」之说经 f4 复核不存在——两 main.tsx 零 InlinePlugins 命中）
+  → --plugin-dir inline 面 = parse.ts:32 裁登记明文的**有意死面**
+  （「--plugin-dir 选项保留为惰性数据」）。同文件 :136–139
+  getIsRemoteMode 先例码注仍在档。**修形候**：getter 返 `[]`
+  （合同形中性；行为变更显文 = --bare 短路恢复文档语义）；setter
+  实写入 = 面激活决策（裁登记在案）超出 stub 修复、独立裁不入本条；
+  死文件 tui/utils/swarm/spawnUtils.ts 清理候选。非阻 W-ISS-C
+  （七格面零触）；bug 波候选。
