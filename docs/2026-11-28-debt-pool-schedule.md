@@ -128,3 +128,14 @@ tsc exit 0，零版号收口——含 G3 翻案→修正→复验弧，收口文
   PACKAGE_NAME，cli bundle 无消费者 → tree-shaken〕）；修后预期 = **2 处**
   （deprecation 消息 + identity 经 updateCheck 回落新活），非 1——e2e
   辅判别已发更正单（2026-11-29）。
+- **⑬ getInlinePlugins 数组契约 stub 违约（W-ISS-C 判词门独立枚 ⑧，
+  2026-11-30；⑨ 家族同谱系第五枚）**：`src/tui/bootstrapState.ts:133`
+  `getInlinePlugins = (() => ({})) as any`——契约 = 数组而 stub 返 `{}`。
+  双消费腿：pluginLoader.ts:3191 `inlinePlugins.length > 0`（`{} > 0` =
+  false **侥幸良性**）∥ spawnUtils.ts:67 `for (const d of inlinePlugins)`
+  （**可达即 TypeError: not iterable**——可达路径 = buildInheritedCliFlags
+  spawnUtils.ts:33 → swarm PaneBackendExecutor，实勘归 bug 波）。同文件
+  :136–139 getIsRemoteMode 码注即同族先例（truthy stub 危害显文 +
+  「Must default to boolean false」修形在场）；spawnUtils.ts:18「inlinePlugins
+  面未落」裁除登记 = stub 有意但类型违约。修形候 = `(() => [])` 或类型化
+  导出。非阻 W-ISS-C（七格面零触）；bug 波候选。

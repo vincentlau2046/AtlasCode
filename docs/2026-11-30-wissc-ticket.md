@@ -264,4 +264,113 @@
 
 ## §8 判词侧审视（Atlasweb-F4 §8 落盘）
 
-（待判词门回票后补）
+对象 = **@329add7a**（出稿 6af1d3ca → 审计轮 1 折入 329add7a——判词门对
+折入后终版判；§0 活码复核 @18d22791，src 面与 0df47434 同源——判词实勘
+即此树）。方法 = 七根面逐件源级实勘 + 域勘正三处独立复核 + 审计折入四项
+独立复核（不背书门）+ 判据面/十自决/Δ 预注册/带账核 + 判词门独立枚扫描。
+
+- **锚① C1 三根面全实证**：print.ts:1156–1158 `: 'premium'` 单点硬编码
+  （:1193–1195 组合根 role 注入 + 注释「未设 = 'premium' 缺省不变」逐字）
+  + src/engine/loopDeps.ts:253 `config.role ?? 'premium'`（随件② 前缀微
+  差）+ **config.role 全仓零 setter**（grep 零命中——loopDeps 缺省面
+  不可达坐实）；roles.ts:178–181 双臂不对称（sessionModel
+  `refs=[normalizeRef(ref),...rolePool]` fail-open ∥ envModel 单臂
+  fail-loud——同文件内 fail-fast 先例即自决 3 依据）；bootstrapState.ts
+  :122–131 defaultRole 唯消费（TUI 显示面，`|| 'small'` 显示缺省与主循环
+  premium 缺省并存的分裂面 = 格 2 根因旁证）；modelprovider.ts:91–109
+  二态 Fix（quota/credentials）+ classifyRefFailure :118–126
+  404→`api_error_404` 无定向提示。
+- **锚② C2 四根面全实证**：dispatch.ts:218–225 超时支
+  `off('data', onData)` 后 stdin flowing/referenced 仍在（exit 门 = EOF
+  直证；warn 文案在场）；print.ts:2055–2068 `{ forkSession: false }`
+  硬编码 + 注释「headless 无 --fork-session 面」与 main.tsx:912 flag
+  注册（help 文案「use with --resume or --continue」逐字）**矛盾坐实**；
+  TUI 面 sessionRestore.ts:435 `!opts.forkSession` 消费 + engine/
+  session/restore.ts:131–170 fork 支全在（contentReplacements 播种 +
+  worktree/goal 剥离 + 元数据恢复）= **缺口 = headless 接线单点**成立；
+  parse.ts:285 `agent` 仅透传 + print.ts `options.agent/agents` 零消费
+  （grep 无命中）+ main.tsx:1648–1673 TUI 全套（parseAgentsFromJson +
+  合并序 + 未知 agent **debug-gated** 警告——TUI 本身即 fail-静默对照，
+  格 6 fail-loud 为行为升格非照搬）；print.ts:489–493 阻塞支失败仅
+  `logForDebugging(mcpConnectLine(…))`（debug-gated 不可见）+
+  non-blocking 支 `void connectAll()` 登记面在场。
+- **锚③ 域勘正三处独立复核成立**：#8② override 非丢弃 = role 未咨询
+  （loadSettingsFromFlag→合并→small 池生效，主循环 role 单点未及——
+  与 #12 同根同面）；#12 非迭代序 = 单点硬编码（迭代序措辞无对应代码
+  形）；#14 = TUI 在场 headless 缺（接线单点，非 no-op 缺陷）。
+- **锚④ 判据面采认**：七格 RED/GREEN + 零回归腿全在；格 2 生效直证腿
+  （坏 baseURL 必败显形）= small 池被咨询的巧验形；格 4 exit 门直证
+  （sleep 25 形）+/dev/null 与有数据管道双零回归腿；格 5 改写实验
+  （fork id ≠ 原 id + 原链保真双断言）；格 6 TELLER-MARK + 未知名
+  fail-loud 腿；格 7 broken-mcp.json 静默直证 + resilience 保真锚
+  （run 照常完成 exit 0）。
+- **锚④b 审计折入四项独立复核（判词门不背书门，四点全核真）**：①
+  必改 1（格 5 三处触面）——HeadlessOptions 契约头（print.ts:222–269）
+  **零 forkSession 字段**实读（D-5b 码注自供状：forkSession 列「其余 8
+  …留登记不回填」清单）+ parse.ts 裁登记头注同列（「字段不入契约」清单
+  含 forkSession）——出稿「单点接线」不成立、三处触面（契约字段 + parse
+  回填 + opts 接线）勘正成立；② 必改 2（格 1 别名合法集）——
+  parse.ts:775–778 + main.tsx:917 --model help **逐字**「Provide a role
+  alias (e.g. 'small' or 'premium') or a provider/model reference」双面
+  在场 = help 明文广告别名 → 合法集扩 role alias 有据（三别名零回归腿
+  对齐）；③ 建议 2①（判据环境逐格预注册）——格 1 无模型/seeded 二择、
+  格 4 无模型直判、格 5 既有 session 无模型形（error result 亦带
+  session_id）、格 6 TELLER-MARK 真引擎 + 未知名腿无模型形、格 7 无模型
+  形——五处预注册全在场；④ 建议 2②（格 7 警告谓词二态）——in-tree
+  权威机制直证：markBlocked（mcpConnectionManager.ts:245–260）= type
+  **'failed'** + `blockedByPolicy: true` 标记（types.ts:234）+ error 字段
+  嵌 reason（「blocked by enterprise policy: <reason>」）——blocked 无
+  独立态、甄别 = failed 记录上的标记位；谓词二态可实现性坐实（「另句」
+  选项可由标记直接派生，reason 文案已在 error 字段——Main 择形时零新增
+  探测面）。
+- **锚⑤ §5 十自决复核成立**：并格（#8②+#12 同根一格双 issue）/未设
+  缺省 premium 零回归锚（README 偏差 doc-face 登记）/fail-fast 对齐
+  envModel 同文件先例/headless only（main.tsx:805 同形实读在案）/
+  no-op 合法域（help 文案限定）/fail-loud 两案兼得/范围收窄
+  （non-blocking + init 字段登记）/波拆 C1/C2 据实（面族二分自然）/
+  消息面不线程 baseURL（failures 契约零变）/TUI 面同判——十条全
+  自决闭环零报裁。
+- **锚⑥ Δ 预注册复核**：C1 三件 bundles 恒等预期**条件化显文**（若
+  modelprovider 域被 runtime 引用则预期变，以双树 diff 为准）= 条件
+  预注册先例延续；C2 fileCount 恒等预期（无新源件 .d.ts 面）；
+  carrier 恰 version 单行预期。
+- **锚⑦ 带账核**：带 2 = 0.1.135–139 现役（C1 = 带 2 首版）；亲署
+  转述源头核真 = f4 session transcript 直查在档（工单头注逐字引
+  「另外未来5个版本也直接授权发布」2026-11-29 同 session 直键入）；
+  判词侧三源记录链一致核（schedule §2 + l4 带账 memory + 工单头注
+  引文逐字合）；判词侧不能直读 f4 transcript，源头核真归 f4 侧在档
+  声明 + 判词侧记录链一致性核（此为双 session 体制下可达的最强核）；
+  0.1.139 后新鲜亲署边界在案；授权非跳门重申。
+- **锚⑧ 判词门独立枚（非工单面，落池候选 ⑬）**：bootstrapState.ts
+  :133 `getInlinePlugins = (() => ({})) as any`——**契约 = 数组**而
+  stub 返 `{}`：pluginLoader.ts:3191 `inlinePlugins.length > 0`
+  （`{} > 0` = false 侥幸良性）∥ spawnUtils.ts:67 `for (const d of
+  inlinePlugins)`（**可达即 TypeError: not iterable**）；同文件 :136–139
+  getIsRemoteMode 码注即同族先例（truthy stub 危害显文 + 「Must
+  default to boolean false」修形在场）；src/swarm/spawnUtils.ts:18
+  「inlinePlugins 面未落」裁除登记 = stub 有意但类型违约。可达性 =
+  buildInheritedCliFlags（spawnUtils.ts:33）→ swarm
+  PaneBackendExecutor（实勘归 bug 波）。修形 = `(() => [])` 或类型化
+  导出。**非阻 W-ISS-C**（七格面零触）——候 Main 折入挂账池 ⑬。
+- **报裁项：无**。
+
+**随件（三则，零阻塞）**：
+
+1. **⑬ 落池候选**（锚⑧ 全文）：getInlinePlugins 数组契约 stub 违约，
+   三证据（pluginLoader 侥幸良性腿 + spawnUtils TypeError 腿 + 同文件
+   getIsRemoteMode 先例码注）——Main 折挂账池，bug 波候选（⑨ 家族
+   同谱系第五枚：engine-gate classifier / #279 wave-C 两枚 /
+   getApiKeyFromFd / getOauthTokenFromFd / getInlinePlugins）。
+2. **路径前缀微差**：§0-2 引文「loopDeps.ts:253」实路径 =
+   `src/engine/loopDeps.ts`（行号正确）——同 W-ISS-B engine/ 前缀
+   微差形，收口文书引证补前缀。
+3. **格 5 fork 支 headless 首次活体判读注记**：接线后 engine fork 支
+   全链（contentReplacements 播种〔FROZEN/cache-miss 语义〕+
+   worktree/goal 剥离）在 headless **首次活体**——判定单现有两断言
+   （id ≠ 原 + 原链保真）不覆盖此面，e2e 可选加腿或以登记面处置
+   （已知活体新面显文），防后续判读误判「未测 = 未变」。
+
+**Verdict：PASS**（七格判据面完整 + 审计折入四项独立复核全核真 + 十自决
+全成立 + 域勘正三处复核成立 + 带账带 2 现役核毕；随件三则零阻塞）。
+双门齐后按 §3 信号面行——C1 双信号 → 0.1.135（带 2 首版，授权非跳门）
+→ 收口 → C2 同链。
