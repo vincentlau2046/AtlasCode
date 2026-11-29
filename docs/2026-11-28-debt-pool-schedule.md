@@ -184,3 +184,68 @@ tsc exit 0，零版号收口——含 G3 翻案→修正→复验弧，收口文
   路径 vs gate 探针形差异——⑬ 孪生文件教训，可达性先证再定性）；
   修形候 = run 完成后 MCP manager teardown/子进程句柄释放面。判定单
   `user-e2e/reports/r-20261130-wissc-c2-gate.md` §4-2。
+
+## 滚动销账（2026-11-30，W-STUB-1 全链终态 @0.1.137）
+
+**⑨⑬⑭⑯⑫ 五枚销**（W-STUB-1 stub 契约家族七格；落码 Main 194a1871
+→ f4 全量核验 PASS → gate **GATE-PASS** `r-20261130-wstub1-gate.md`
+（对象 194a1871；格 2/3/6/7 TUI 行为腿降级登记充判，见 ⑰）→ 0.1.137
+段 L 双 org `9d45a35a`/`b9547ef7` round-trip 三向 MATCH 139/139 →
+T6 **GATE-PASS** `r-20261130-wstub1-t6-carrier-0137.md`（registry 实拉；
+lane 零尾项）→ SRI `docs/sri/v0.1.137.md` @3294cc1d）：
+
+- **⑨ 销** → 格 1（:260/:261 双 fd getter → `null` 诚实命中；连带
+  测试面 3 func 文件显式 `ATLAS_OAUTH_TOKEN` 凭据 env = 诚实化非
+  mock，偏差③全采不拆 commit）。
+- **⑬ 销** → 格 2（:133 → `[]`，--bare 短路恢复；setInlinePlugins
+  :202 不动 = 面激活界）。
+- **⑭ 销** → 格 3（:151 → `false`，三守卫复活）+ 格 4 伴（:152
+  getLastAPIRequest → `null`，Feedback payload 诚实化）。
+- **⑯ 销** → 格 5（:114/:115/:162 counter 三枚 → `null`，
+  throw-face → 意图中立 no-op；getPrCounter :206/:231/:247 三分支
+  同根同修）。
+- **⑫ 销** → 格 6（NPM_DEPRECATION_MESSAGE 模板化
+  `${UPDATE_PKG_SPEC}`；制品级 @atlasharness 字面账 **2→1** 兑现 +
+  全串倒锚 1→0 + 主面渲染逐字不变）。
+
+格 7 普查勘正三枚（getSessionCronTasks→[] / getPromptId→null /
+getScheduledTasksEnabled→false）随波同修（census 误判勘正折入，非
+独立池枚）。
+
+**action-stub 族单列账**（审计注记 1；`(() => ({}))` 非 getter 型
+有活 TUI 消费全 no-op，按 setters 面激活口径不入波）：regenerate
+SessionId / markPostCompaction ×3 / handlePlanModeTransition ×4 /
+clearBetaHeaderLatches / setStatsStore / setUseCoworkPlugins ×4 /
+resetSdkInitState / handleAutoModeTransition / clearInvokedSkills /
+markScrollActivity / clearRegisteredPluginHooks ×2。后续 census 须含
+action-stub 型活消费穷举（⑬ 孪生教训泛化）。
+
+- **⑰ 新枚落池（P0 级，已排程 0.1.138 候 = 带 2 第四版）——TUI REPL
+  boot 崩面（set-once 守卫二次注入硬错）**：
+  - **形**：TUI boot 硬错崩（claim#1 = cli.ts:100 compose 前置 wire ∥
+    claim#2 = REPL render 期 sandboxCompat.ts:34 → tui/factory
+    .getCoreDependencies → kernel/state/injection.ts ledger 二次注入
+    = 硬错）；headless 车道零涉。
+  - **三组件归因（判词门考古定谳）**：S3b 5382d0d3（11-13，
+    bootstrapState kernel 缝化+双组合根注入 = 缝本体）× S1 f92aea7e
+    （11-21，B0 合同 §7 set-once 硬错守卫，0.1.127 入版）× P0-1
+    d3259e2e（10-02，cli.ts:100 TUI 支前置 wire）——gate 报告原
+    「S3b 守卫」单归因已勘正。
+  - **证据五点**：0.1.133/134/135/136 解包域 + GREEN 194a1871 同崩
+    双码对照（非本波引入不加重）；实机 13 存活实例 etime ≥2d7h
+    （≤0.1.131 面启动）不构成 boot 正常证据。
+  - **波前 §0 两补勘预注记**：(a) **0.1.127–0.1.132 引入窗补勘**
+    （S1 守卫 0.1.127 入版 vs 首崩实录 0.1.133 之间的空白窗——
+    sandboxCompat.ts:34 claim#2 入版点位考古 + 各版 TUI boot 实测）；
+    (b) **触发条件分异变量勘定**（clean seeded HOME 五点全崩 vs 实机
+    实例存活——sandboxCompat 触达条件 ∥ 实机 HOME/config 车道 ∥
+    实例运行形）。P0 §0 补勘两预注记同源。
+  - **用户面**：现役 TUI 会话（≤0.1.131 面启动 ×13）不受扰；**修复
+    落地前勿重启现役 TUI 会话**（f4 巡检 etime 证据，2026-11-30）。
+  - 判定单 `r-20261130-wstub1-gate.md` §4-2 + SRI v0.1.137 §5。
+- **census 候选编号顺延**：工单 §0 普查新枚原记「⑰+ 候」→ **⑰ 由
+  崩面占用，census 候选自 ⑱+ 起**（落池时逐枚编号）。
+
+**现役池余**：⑩（cosmetic cli.ts 注释差一）/ ⑪（print result 与 SDK
+schema 整体偏差）/ ⑮（MCP transport 句柄面）+ **⑰ 崩面（已排程
+0.1.138 候）** + census ⑱+ 候。带 2 余 0.1.138–139 两版。
