@@ -98,3 +98,8 @@ tsc exit 0，零版号收口——含 G3 翻案→修正→复验弧，收口文
   :247–253）漏网第三枚。独立 bug 波候选，非阻 W-ISS-A。
 - **⑩ cosmetic**：W-ISS-A 修形 commit 684a44db 注释「四面注册」与
   五族清单列举差一（措辞面零行为）；随次触文件顺修或独立小波，不排。
+- **⑪ print result 与 SDK schema 整体对齐**（W-ISS-B 审计注记 4 落面
+  2026-11-29）：headless result 面 vs SDK schema 整体偏差——
+  duration_ms/duration_api_ms/stop_reason/modelUsage 等字段缺席 +
+  `as SDKMessage` cast 绕过校验；W-ISS-B 只补 permission_denials 最小
+  additive，整体对齐独立候选（契约面对齐面，非阻）。

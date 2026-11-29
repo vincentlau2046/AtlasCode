@@ -9,10 +9,10 @@
 
 | # | 面点 | 实勘 |
 |---|---|---|
-| 1 | **#7① 根因（TUI 面死区常量，真缺口）** | ① `UPDATE_PKG_SPEC = '@atlasharness/atlascode'` 硬编码 @ `src/tui/utils/updateCheck.ts:28`（消费 :39 `buildUpdateUpgradeCommand` → `npm install -g <spec>` + :171 `npm view <spec> version` 查 latest）；② MACRO 运行时 polyfill @ `src/tui/main.tsx:28–31`：`PACKAGE_URL: '@atlasharness/atlascode'` 硬编码（VERSION 已同源 `getVersion()` argv[1] 上行——同源先例在场，唯 PACKAGE_URL 未随）；③ MACRO.PACKAGE_URL 消费面 6 文件：autoUpdater.ts（:326 `npm view ${PACKAGE_URL}@<tag>` / :357 dist-tags / :449–450 install spec）+ localInstaller.ts + doctorDiagnostic.ts + nativeInstaller/installer.ts + AutoUpdater.tsx + tui/cli/update.ts（TUI update face，main.tsx :3252 `program.command('update').alias('upgrade')` 接线）——**@atlaswork 安装跑 TUI 面自动升级/doctor/install 流全部指向主面名**（镜像面遮蔽真缺口） |
+| 1 | **#7① 根因（TUI 面死区常量，真缺口）** | ① `UPDATE_PKG_SPEC = '@atlasharness/atlascode'` 硬编码 @ `src/tui/utils/updateCheck.ts:28`（消费 :39 `buildUpdateUpgradeCommand` → `npm install -g <spec>` + :171 `npm view <spec> version` 查 latest）；② MACRO 运行时 polyfill @ `src/tui/main.tsx:28–31`：`PACKAGE_URL: '@atlasharness/atlascode'` 硬编码（VERSION 已同源 `getVersion()` argv[1] 上行——同源先例在场，唯 PACKAGE_URL 未随）；③ MACRO.PACKAGE_URL 消费面 6 文件（行号审计点核精化）：autoUpdater.ts（:326 `npm view ${PACKAGE_URL}@<tag>` / :357 dist-tags / :449–450 install spec）+ localInstaller.ts（:119）+ doctorDiagnostic.ts（:221–222/:543–546）+ nativeInstaller/installer.ts（:1566–1568）+ AutoUpdater.tsx（:183）+ tui/cli/update.ts（:266–298/:391/:406；TUI update face，main.tsx :3252 `program.command('update').alias('upgrade')` 接线）——**@atlaswork 安装跑 TUI 面自动升级/doctor/install 流全部指向主面名**（镜像面遮蔽真缺口）。grep 口径（审计注记 5）：MACRO.PACKAGE_URL 全树 25 处/8 文件 = 6 消费 + main.tsx 定义 + updateCheck:27 注释；发布制品 0.1.133 cli.js 字面 `@atlasharness/atlascode` 3 处（spec + polyfill + identity），修后降 1 属必要非充分（双面对称腿主钉不受扰） |
 | 2 | **#7① 勘正（bin 面已自识别——issue 前提部分过时）** | cli bin `update`/`update --check`（parse.ts :955–963 接线 → `src/cli/handlers/update.ts` updateHandler :253）**自 v0.1.0 起零硬编码**（commit 26faa1c0 2026-09-29 + 31f75bd4 2026-09-30，头注明文「自识别（零硬编码包名）：自 process.argv[1] realpath 向上找最近 package.json（含 name）= 包根」）：`--check` 走 `npmViewLatest(pkg.name)`（:279），全量走 `npmChannelUpdate(pkg.name)`（:301 → `npm install -g ${name}@latest`）——**@atlaswork 安装的 bin 面本就 in-place**。issue #7 的「channel regression 覆装死通道」预测对 bin 面不成立；「死通道 frozen at 0.1.126」前提亦过时（双组织 lockstep 自 2026-11-20 镜像纪律起每版双发，@atlasharness latest = @atlaswork latest = 0.1.133）。**issue #7 回帖候选须诚实登记此勘正**（收口随件拟）；报告者 grep 所见 UPDATE_PKG_SPEC 字面 = TUI 面常量，非 bin 面行为 |
 | 3 | **#7② 缓存回写缺口（真缺口，双路径）** | `~/.atlas/update-check.json` 写方 = `UpdateCachePort`（`src/tui/utils/updateCheck.ts:78–81` 接口 + :99 `createDiskUpdateCache` + :129 `diskUpdateCache`）；读方 = statusline nudge（updateStore.ts :48 → `resolveLatestVersion` cache-first 24h TTL）。**cli updateHandler 两路径均零回写**：`--check` 支 `npmViewLatest` 查后不写（:279）；全量 npm/git 支升级成功后不写（:301/:302）——handlers/update.ts 全文件无 cache import（grep 直证）。后果：手动 update 后 nudge 状态陈旧 ≤24h 窗；issue 证据 2（2026-11-20 陈旧值存留）与代码合。TUI 面自身（resolveLatestVersion 过期重查支）有写缓存，缺口仅在 cli updateHandler 手动路径 |
-| 4 | **#9 根因（result 面不可分辨，真缺口）** | `buildResultMessage` @ `src/cli/print.ts:1523–1548`：`subtype: loopResult.terminated ? 'success' : 'error_max_turns'` + `is_error: isError \|\| !loopResult.terminated`——权限拒绝不终止 loop → terminated true → **subtype success + is_error false + exit 0**（issue #9 三信号逐字）。拒绝裁定三点（既有流）：headless ask→auto-deny（:1177「headless 无 prompt 路由：ask 决策转干净 auto-deny」）/ approvalChannel denied/expired/EOF→deny（:1304–1322，0.1.129 C1-b 通道）/ behavior==='deny'（:1349）。issue 复现 `--permission-prompts none` 命中 :1177 支。修形 = **additive 字段**（schedule 预注记：print/result 契约面） |
+| 4 | **#9 根因（result 面不可分辨，真缺口）** | `buildResultMessage` @ `src/cli/print.ts:1521–1549`（行号审计点核精化）：`subtype: loopResult.terminated ? 'success' : 'error_max_turns'` + `is_error: isError \|\| !loopResult.terminated`——权限拒绝不终止 loop → terminated true → **subtype success + is_error false + exit 0**（issue #9 三信号逐字）。拒绝裁定三点（既有流，样例锚非完备——收集点钉 wrapper 层见格 3）：headless ask→auto-deny（:1177「headless 无 prompt 路由：ask 决策转干净 auto-deny」）/ approvalChannel denied/expired/EOF→deny（:1304–1322，0.1.129 C1-b 通道）/ behavior==='deny'（:1349）。issue 复现 `--permission-prompts none` 命中 :1177 支。修形 = **additive 字段**（schedule 预注记：print/result 契约面；在树权威形见格 3） |
 | 5 | **#17 一行缺件（真缺口）** | `package.json` `files: ["dist"]`（:10–12）→ CHANGELOG.md（repo 根在盘，~289KB）不入制品——round-trip 0.1.133 tgz 134 files 无 CHANGELOG（SRI/T6 双证）。issue 附带两面**不入本波**（登记面）：GitHub Releases 停 0.1.122（release notes 发布链 = Main 面另议）；0.1.129 `--approval-channel` `.hideHelp()`（opt-in 显文既有裁定，W-ISS-C 候再议） |
 | 6 | 域界（BR-8 红线） | `src/shared/identity.ts:21` `PACKAGE_NAME = '@atlasharness/atlascode'` = **品牌串单一事实源**（UA 品牌 BR-8 面，0.1.21 收口）——**本波不动**（品牌面 vs 更新面语义分立；修形只换更新/安装/doctor 面的目标名派生源，UA/品牌串零变） |
 | 7 | 载体面 | 修形触 `src/tui/main.tsx`（polyfill）+ `src/tui/utils/updateCheck.ts`（spec 派生）+ `src/cli/handlers/update.ts`（回写）+ `src/cli/print.ts`（result 字段）+ `package.json`（files 行）→ **cli.js 变 = 打包面 → 0.1.134 候（带 1 末版）**；runtime/execution 恒等预期；fileCount 134→135（#17）Δ 预注册 |
@@ -35,12 +35,24 @@
   形面归 Main 落码裁量，判据钉「回写发生 + 内容自洽」）。失败支不写
   （fail 静默现状维持）。port 复用 `UpdateCachePort`（注入形判据，unit
   零真盘）。
-- **格 3（#9 additive `permission_denials` result 字段）**：result 消息
-  增 **additive** 字段 `permission_denials`（拒绝发生序数组，元素
-  `{toolName, reason}`——reason 取既有 {allowed:false, reason} 面）；
-  **零拒绝时字段缺席**（预注册：缺席 = 零拒绝，最小 wire 面）；既有字段
-  （subtype/is_error/exit/usage/…）**逐字零变**（契约面 additive-only，
-  CC 相容）；三点拒绝源（§0-4）全数入账。
+- **格 3（#9 additive `permission_denials` result 字段；审计必改 1 折入
+  = 在树权威契约形）**：result 消息 `permission_denials` 字段——**形面
+  按在树唯一权威** `src/kernel/entrypoints/sdk/coreSchemas.ts:1460–1466`
+  `SDKPermissionDenialSchema`：元素 = `{tool_name, tool_use_id,
+  tool_input}`（snake_case 三元组）+ `reason` 附加键（zod 默认 strip
+  未知键不破 parse；取既有 {allowed:false, reason} 面）；**字段恒在**
+  （SDKResultSuccessSchema/ErrorSchema :1480/:1503 已声明必在——零拒绝
+  形 = `[]`，非缺席）。收集点 = print.ts checkPermission wrapper 层
+  `verdict.allowed === false` 全量记账（审计建议 3：三拒绝源 :1177/
+  :1304–1322/:1349 为样例锚非完备枚举——直拒面 wrapper 层收口防漏）；
+  可行性已核（审计实证）：PermissionGate 第三参 `callContext`（含
+  toolUseId）在 pipeline/toolExecution.ts:100–107 类型 + :545 实传，
+  print.ts:1294 wrapper 现形 2 参丢弃第三参——修形 = wrapper 接第三参 +
+  `tool_use_id` 取 `callContext?.toolUseId`（缺省回落 `''` 显文钉值防
+  unit 歧义）+ `tool_input` = 既有 input。既有字段
+  （subtype/is_error/exit/usage/…）**逐字零变**（additive-only；在树
+  schema 权威 = CC SDK result 面同形，免固化迁移成本——出稿版
+  `{toolName, reason}` + 缺席形与权威两处相悖，撤回改采，§5 自决 3）。
 - **格 4（#17 files 一行）**：`package.json` `files: ["dist", "CHANGELOG.md"]`
   ——fileCount 134→135 Δ 预注册；CHANGELOG.md 入制品根。
 - **格 5（非目标，防扩格）**：identity.ts 品牌串/UA 面（BR-8，零触）；
@@ -65,11 +77,16 @@
    `@atlasharness/atlascode`；mirror-face 树（name=@atlaswork）→ 目标
    `@atlaswork/atlascode`（镜像纪律下同 tgz 仅 name 行异 → 派生自然分叉
    = 零镜像特判直证）；dev 树回落形显文；② `update --check` live 成功后
-   update-check.json 回写（前照后变 + 内容自洽 latest/checkedAtMs）；
-   全量支 unit 判别（注入 cache port spy + 注入 updater）；③ 拒绝路径
-   result 含 `permission_denials`（≥1 元素，toolName/reason 形）+ 零拒绝
-   面字段缺席 + 既有字段逐字对照 0.1.133 恒等；④ tgz 含 CHANGELOG.md +
-   fileCount 135。
+   update-check.json 回写（前照后变 + 内容自洽 latest/checkedAtMs；
+   **联网面预注册**（审计建议 2②：registry 依赖 + cache path =
+   getAtlasConfigHomeDir → 隔离 HOME $HOME 前照后照路径））；全量支 unit
+   判别（注入 cache port spy + 注入 updater）；③ 拒绝路径 result 含
+   `permission_denials` ≥1 元素 + **元素 zod 子校验
+   `SDKPermissionDenialSchema.array().parse(...)` 通过** + 零拒绝形 =
+   **`[]` 恒在在场** + 既有字段逐字对照 0.1.133 恒等（审计必改 1 折形）；
+   **`-p` 拒绝路径判据环境预注册**（审计建议 2①：真引擎探针 seed/模型/
+   网关来源显文——W-FC-2 真引擎探针先例，现役 settings 探针 glm-5；无
+   模型环境不可复现面登记）；④ tgz 含 CHANGELOG.md + fileCount 135。
 3. **Δ 账预注册**：cli.js 变（预期；首差面归 Main 落码后 f4 锚实勘）；
    runtime/execution 恒等预期；carrier json 恰 version 单行（bundles 恒
    等形特例延续）；**fileCount 134→135**；manifest = version 行 + files
@@ -107,9 +124,14 @@
   「自识别派生」可在制品级双面对称直证——main-face 树 @atlasharness ∥
   mirror-face 树 @atlaswork，零特判零分支；比单面 grep 强一阶（字面消失
   只证 dead 常量移除，不证派生正确）。
-- **自决 3（格 3 缺席形）**：零拒绝 = 字段缺席（非 `[]`）——最小 wire 面
-  + 与 0.1.120 usage 缺席形先例同构（缺席 = 字段不出现非 null）；判定单
-  预注册缺席/在场两态。
+- **自决 3（格 3 形面——审计必改 1 折入撤回改采）**：出稿版拟
+  `{toolName, reason}` + 零拒绝缺席形（自引「最小 wire 面 + usage 缺席形
+  先例同构」）——**撤回**：在树唯一权威 `SDKPermissionDenialSchema`
+  （coreSchemas.ts:1460–1466 snake_case 三元组）+ SDKResultSuccess/Error
+  Schema :1480/:1503 已声明 `permission_denials` 恒在必填（零拒绝 = `[]`）
+  + CC SDK result 面同形——按出稿版落码将固化 SDK 适配迁移成本（审计可
+  行性同核：PermissionGate 第三参 callContext 在场，wrapper 接参即达，
+  零扩 engine）。折形 = 权威三元组 + reason 附加键 + 恒在 `[]` 形。
 - **自决 4（polyfill 求值序不变量）**：§0-1 显文随件格 1——PACKAGE_URL
   派生须守 main.tsx 现行求值序不变量（ESM import 提升后执行；消费点运行
   时读）；加载期读 MACRO 的模块若存在则该点改直接 import（Main 落码裁量，
@@ -119,7 +141,14 @@
   W-ISS-A 值。
 - **自决 6（带账）**：0.1.134 = 带 1 末版（带状账边界：0.1.135 起带 2，
   W-ISS-C 波前再核亲署转述）。
-- **报裁项：无**（六项全自决闭环；候选 C 附带显文：#9 硬信号语义若用户
+- **自决 7（审计建议 2/3 折入）**：② 判据环境两预注册（`-p` 拒绝路径真
+  引擎探针 seed/模型/网关显文 + `update --check` live 联网面/隔离 HOME
+  路径）；③ 收集点完备性——钉 wrapper 层 `verdict.allowed===false` 全量
+  记账，三源降样例锚（直拒面防漏）。审计注记 4（print result 与 SDK
+  schema 整体偏差——duration_ms/stop_reason/modelUsage 等缺席 + `as
+  SDKMessage` cast 绕过）→ **挂账池 ⑪** 独立候选，本波零扩；注记 5
+  grep 口径 + 注记 6 行号微差随件 §0 精化。
+- **报裁项：无**（七项全自决闭环；候选 C 附带显文：#9 硬信号语义若用户
   后续要求，独立波呈批）。
 
 ## §6 验收件
@@ -128,10 +157,30 @@ RED 确认 + GREEN 判定单（e2e，四格）+ 0.1.134 段 L 全链 + 锚实勘
 T6 载体对账（双 org 对称腿）+ 排程 §5 翻转 + 收口文书（含 issue
 #7/#9/#17 回帖候选三件，#7 含勘正显文）。
 
-## §7 审计采记（Atlas-reveiw 回票，2026-11-30 折入）
+## §7 审计采记（Atlas-reveiw 回票 @07a9ddbc，2026-11-29 折入）
 
-（候审计门回票后落档）
-
-## §8 判词侧审视（Atlasweb-F4，2026-11-30）
-
-（候审视门回票后落档）
+- **总判**：方向 PASS + 必改 1 + 建议 2/3 + 注记 3；活码复证全过（四同值
+  07a9ddbc 三远端；#7 勘正逐点核真含今日 registry 双 org latest 均
+  0.1.133；真缺口行号逐一核真；BR-8/approval-channel 双红线 PASS；双面
+  对称主钉可行）。
+- **必改 1（已折 §1 格 3 + §2-2③ + §5 自决 3 撤回改采）**：格 3 形面与
+  在树权威契约两处相悖——`SDKPermissionDenialSchema`（coreSchemas.ts
+  :1460–1466）三元组 snake_case + SDKResultSuccess/ErrorSchema
+  （:1480/:1503）`permission_denials` 恒在必填（零拒绝 = `[]`）；出稿版
+  `{toolName, reason}` + 缺席形撤回；可行性审计实证（PermissionGate
+  callContext 第三参 toolExecution.ts:100–107/:545 + print.ts:1294
+  wrapper 2 参丢弃——接参即达零扩 engine）；「若 Main 认为必须偏离
+  schema 须显文呈批契约变更，不得默默发明形」采为准绳。
+- **建议 2（已折 §2-2②③）**：判据环境两预注册（`-p` 真引擎探针 seed/
+  模型/网关——W-FC-2 先例 + 现役 glm-5；`update --check` live 联网面 +
+  隔离 HOME cache path）。
+- **建议 3（已折 §1 格 3 + §0-4）**：收集点 = wrapper 层
+  `verdict.allowed===false` 全量记账；三源 = 样例锚非完备枚举（直拒面
+  防漏）。
+- **注记 4 → 挂账池 ⑪**：print result 与 SDK schema 整体偏差
+  （duration_ms/duration_api_ms/stop_reason/modelUsage 缺席 + `as
+  SDKMessage` cast 绕过）独立候选，本波零扩。
+- **注记 5（已折 §0-1）**：grep 口径 25 处/8 文件（6 消费 + 定义 + 注释）；
+  制品字面 3 处 → 修后降 1 必要非充分。
+- **注记 6（已折 §0-4）**：buildResultMessage :1521–1549 行号精化。
+- 处置留痕毕 → 审计点核候；判词门并行在途，双门齐才双信号。
