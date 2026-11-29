@@ -174,3 +174,13 @@ tsc exit 0，零版号收口——含 G3 翻案→修正→复验弧，收口文
   **headless 零涉（C1/C2 gate 面零触）**；修形候 = `() => false`
   （getIsRemoteMode :150 `() => _isRemoteMode` 同文件在场形）；真实
   scroll-drain 状态接线 = 面激活决策独立裁。bug 波候选（⑨ 家族）。
+- **⑮ MCP transport 子进程句柄挂起（exit 门被非 stdin 句柄钉住——2026-11-30
+  W-ISS-C C2 gate 分账 2 判词门独立枚落池）**：健康 MCP server 形
+  （最小 stdio server 真 initialize+tools/list 握手）headless run 完成后
+  **exit=124（timeout 击杀）**，R7c/G7c 双码同形——#13（stdin EOF 停流，
+  0.1.136 已修）同族病异 handle 型：exit 门被 MCP transport 子进程句柄/
+  事件循环引用钉住，非 stdin 面。gate 判定单登记「既有行为非 C2 回归」
+  （四格范围外）。**池候 bug 波**：生产形先勘纪律（production teardown
+  路径 vs gate 探针形差异——⑬ 孪生文件教训，可达性先证再定性）；
+  修形候 = run 完成后 MCP manager teardown/子进程句柄释放面。判定单
+  `user-e2e/reports/r-20261130-wissc-c2-gate.md` §4-2。
