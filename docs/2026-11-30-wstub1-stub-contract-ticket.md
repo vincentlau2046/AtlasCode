@@ -1,4 +1,4 @@
-# W-STUB-1 工单——bootstrapState.ts stub 契约家族波（⑨⑬⑭ + 普查顺销 ⑯ + ⑫ 折入）→ 0.1.137 候
+# W-STUB-1 工单——bootstrapState.ts stub 契约家族波（⑨⑬⑭ + 普查顺销 ⑯ + 勘正三枚格 7 + ⑫ 折入）→ 0.1.137 候
 
 > 出处：挂账池 `docs/2026-11-28-debt-pool-schedule.md` ⑨/⑬/⑭/⑯（普查新枚前置销）/
 > ⑫ + 既定版本自动推进（用户 2026-10-23 裁定，W-ISS-C 收口 @ee2c8e99 后链）。
@@ -17,7 +17,8 @@
 - **池档路径勘误（全路径补全，行号零漂移）**：authFileDescriptor =
   `src/tui/utils/authFileDescriptor.ts`（契约 :107 `getCached: () => string | null
   | undefined` + 命中判断 :110–113 `if (cached !== undefined) return cached` +
-  oauth wiring :180/:191）；loadPluginCommands / pluginLoader =
+  :180 = oauth getCached 接线、:191 = apiKey 函数头〔:196 = apiKey getCached〕）；
+  loadPluginCommands / pluginLoader =
   `src/tui/utils/plugins/`（:438/:874 双 gate + :3188–3193 良性面）；gracefulShutdown
   = `src/tui/utils/gracefulShutdown.ts`（:274–289，`process.stdin.isTTY` 门内 30s
   interval）；ide = `src/tui/utils/ide.ts`；useLspInitializationNotification =
@@ -114,7 +115,13 @@
   穿透形 + FEATURE_AGENT_TRIGGERS=true env 形 tick TypeError 复现；GREEN =
   `[]` 迭代/.map no-throw（gate-on env 形）+ transcript promptId 零垃圾
   （undefined 落盘省略形）+ `getScheduledTasksEnabled()` false 形 start() 不
-  auto-enable（诚实惰性）。
+  auto-enable（诚实惰性）。**环境钉（审计点核微注记 1，gate 判定单显文义务）**：
+  isCronEnabled() = `feature('AGENT_TRIGGERS') && !isEnvTruthy(ATLAS_DISABLE_CRON)
+  && getFeatureValue_CACHED_WITH_REFRESH('atlas_cron', true)`（prompt.ts:34–41）
+  ——RED 腿除 `FEATURE_AGENT_TRIGGERS=true` 外须钉 `ATLAS_DISABLE_CRON` unset +
+  atlas_cron 未显式关（默认 true 路径）；GREEN 连带显文 = setScheduledTasksEnabled
+  实写 = 面激活界不动 → flag-on 形 file-backed scheduled_tasks 任务同样不 fire
+  （诚实全惰性，非回归）。
 - **Δ 账预注册**：cli.js 变（TUI 源码入 bundle）量级 = 七格单行改（小负向或小正向，
   不预注符号）；三 web bundles 恒等预期；carrier 恰 version 单行；fileCount 139
   恒等；零 .d.ts；**全树 diff 恰 3 = cli.js + package.json version + carrier
@@ -140,7 +147,7 @@ gate → 0.1.137 段 L（bump/tag/双远端/npm 双 org 直发/round-trip/SRI）
 4. **well-known-file 凭据面维持未接线**（格 1 null 短路与现态同面、去垃圾化）
    ——fd/well-known 注入 = CCR env-manager 面，本 build 无 wire——自决采。
 5. **:434–437 注释零触**（intent 记录；--plugin-dir 激活独立裁）——自决采。
-6. **Δ 不预注符号**（六格改向混合：`({})` 7 字符 → `null`/`[]`/`false` 均更短，
+6. **Δ 不预注符号**（七格改向混合：`({})` 7 字符 → `null`/`[]`/`false` 均更短，
    格 6 增 import + 模板段；净向凭实测）——自决采。
 7. **格 4 无 e2e 腿**（不可 e2e 显文，单测判据充分）——自决采。
 8. **⑩/⑪/⑮/新枚不折**——维持池档。
