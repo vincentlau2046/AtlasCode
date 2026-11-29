@@ -160,3 +160,129 @@ gate → 0.1.137 段 L（bump/tag/双远端/npm 双 org 直发/round-trip/SRI）
    族 closure 时 pool ledger 单列账）——自决采。注记 2/3 复核确认收档。
 10. **census 方法论注记**：本波普查仅覆盖 getter 型 = 系统性盲区（审计注记 1
    直证）——后续 census 须含 action-stub 型活消费穷举（⑬ 孪生教训泛化）。
+
+## §8 判词侧审视（Atlasweb-F4 §8 落盘）
+
+对象 = **@2c5625c7**（出稿 9785645c → 审计折入 565346fb → 点核顺修
+2c5625c7——判词门对折入后终版判；点核 delta 判词侧 diff 直证 = 恰格 7 环境
+钉判据增补 + authFileDescriptor 行号措辞 + 标题/§5-6 计数，七格实质 spec 零
+变）。§0 活码基线 @ `ee2c8e99` = 判词实勘树同 src 面（ee2c8e99..2c5625c7
+零 src commit 直证）。方法 = 七格根面逐件源级实勘 + 消费面穷举枚扫描（含
+.tsx）+ 审计折入复核（不背书门）+ 判据面/十自决/Δ 预注册/带账核 + 判词门
+独立枚。
+
+- **锚① stub 活态逐字合**：bootstrapState.ts 九枚格线全读零漂移——格 1
+  :260/:261、格 2 :133（setter :202 在场不动界）、格 3 :151（:150
+  getIsRemoteMode 文档形 + :146–148 truthy 警告码注逐字）、格 4 :152、格 5
+  :114/:115/:162、格 7 :163/:265/:278（setter :212 在场不动界）——与 §1 表
+  逐字对准。同文件三先例在场：:247–253 #279 null 哨兵（:251「改返 null =
+  正确『特性未接线』哨兵」注释逐字）+ :273 getTokenCounter `() => null` +
+  :274 getStatsStore `(() => null)`——格 1/4/5/7 修形模板即同文件活体。
+- **锚② 格 1 链核真**：authFileDescriptor.ts 契约 :107
+  `getCached: () => string | null | undefined` + 命中 :110–113
+  `if (cached !== undefined) return cached`——null = 「已知无凭据」诚实短路
+  命中（现态 `{}` truthy 垃圾穿透 = 谎报根）；:180 oauth getCached /
+  :191 apiKey 函数头 / :196 apiKey getCached——点核轮行号精确化措辞逐字合。
+  §5-4 同面自决成立（fd/well-known 注入面两态皆未接线，仅去垃圾化）。
+- **锚③ 格 2 链核真**：loadPluginCommands.ts :438/:874 双 gate 逐字
+  （`isBareMode() && getInlinePlugins().length === 0`——现态 `.length` =
+  undefined 恒不短路 = --bare 失效根）；:434–437 注释在场（:435「set by
+  main.tsx」intent 记录，零触界）；pluginLoader.ts :3188/:3191 良性面
+  （`{}.length > 0` ≡ `[].length > 0` ≡ false 恒等直证，预注册成立）；
+  main.tsx :879 码注「Wire it up here so getInlinePlugins() works
+  everywhere」+ :886 setInlinePlugins 调用 + :887 clearPluginCache——
+  「调用在、效果零」原样（setters 不动界下维持登记面，§5-5 一致）。
+- **锚④ 格 5 throw-face 链逐枚对准**：gitOperationTracking.ts（实路径
+  `src/tui/tools/shared/`）:198 `getCommitCounter()?.add(1)` 逐字 +
+  **:206/:231/:247 getPrCounter().add 三分支同 face（判词门补枚）**；
+  permissionLogging.ts:110 `getCodeEditToolDecisionCounter()?.add(1,
+  attributes)`（void .then 回调丢弃 = unhandled-rejection 形）。可达双点：
+  PowerShellTool.tsx:491 trackGitOperations（全仓唯一直调方 grep 直证，
+  BashTool 零接线）+ permissionLogging 决策路径（全平台）。`?.` 不防非
+  nullish 缺方法 → `({})`.add = undefined → `undefined(1)` TypeError 面成立。
+- **锚⑤ 格 7 链 + 环境钉核真**：cronScheduler.ts:345
+  `for (const t of getSessionCronTasks())`（`dir === undefined` session 支）
+  + cronTasks.ts:288 `.map` + sessionStorage.ts:1029
+  `getPromptId() ?? undefined` truthy 穿透（**无门核心持久化路径**直证——
+  每 user 消息落盘 `"promptId":{}` 垃圾）。start() 门链：useScheduledTasks
+  :51 `!isCronEnabled() return` 早退 + :110 start()。**环境钉三条件逐字合**
+  （ScheduleCronTool/prompt.ts:34–41：`feature('AGENT_TRIGGERS') ?
+  !isEnvTruthy(ATLAS_DISABLE_CRON) && getFeatureValue_CACHED_WITH_REFRESH
+  ('atlas_cron', true, CRON_REFRESH_MS) : false`）。机械推演：现态 truthy
+  `{}` → gate-on 形 :451 `getScheduledTasksEnabled()` 恒真 → en() 恒启 →
+  1s tick → :345 非迭代 TypeError（RED env 形成立）；修形 false → :448
+  hasTasks 支 auto-enable 经 :212 no-op setter 不落 → :451/:457 恒 false =
+  flag-on file-backed 同不 fire（诚实全惰性 GREEN 连带显文成立，面激活界
+  不动自洽）。
+- **锚⑥ 格 3 三守卫 + 活性勘定核真**：gracefulShutdown.ts :274–289
+  （`process.stdin.isTTY` 门内 30s interval，:280 scroll-drain 守卫 =
+  现 truthy 恒 return → orphan 检测死面）；useLspInitializationNotification
+  :81–101（:85 守卫，failed → addError 通知浮出面死）；ide.ts :623–645
+  （30s 有界窗 1s 轮询，:637 守卫——现态 30s 纯 sleep 空转）。活性：
+  findAvailableIDE :623 活——initializeIdeIntegration :1279 双调
+  :1288/:1314 ← useIDEIntegration.tsx:54；addIde :33 auto-connect 四门制
+  + `ATLAS_AUTO_CONNECT_IDE` falsy 否决逐字（连接决策面零变 = 上游原意
+  恢复形成立）。
+- **锚⑦ 审计折入复核（不背书门）全核真**：**必改 1**（格 6 字面账 2→1）
+  ——判词侧 0.1.136 制品独立直测：tgz sha256 **d930f0c5…** = 段 L 申报逐字
+  → cli.js `@atlasharness` 计 **2**（identity PACKAGE_NAME + deprecation
+  全串）/ `@atlaswork` 计 0 / 全串 `npm install -g @atlasharness/atlascode`
+  计 1；UPDATE_PKG_SPEC 去字面化源级直证（updateCheck.ts:54
+  `resolveInstallRootPackage()?.name ?? PACKAGE_NAME`，零字面）——出稿
+  「3→2」系 0.1.133 前旧账转录勘误成立，基线 2→1 预注册可兑现；**必改 2**
+  （普查误判勘正三枚折格 7）——活消费实勘如锚⑤（getPromptId 无门路径 +
+  getSessionCronTasks 双消费 + getScheduledTasksEnabled start() 链），
+  「孪生/注释面判死须活码穷举」教训复演二例吸收成立；**建议 1**（Δ 全树
+  恰 3 定稿）/ **建议 2**（路径行号精确化）/ **建议 3**（census 消费点
+  增补）核真。
+- **锚⑧ 判据面七格采认**：RED/GREEN + 零回归腿全在——格 1 双形 RED +
+  真 env 凭据非回归；格 2 --bare 双形 + 非 bare/`--plugin-dir` 惰性死面
+  显文双非回归；格 3 PTY RED + 通知浮出/orphan 不误杀/探测窗有界三 GREEN；
+  格 4 判别单测（e2e 不设腿自决合理——feedback submit 不可 e2e 显文）；
+  格 5 throw 直证 + rejection 观测；格 6 双 org 提示 + 主面渲染逐字不变 +
+  制品级字面账 2→1（基线经锚⑦独立直测）；格 7 三 RED（含 gate-on env
+  tick TypeError 复现）+ 三 GREEN（含诚实全惰性连带显文）。
+- **锚⑨ §5 十自决复核成立**：setters 全不动（面激活界）/ 格 5·6 前置销
+  + 普查新枚全不折（惰性哨兵形 vs 真值语义未定界清）/ ide 活化险面（有界
+  窗 + 四门制不变 + gate 显文腿）/ well-known 未接线 / :434–437 注释零触 /
+  Δ 不预注符号 / 格 4 单测判据 / ⑩⑪⑮新枚不折 / 审计回票折入（必改 1·2 +
+  建议 1·2·3 + 注记）/ census 盲区方法论——十条全自决闭环零报裁。
+- **锚⑩ Δ 预注册复核自洽**：cli.js 变（七格源皆 TUI 域入 cli bundle）+
+  三 web bundles 恒等预期（判词侧直证：src/web + shared/index.ts 零
+  import bootstrapState/notifs hook——C1/C2 cli 域先例同形）+ fileCount 139
+  恒等 + 零 .d.ts（九枚改动皆函数体级，`as any` 声明面不变体）+ 全树恰 3
+  （0.1.136 T6 同形口径）+ **非单窗法**（TUI 源码散布 mid-bundle，
+  0.1.134 先例）→ 全树 diff + carry-over 锚组维持 + 版本零嵌入 + 格 6
+  字面账——预注册完整可判。
+- **锚⑪ 判词门独立枚（消费面穷举含 .tsx，八 getter 全扫）**：
+  getIsScrollDraining 恰 3 守卫（ticket 枚举完备）/ getLastAPIRequest 恰 1
+  （Feedback.tsx:212）/ fd 双 getter 恰 authFileDescriptor 两处 /
+  getInlinePlugins 活消费恰 loadPluginCommands ×2 + pluginLoader:3188 +
+  **tui/utils/swarm/spawnUtils.ts:66 = 死码面**（孪生文件零 importer 判词
+  侧再勘——全仓唯 importer = src/swarm/index.ts:196 活孪生自引；⑬ 判死
+  维持，:66 不入判据，importer-first 教训已行）/ getPromptId 恰 1 /
+  getScheduledTasksEnabled 恰 cronScheduler :444/:448/:451/:457 四处 /
+  getSessionCronTasks 恰 2——七格消费枚举完备无漏。census ⑰+ 候选行
+  抽点合 bootstrapState 实线（:113/:116/:165/:167/:169/:188/:192/:237/
+  :246/:257/:259/:268/:276/:277 全在场）。
+- **报裁项：无**。
+
+**随件（三则，零阻塞）**：
+
+1. **路径补全**：格 6 触面实路径 = `src/tui/hooks/notifs/
+   useNpmDeprecationNotification.tsx`（§0/§1 引名省 notifs/ 段）；
+   gitOperationTracking 实路径 = `src/tui/tools/shared/`（§0 counter 段同
+   ）——收口文书引证补全（同 engine/ 前缀先例族）。
+2. **isCronEnabled 同名双面**：engine face = schedulePrompt.ts:39–41（仅
+   ATLAS_DISABLE_CRON kill-switch 两态）∥ TUI face =
+   ScheduleCronTool/prompt.ts:34–41（三条件）——本波环境钉 TUI face 正确
+   （useScheduledTasks start() 链消费）；双面登记防后续误引。
+3. **getPrCounter 三分支补枚**：:206/:231/:247 同文件三 throw 点（PR
+   action 分支，同 trackGitOperations/PowerShell lane 可达）——格 5 判别
+   单测任一 face 覆盖即可，四 face 同根登记。
+
+**Verdict：PASS**（七格判据面完整 + 环境钉三条件逐字 + 审计折入复核全核
+真〔含格 6 字面账制品级独立直测〕+ 十自决成立 + Δ 预注册自洽 + 带账带 2
+第三版核毕〔0.1.137 后余 0.1.138–139 两版〕+ 消费面穷举无漏；随件三则零
+阻塞）。双门齐后按 §3 信号面行——双信号 → Main 落码 → f4 全量核验 →
+gate → 0.1.137 段 L（带 2 第三版，授权非跳门）→ T6 → 收口。
