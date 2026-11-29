@@ -20,6 +20,11 @@ import { join } from 'path'
 // settings 目录隔离（须先于 settings 模块首调；--isolate 每文件新进程）
 const cfgDir = mkdtempSync(join(tmpdir(), 'atlas-ad14-func-'))
 process.env.ATLAS_CONFIG_DIR = cfgDir
+// W-STUB-1（0.1.137）格 1：getApiKeyFromFd/getOauthTokenFromFd 诚实化（{} → null）
+// 后，auth.ts CI/test 分支无凭据 env 即 fail-loud throw——命令注册面装载 login
+// 命令（starDefault→hasAnthropicApiKeyAuth）。测试侧显式供凭据（诚实路径）。
+const PREV_OAUTH_TOKEN = process.env.ATLAS_OAUTH_TOKEN
+process.env.ATLAS_OAUTH_TOKEN = 'func-test-credential'
 const userSettingsPath = join(cfgDir, 'settings.json')
 
 let overrideFace: {
@@ -70,6 +75,8 @@ beforeAll(async () => {
 
 afterAll(() => {
   delete process.env.ATLAS_CONFIG_DIR
+  if (PREV_OAUTH_TOKEN === undefined) delete process.env.ATLAS_OAUTH_TOKEN
+  else process.env.ATLAS_OAUTH_TOKEN = PREV_OAUTH_TOKEN
   rmSync(cfgDir, { recursive: true, force: true })
 })
 

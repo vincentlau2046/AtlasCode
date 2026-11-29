@@ -41,6 +41,11 @@ const PROJ = join(TMP, 'proj') // ws = 仓内子目录（.atlas/skills 在仓根
 
 const ORIG_CWD = process.cwd()
 const PREV_CONFIG_DIR = process.env.ATLAS_CONFIG_DIR
+// W-STUB-1（0.1.137）格 1：getApiKeyFromFd/getOauthTokenFromFd 诚实化（{} → null）
+// 后，auth.ts CI/test 分支无凭据 env 即 fail-loud throw——本链 getCommands 装载
+// login 命令（starDefault→hasAnthropicApiKeyAuth）。旧 truthy stub 谎报「有钥」
+// 掩盖了缺省；测试侧显式供凭据（诚实路径），save/restore 同 ATLAS_CONFIG_DIR 惯例。
+const PREV_OAUTH_TOKEN = process.env.ATLAS_OAUTH_TOKEN
 
 function writeSkill(name: string): void {
   // 外层 .git 标记目录（existsSync 判定面，非真 git）：getProjectRoot 从
@@ -65,6 +70,7 @@ beforeAll(() => {
   mkdirSync(CFG, { recursive: true })
   writeSkill(SKILL_NAME)
   process.env.ATLAS_CONFIG_DIR = CFG
+  process.env.ATLAS_OAUTH_TOKEN = 'func-test-credential'
   process.chdir(PROJ)
 })
 
@@ -74,6 +80,8 @@ afterAll(() => {
   process.chdir(ORIG_CWD)
   if (PREV_CONFIG_DIR === undefined) delete process.env.ATLAS_CONFIG_DIR
   else process.env.ATLAS_CONFIG_DIR = PREV_CONFIG_DIR
+  if (PREV_OAUTH_TOKEN === undefined) delete process.env.ATLAS_OAUTH_TOKEN
+  else process.env.ATLAS_OAUTH_TOKEN = PREV_OAUTH_TOKEN
   rmSync(TMP, { recursive: true, force: true })
 })
 

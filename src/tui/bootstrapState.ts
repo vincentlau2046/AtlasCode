@@ -111,8 +111,8 @@ export const getAdditionalDirectoriesForClaudeMd: any = () => [];
 export const getAgentColorMap: any = (() => _agentColorMap) as any;
 export const getAllowedSettingSources: any = () => ['userSettings'];
 export const getBudgetContinuationCount : any = (() => ({})) as any;
-export const getCodeEditToolDecisionCounter : any = (() => ({})) as any;
-export const getCommitCounter : any = (() => ({})) as any;
+export const getCodeEditToolDecisionCounter : any = (() => null) as any;
+export const getCommitCounter : any = (() => null) as any;
 export const getCurrentTurnTokenBudget : any = (() => ({})) as any;
 export const getDirectConnectServerUrl: any = () => null;
 // De-Claude: the initial main-loop model is config-driven — read from the
@@ -130,7 +130,7 @@ export const getInitialMainLoopModel: any = () => {
   // isModelAllowed(undefined) 潜在崩。
   return getRoleModel(defaultRole) ?? null
 }
-export const getInlinePlugins : any = (() => ({})) as any;
+export const getInlinePlugins : any = (() => []) as any;
 /**
  * FX-04：取该 agent 的 invoked-skill 态（compact.ts createSkillAttachmentIfNeeded
  * 消费 `.size`/`.values()`；未登记 agent 返空 Map——非 undefined、非他 agent 的
@@ -148,8 +148,8 @@ export function getInvokedSkillsForAgent(
 // (remote QR command) passes its isEnabled gate and renders "(no content)".
 let _isRemoteMode = false
 export const getIsRemoteMode : any = () => _isRemoteMode;
-export const getIsScrollDraining : any = (() => ({})) as any;
-export const getLastAPIRequest : any = (() => ({})) as any;
+export const getIsScrollDraining : any = (() => false) as any;
+export const getLastAPIRequest : any = (() => null) as any;
 export const getLastInteractionTime : any = () => _lastInteractionTime;
 const _locCounter: any = {
   add: (_v: any, _tags?: any) => {},
@@ -159,8 +159,8 @@ export const getLocCounter : any = (() => _locCounter) as any;
 let _mainLoopModelOverride: string | undefined = undefined
 export const getMainLoopModelOverride: any = () => _mainLoopModelOverride
 export const getPlanSlugCache: any = () => new Map();
-export const getPrCounter : any = (() => ({})) as any;
-export const getPromptId : any = (() => ({})) as any;
+export const getPrCounter : any = (() => null) as any;
+export const getPromptId : any = (() => null) as any;
 export const getRegisteredHooks: any = () => [];
 export const getSdkAgentProgressSummariesEnabled : any = (() => ({})) as any;
 export const getSdkBetas: any = () => [];
@@ -257,12 +257,12 @@ export const setLastApiCompletionTimestamp : any = (() => ({})) as any;
 export const hasExitedPlanModeInSession : any = (() => ({})) as any;
 export const getLastEmittedDate : any = (() => ({})) as any;
 export const preferThirdPartyAuthentication : any = (() => ({})) as any;
-export const getApiKeyFromFd : any = (() => ({})) as any;
-export const getOauthTokenFromFd : any = (() => ({})) as any;
+export const getApiKeyFromFd : any = (() => null) as any;
+export const getOauthTokenFromFd : any = (() => null) as any;
 export const setApiKeyFromFd : any = (() => ({})) as any;
 export const setOauthTokenFromFd : any = (() => ({})) as any;
 export const onSessionSwitch : any = (() => ({})) as any;
-export const getSessionCronTasks : any = (() => ({})) as any;
+export const getSessionCronTasks : any = (() => []) as any;
 export const removeSessionCronTasks : any = (() => ({})) as any;
 export const addSessionCronTask : any = (() => ({})) as any;
 export const getCachedClaudeMdContent : any = (() => ({})) as any;
@@ -275,7 +275,7 @@ export const getStatsStore : any = (() => null) as any;
 export const getFlagSettingsPath: any = () => '/tmp/.claude-flags.json';
 export const needsPlanModeExitAttachment : any = (() => ({})) as any;
 export const needsAutoModeExitAttachment : any = (() => ({})) as any;
-export const getScheduledTasksEnabled : any = (() => ({})) as any;
+export const getScheduledTasksEnabled : any = (() => false) as any;
 // Turn-level duration accumulators (reset per query turn in REPL, read for
 // ant-only API metrics). addToTurnHookDuration also bumps the count — the
 // count getters are only consumed together with the durations.

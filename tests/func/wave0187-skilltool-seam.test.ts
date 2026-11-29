@@ -52,6 +52,10 @@ const BODY_MENTION = `SEAM-MENTION-BODY-0187: consult @${NOTES_PATH} first.`
 
 const ORIG_CWD = process.cwd()
 const PREV_CONFIG_DIR = process.env.ATLAS_CONFIG_DIR
+// W-STUB-1（0.1.137）格 1：getApiKeyFromFd/getOauthTokenFromFd 诚实化（{} → null）
+// 后，auth.ts CI/test 分支无凭据 env 即 fail-loud throw——本链 getCommands 装载
+// login 命令（starDefault→hasAnthropicApiKeyAuth）。测试侧显式供凭据（诚实路径）。
+const PREV_OAUTH_TOKEN = process.env.ATLAS_OAUTH_TOKEN
 const PREV_DELETED = ['ATLAS_SIMPLE', 'ATLAS_DISABLE_ATTACHMENTS'].map(k => ({
   k,
   v: process.env[k],
@@ -156,6 +160,7 @@ beforeAll(() => {
   writeSkill(SKILL_MENTION, BODY_MENTION)
   writeFileSync(NOTES_PATH, `${NOTES_CONTENT}\n`)
   process.env.ATLAS_CONFIG_DIR = CFG
+  process.env.ATLAS_OAUTH_TOKEN = 'func-test-credential'
   for (const { k } of PREV_DELETED) delete process.env[k]
   process.chdir(PROJ)
 })
@@ -166,6 +171,8 @@ afterAll(() => {
   process.chdir(ORIG_CWD)
   if (PREV_CONFIG_DIR === undefined) delete process.env.ATLAS_CONFIG_DIR
   else process.env.ATLAS_CONFIG_DIR = PREV_CONFIG_DIR
+  if (PREV_OAUTH_TOKEN === undefined) delete process.env.ATLAS_OAUTH_TOKEN
+  else process.env.ATLAS_OAUTH_TOKEN = PREV_OAUTH_TOKEN
   for (const { k, v } of PREV_DELETED) {
     if (v === undefined) delete process.env[k]
     else process.env[k] = v
