@@ -151,9 +151,26 @@ tsc exit 0，零版号收口——含 G3 翻案→修正→复验弧，收口文
   初稿「全仓零调用方」系 f4 grep `--include="*.ts"` 排除 .tsx 盲区，
   审计活码反证 :886 在场成立）→ --plugin-dir inline 面 = parse.ts:32
   裁登记明文的**有意死面**（「--plugin-dir 选项保留为惰性数据」）+
-  残留调用挂 no-op（调用点去留随死面清理候选）。同文件 :136–139
-  getIsRemoteMode 先例码注仍在档。**修形候**：getter 返 `[]`
+  残留调用挂 no-op（调用点去留随死面清理候选）。同文件 :146–150
+  getIsRemoteMode 先例码注仍在档（:146–148 码注 + :150 export；判词门
+  :136–139 引系未核转录，审计末轮点出微差）。**修形候**：getter 返 `[]`
   （合同形中性；行为变更显文 = --bare 短路恢复文档语义）；setter
   实写入 = 面激活决策（裁登记在案）超出 stub 修复、独立裁不入本条；
   死文件 tui/utils/swarm/spawnUtils.ts 清理候选。非阻 W-ISS-C
   （七格面零触）；bug 波候选。
+- **⑭ getIsScrollDraining truthy stub（bootstrapState 同族第六枚，
+  2026-11-30 f4 ⑬ 复核顺查新枚，未入判词门/审计面）**：
+  `src/tui/bootstrapState.ts:151` `getIsScrollDraining = (() => ({}))
+  as any`——**truthy stub**，恰触 :146–148 getIsRemoteMode 码注自警形
+  （「a truthy stub (e.g. `() => ({})`) makes every `if (…)` return
+  guard misfire」——码注在上一行，违例在下一行）。**活守卫三处恒
+  触发（misfire 直证）**：gracefulShutdown.ts:278（orphan-check 30s
+  interval 早退恒返 → **孤儿进程检测死面**，TTY 门内 TUI 面）∥
+  ide.ts:637（IDE 探测循环恒 sleep(1000)+continue 至 30s 窗尽 →
+  **自动 /ide 探测死面**）∥ useLspInitializationNotification.tsx:85
+  （LSP init 轮询恒 return → **初始化状态/错误面不浮出**）。同文件
+  :152 getLastAPIRequest 同 `(() => ({}))` 形（Feedback.tsx:212 报告面
+  lastApiRequest 空 {}，良性候低险并记）。三消费全 TUI 面 →
+  **headless 零涉（C1/C2 gate 面零触）**；修形候 = `() => false`
+  （getIsRemoteMode :150 `() => _isRemoteMode` 同文件在场形）；真实
+  scroll-drain 状态接线 = 面激活决策独立裁。bug 波候选（⑨ 家族）。
