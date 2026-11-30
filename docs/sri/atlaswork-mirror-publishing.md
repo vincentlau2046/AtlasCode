@@ -22,3 +22,6 @@
    - 发布回执 `+ @atlaswork/atlascode@0.1.125`（publish-rc=0，.npmrc 用后即清）；dist-tags.latest 0.1.124→0.1.125 处理管线 ~2min 自解（0.0.0-stage 未现，直接短暂滞留旧版）；
    - **round-trip 终验**：registry 回装 tgz sha256 `e16c4bc8…` 与重打包/Main 工件三方恒等，内面 cli.js `4f75289b…`/18,219,983B 恒等；双面对表：@atlasharness latest=0.1.125 = @atlaswork latest=0.1.125 ✓。
    - 注：f4 重打包途经一次坏件（npm pack 在错误 cwd 执行致 tgz 仅含 package.json），发布前验真拦截、未出本机——重打包后必须解包回验内面结构（仅看 pack 回执不足）。
+8. **0.1.140 镜像面结构偏差教训（2026-11-30，W-PRT-1 段 L）**：重打包误用 `tar czf` 直打（GNU tar 含 22 目录条目）→ registry `dist.fileCount` 161 ≠ 主面 139（内容面四纪律仍全合规：同源/仅 name 差/禁独立重建/文件级恒等；unpackedSize −3B 自洽；unpublish 后同版不可再发不同内容 → 留档不修形，SRI v0.1.140 §2-R）。**防再发两验项（此后每版镜像面必验）**：
+   - 重打包必须 npm pack 形（`cd <解包父目录> && npm pack ./package`，GNU tar 直打包禁用——npm pack 产零目录条目 tar）；
+   - 发布前 `tar tzf mirror.tgz | grep -c '/$'` 恒 **0** + 发布后 `npm view @atlaswork/atlascode@<v> dist.fileCount` 与主面**同值**双直证。
