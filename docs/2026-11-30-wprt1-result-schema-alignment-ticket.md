@@ -15,6 +15,13 @@
 > aggregateResultUsage 调用面恰 2 / AtlasWeb carrier 零敏感 closure /
 > 格 3 deferred 补 duration_api_ms:0 键集一致裁定 / 仪器注记
 > grep --include）。折入点核由 f4 出稿侧自缴（零报裁项）。
+>
+> **判据面勘正（2026-11-30 执行段，e2e RED 呈报 + f4 裁定 A 采 §5-10）**：
+> e2e RED ② 实测 inline 致命支 emitted keys **无 usage**（出稿 §0-3
+> 「缺 2」实为**缺 3**；zod ^4.5.4 `z.unknown()` missing=FAIL bun 直验，
+> wire JSON.stringify 丢 undefined → error 形 safeParse PASS 不可达）
+> → §2 error 形判据修正「FAIL 但 issue 集恰 = usage 单路径」（判据
+> 本意等价且更严）。
 
 ## §0 活码重核十点定谳（@a5f07208 实勘）
 
@@ -39,9 +46,15 @@
    - error_max_turns 形（buildResultMessage
      `terminated=false` 支）缺 **5**：上 4 + `errors`（Error schema
      必填 `z.array(z.string())`）。
-   - error_during_execution 形（inline 致命 producer）缺 **2**：
-     modelUsage / permission_denials（duration_ms:0/duration_api_ms:0/
-     stop_reason:null/errors 已产）。
+   - error_during_execution 形（inline 致命 producer）缺 **3**：
+     modelUsage / permission_denials / **usage**（duration_ms:0/
+     duration_api_ms:0/stop_reason:null/errors 已产；**e2e RED ② 制品
+     实测 + 活码 :2100-2113 直证 emitted 10 keys 无 usage 键**——出稿
+     「缺 2」系 f4 点核遗漏，2026-11-30 勘正）。usage 缺席不可本波补：
+     schema `usage: NonNullableUsagePlaceholder()`（:1311，z.unknown()）
+     在 zod ^4.5.4 下 missing 键 = FAIL（bun 直验 missing FAIL / 显式
+     undefined PASS），wire JSON.stringify 丢 undefined 值键 → wire 面
+     永键缺；强补空对象 = 伪数据面（裁定 §5-10 A 采）。
 4. **SDKMessage 双定义面**：cli 权威 = `src/cli/sdkTypes.ts:88` 封闭
    4 成员 union，但成员 `SdkResultMessage`（:72-78）= **开放弱形**
    （`subtype?: string` + `[key: string]: unknown`）——TS 接口面不承载
@@ -74,8 +87,10 @@
    （原发差一在标签，承袭至 :65）——修形 = 双处统一「**六族**」。
 9. **外部 wire 消费面**：headless result JSON 新增键 = additive
    （JSON 消费者未知键忽略语义）——零破坏预注记；既有字段
-   （usage 恒在 / total_cost_usd 条件在 / result / num_turns /
-   is_error / session_id / uuid / subtype）逐字零变。
+   （usage 恒在〔**buildResultMessage 形限定**；inline 致命支 usage 键
+   缺席系既有 wire 形（0.1.120 钉 iv「无事件=无消耗」同族），本波零变
+   不扩——§0-3 勘正 + §5-10 裁定〕 / total_cost_usd 条件在 / result /
+   num_turns / is_error / session_id / uuid / subtype）逐字零变。
 10. **permissionDenials :1479** = runHeadless 函数体级声明（catch 时点
     已定格，数组引用不因异常失效，信息保真严格 ≥ []）——格 2 裁
     **变量引用**（审计建议 1 采：与 buildResultMessage 同源同真值，
@@ -160,8 +175,11 @@ SDKResultMessageSchema safeParse。
   （duration_ms > 0 / modelUsage 桶键 = 实际模型 / permission_denials
   恒在 / stop_reason nullable 满足）。
 - **error_during_execution 形**：gate 真 replica（现成致命错误探针族
-  ——env -i 或非法配置形）safeParse PASS（modelUsage/permission_denials
-  补齐直证；errors: [String(error)] 既有）。
+  ——env -i 或非法配置形）**safeParse FAIL 但 zod issue 集恰 = usage
+  单路径**（= modelUsage/permission_denials 补齐直证——判据本意等价
+  且更严：恰单残留 = 完备直证；usage 键缺席系既有 wire 形不可补，
+  §0-3 勘正 + §5-10 裁定 A 采 2026-11-30；errors: [String(error)]
+  既有）。
 - **deferred 形**：字段级断言（duration_ms/modelUsage/stop_reason 在
   场；不入 union safeParse——格 3 裁定）。
 - **负对照**：stream-json verbose assistant 事件面零变；`atlas mcp
@@ -228,6 +246,15 @@ SDKResultMessageSchema safeParse。
    真值」；SIGINT abort 面同真。
 9. **deferred 补 duration_api_ms: 0**（审计注记 6 裁定）：键集与
    success/error 形一致 > 差异显文成本；deferred 字段级断言同形覆盖。
+10. **error 形 usage 缺席 + 判据面勘正**（e2e RED ② 呈报 2026-11-30，
+    f4 自决闭环——bun 直验 + 0.1.139 制品实测双证，无授权面无险面）：
+    三候选 A〔判据改「FAIL 但 issue 集恰 = usage 单路径」+ §0-3 缺 3
+    勘正〕/ B〔格 2 扩第三键 usage:{} 伪空对象〕/ C〔Main 自缴扩键
+    无工单依据〕→ **A 采**：判据本意（modelUsage/permission_denials
+    补齐直证）等价且更强（恰单残留 = 完备直证）；B 伪数据面违「0=未
+    测」诚实显文精神（duration_api_ms 案 A 同族裁定）+ 折入级变更语
+    义面劣；C 无工单依据；schema 零触边界（§3）禁 optional 化 usage；
+    §0-9「usage 恒在」限定 buildResultMessage 形随勘。
 
 ## §6 待办链
 
@@ -236,6 +263,15 @@ SDKResultMessageSchema safeParse。
 双信号（Main 落码 + e2e gate）→ f4 全量核验 → **0.1.140 段 L**（亲署
 在案）→ lane 自洽腿 + T6 → 收口（⑪ 销 + ⑩ 销；**池档 ⑩ 条原句
 「与五族清单差一」承袭同误，收口时随勘「六族」**——审计必改 1 连带）。
+
+**执行段追加账（2026-11-30）**：双门齐版 4b46c57b → 双信号已发 →
+e2e RED 四腿毕（主腿 FAIL 字段级四缺逐字合 §0-3 / error 形 replica
+FAIL 三 issue 呈判据缺口 / stream-json verbose 基线 / §4 枚计基线锚
+ce006b03：aggregateResultUsage=3〔定义+调用面 2 合账〕/ modelUsage=67 /
+extractFinalAssistantStopReason=0 / SDKResultMessageSchema=3 等）→
+判据面勘正折入（§0-3 缺 3 + §0-9 限定 + §2 error 形判据修正，§5-10
+裁定 A 采 f4 自决）→ 候 Main 落码回票 + e2e GREEN 全腿（error 形腿按
+修正判据执行）。
 
 **仪器注记**（审计注记 9）：schema 零消费直证 / 字面账 grep 须
 --include 过滤（user-e2e/home 有 7.6MB 二进制遗存噪声，裸 grep 会撞）。
