@@ -351,3 +351,56 @@ schema 整体偏差）+ **⑱（C'' 深归一，架构波候不排程）**。⑮
 **带 2 全耗讫（0.1.135–139 五版，0.1.139 = 末版）；0.1.139 后任何
 新版载体需新鲜亲署**（fail-closed：无新鲜亲署则波停 gate 后待授权；
 带仅授发布步不授波内容）。census 候选 ⑲+。
+
+## 滚动销账（2026-11-30，W-PRT-1 全链终态 @0.1.140）
+
+**⑪ + ⑩ 双销**（headless result 消息 vs SDK 权威 schema 整体对齐 +
+⑩ cosmetic 六族措辞搭车；工单
+`docs/2026-11-30-wprt1-result-schema-alignment-ticket.md` 全链：出稿
+d097b22c → 审计折入 40b3a72d → 判词 §8 @4b46c57b 双门齐 → **判据面
+勘正 71b940a1**（e2e RED 呈报 + §5-10 f4 裁定 A 采：inline 致命支缺 3
+非 2〔zod ^4.5.4 z.unknown() missing=FAIL + wire stringify 丢 undefined
+→ usage 键不可补〕；§2 error 形判据修正「FAIL 但 issue 集恰 = usage
+单路径」）→ 审计/判词双侧点核补记 c36de8dc/89a6944d → §8-R-lite 判词
+附录 @30c33987〔Verdict 维持 PASS〕→ 落码 Main **51ec12ef**（四格 +
+判别格；f4 全量核验 formal PASS 七项全绿，恰合账 6389 = 6375 + 14
+`./` 净形）→ gate **GATE-PASS** `r-20261130-wprt1-gate.md`（RED 四腿
+@0.1.139 制品 ce006b03 + GREEN 五腿 cli 6e39c53a + 负对照双腿〔mcp
+list IDENTICAL + stream-json 三段定谳 = **网关 reasoning_content 发射
+方差非 build 归因**〕+ Δ 账全组）→ **0.1.140 段 L**（0.1.140 单版
+亲署耗讫；bump 26f827ef + tag v0.1.140 双远端 + cli **6e39c53a** 三源
+同值〔本建==gate 绿建==registry 实拉〕+ 双 org 直发 b84984ea/3d846c8b
+round-trip 字节级双 MATCH + 全树 diff 恰 3 两段式 + 枚计表全组==gate
+§⑤ + SRI `docs/sri/v0.1.140.md` @**b361e0c0**〔**§2-R 镜像面结构偏差
+诚实账**：tar czf 22 目录条目→fileCount 161≠139，内容面四纪律合规，
+unpublish 政策阻留档不修形 + 防再发两验项入
+atlaswork-mirror-publishing §8 @0aede439〕）→ lane 自洽腿 + T6
+**GATE-PASS** `r-20261130-wprt1-t6-carrier-0140.md`（registry 实拉双
+org sha256 逐字 + **测的=发字节闭环**〔cli 三源同值〕+ 镜像 member 级
+name-only 138/139 + 枚计全组制品级逐字 + UA 翻转兑现））：
+
+- **⑪ 销** → 四格落码（格 1 buildResultMessage 四键
+  duration_ms/duration_api_ms:0 显文/stop_reason helper/modelUsage 桶形
+  + headlessStartedAt 锚 / 格 2 inline 致命支补 modelUsage:{}
+  + permission_denials 变量引用 / 格 3 deferred 四键 + schema union
+  不扩 / 判别格 tests/unit/wprt1-result-schema.test.ts 14 tests =
+  SDKResultMessageSchema safeParse **首用回归锚**）。error_during_
+  execution 形 usage 键缺席系既有 wire 形零变（§5-10 裁定 A：伪空
+  对象违「0=未测」诚实显文精神）。
+- **⑩ 销** → 格 4 双处勘正（cli.ts :62-63 清单标签 + :65「实有此四面
+  注册」统一「六族」；判别格 4 旧词双形俱禁）。**本条原句「与五族清单
+  差一」承袭同误随勘**——族数实为 6（Set 7 词 − plugins 别名）。
+- **lane 分账四件随收口归档（f4 裁处）**：a) 网关 reasoning_content
+  发射方差定谳 → **verification-instrument-traps ⑩ 入档**（判据纪律：
+  gate 判据禁 assert thinking 在场/缺席；reqproxy.py 请求级逐字节捕
+  仪器）；b) bun test 默认单进程共享 registry 污染族 + 正仪器
+  `./tests --parallel` + archive 配对差分 → **bun-test-substring-filter
+  ⑨⑩⑪ 已增补**；c) UA 翻转注记 T6 探针兑现闭环（双 org --version=
+  0.1.140，版本零嵌入互证）；d) ⑩ 字面账**层级勘定** = 源级仪器
+  （bun build 剥注释——bundle 级字面账不适用，G4 单测 + 源级 grep 为
+  判别格 4 正仪器）。
+
+**现役池余**：**⑱（C'' kernel 组合根深归一，架构波候不排程）**。⑩⑪
+销。census 候选 ⑲+。**带账**：0.1.140 单版亲署耗讫（W-PRT-1 载体）；
+**0.1.141 起任何新版载体需新鲜亲署**（fail-closed：无新鲜亲署则波停
+gate 后待授权；带仅授发布步不授波内容）。
