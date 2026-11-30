@@ -822,6 +822,30 @@ export function extractFinalAssistantText(loopResult: AgentLoopResult): string {
   return ''
 }
 
+/**
+ * W-PRT-1 格 1（0.1.140）：headless result stop_reason 提取（权威 schema
+ * 必填 nullable）。extractFinalAssistantText 同型反向定位（末位 assistant
+ * 优先，只降不升不扫描更早消息）：取用形双查 `m.stop_reason ??
+ * m.message?.stop_reason ?? null`（aggregateResultUsage 嵌套/顶层双查
+ * 先例同形）；非 string 值 / 无 assistant 消息 → null（schema nullable
+ * 满足）。
+ */
+export function extractFinalAssistantStopReason(
+  loopResult: AgentLoopResult,
+): string | null {
+  for (let i = loopResult.messages.length - 1; i >= 0; i--) {
+    const m = loopResult.messages[i] as {
+      role?: string
+      stop_reason?: unknown
+      message?: { stop_reason?: unknown }
+    }
+    if (m.role !== 'assistant') continue
+    const reason = m.stop_reason ?? m.message?.stop_reason ?? null
+    return typeof reason === 'string' ? reason : null
+  }
+  return null
+}
+
 // ── 0.1.120 件 1：headless result usage 纯聚合 + 件 2 total_cost_usd ──
 // 落点终裁 (a)（工单 §7-2 + 呈批书 L6，f4 §10 @7ecf0fa4 批复）：
 // buildResultMessage / deferred 站点处从 loopResult.messages 内 assistant
@@ -835,6 +859,23 @@ export interface ResultUsageWire {
   output_tokens: number
   cache_read_input_tokens: number
   cache_creation_input_tokens: number
+}
+
+/**
+ * W-PRT-1 格 1（0.1.140）：modelUsage wire 形（权威 ModelUsageSchema
+ * camelCase 七字段，coreSchemas.ts :17-27）。码注义务②：三零字段 =
+ * 未接面占位 0（schema 必填），非零值语义（contextWindow/maxOutputTokens
+ * 非零上限、webSearchRequests 非零计数）。码注义务①：modelUsage 覆盖 =
+ * string-model 消息集，可与 usage 不等（model 非 string 消息跳桶）。
+ */
+export interface ModelUsageWire {
+  inputTokens: number
+  outputTokens: number
+  cacheReadInputTokens: number
+  cacheCreationInputTokens: number
+  webSearchRequests: number
+  contextWindow: number
+  maxOutputTokens: number
 }
 
 /**
@@ -854,13 +895,21 @@ export interface ResultUsageWire {
 export function aggregateResultUsage(
   messages: ReadonlyArray<unknown>,
   pricingOverrides?: PricingOverrides,
-): { usage: ResultUsageWire; totalCostUsd?: number } {
+): {
+  usage: ResultUsageWire
+  modelUsage: Record<string, ModelUsageWire>
+  totalCostUsd?: number
+} {
   const usage: ResultUsageWire = {
     input_tokens: 0,
     output_tokens: 0,
     cache_read_input_tokens: 0,
     cache_creation_input_tokens: 0,
   }
+  // W-PRT-1 格 1（0.1.140）：per-model 桶（权威 ModelUsageSchema camelCase
+  // 七字段）。覆盖面 = string-model 消息集，可与 usage 不等（model 非
+  // string 消息跳桶，主聚合零扰）；modelUsage 空消息集 → 空 record。
+  const modelUsage: Record<string, ModelUsageWire> = {}
   let costKnown = true
   let costEvents = 0
   let totalCostUsd = 0
@@ -883,8 +932,28 @@ export function aggregateResultUsage(
     usage.output_tokens += outTok
     usage.cache_read_input_tokens += cacheRead
     usage.cache_creation_input_tokens += cacheCreation
-    // 件 2：per-message 模型计价（fail-closed：任一 unknown → 整体缺席）
     const model = m.message?.model ?? m.model
+    // W-PRT-1 格 1：per-model 桶累加（四 token 真值；三零字段钉 0，见
+    // ModelUsageWire 码注义务①②——跳桶面 = model 非 string 消息）。
+    if (typeof model === 'string') {
+      const bucket = (modelUsage[model] ??= {
+        inputTokens: 0,
+        outputTokens: 0,
+        cacheReadInputTokens: 0,
+        cacheCreationInputTokens: 0,
+        // 三零字段 = 未接面占位 0（schema 必填），非零值语义
+        //（contextWindow/maxOutputTokens 非零上限、webSearchRequests
+        // 非零计数）。
+        webSearchRequests: 0,
+        contextWindow: 0,
+        maxOutputTokens: 0,
+      })
+      bucket.inputTokens += inTok
+      bucket.outputTokens += outTok
+      bucket.cacheReadInputTokens += cacheRead
+      bucket.cacheCreationInputTokens += cacheCreation
+    }
+    // 件 2：per-message 模型计价（fail-closed：任一 unknown → 整体缺席）
     const pricing =
       typeof model === 'string' ? resolvePricing(model, pricingOverrides) : undefined
     if (!pricing) {
@@ -904,6 +973,7 @@ export function aggregateResultUsage(
   }
   return {
     usage,
+    modelUsage,
     // 无事件（零 usage 消息）或缺席事件（unknown）→ 字段缺席；显式 0 价
     // 路径 costEvents > 0 → 在场（合法 0 与缺席异质）。
     ...(costKnown && costEvents > 0 ? { totalCostUsd } : {}),
@@ -1185,6 +1255,9 @@ export async function runHeadless(
   inputPrompt: string | AsyncIterable<string>,
   options: HeadlessOptions,
 ): Promise<void> {
+  // W-PRT-1 格 1（0.1.140）：headless run 计时锚——result duration_ms 数据源
+  //（schema 必填；旧实 runHeadless 零计时面缺席）。函数体首执行点。
+  const headlessStartedAt = Date.now()
   // N9-debug（user-e2e 1606 §7 项 6）：debug 面真 sink 初始化（幂等；
   // --debug/--debug-to-stderr/--debug-file 经 argv 扫描启用，未启用 = no-op）
   initDebugSink()
@@ -1740,14 +1813,24 @@ export async function runHeadless(
       loopResult.messages,
       pricingOverrides,
     )
+    // W-PRT-1 格 1（0.1.140）：schema 对齐 additive 四键——duration_ms 实测
+    //（headlessStartedAt 入口锚）/ duration_api_ms 恒 0（API 请求耗时未聚合
+    //（engine 请求计时面缺席），0 = 未测非零耗；真值锚归 engine 面独立
+    // 候选）/ stop_reason（末 assistant 双查，nullable）/ modelUsage
+    //（per-model 桶）。error_max_turns 形补 errors: []（截断态非错误事件；
+    // schema 必填最小 additive；错误事件语义归 inline catch 支格 2）。
     return {
       type: 'result',
       subtype: loopResult.terminated ? 'success' : 'error_max_turns',
+      duration_ms: Date.now() - headlessStartedAt,
+      duration_api_ms: 0,
       session_id: sessionId,
       is_error: isError || !loopResult.terminated,
       num_turns: loopResult.turns,
       result: resultText,
+      stop_reason: extractFinalAssistantStopReason(loopResult),
       usage: aggregated.usage,
+      modelUsage: aggregated.modelUsage,
       // W-ISS-B 格 3（issue #9）：permission_denials 恒在（零拒绝 = []，非
       // 缺席）——在树权威 SDKResultSuccess/ErrorSchema 已声明必填；元素形 =
       // SDKPermissionDenialSchema 三元组 + reason 附加键（语义钉 emit/
@@ -1756,6 +1839,7 @@ export async function runHeadless(
       ...(aggregated.totalCostUsd !== undefined
         ? { total_cost_usd: aggregated.totalCostUsd }
         : {}),
+      ...(loopResult.terminated ? {} : { errors: [] }),
       uuid: randomUUID(),
     } as SDKMessage
   }
@@ -1833,6 +1917,12 @@ export async function runHeadless(
     const resultMessage = {
       type: 'result',
       subtype: 'deferred',
+      // W-PRT-1 格 3（0.1.140）：deferred 构造同步接四键（键集与 success/
+      // error 形一致——审计注记 6 裁定「补 0」；deferred = SDK result
+      // subtype 开放串加性值（:1804 显文），schema union 不扩（格 3 裁定），
+      // 字段级断言覆盖不入 union safeParse）。
+      duration_ms: Date.now() - headlessStartedAt,
+      duration_api_ms: 0,
       session_id: sessionId,
       is_error: false,
       num_turns: numTurns,
@@ -1840,7 +1930,11 @@ export async function runHeadless(
         `Deferred tool call ${p.toolName} (${p.toolUseId}) by PreToolUse hook` +
         (p.deferReason ? `: ${p.deferReason}` : '') +
         `. Session suspended — resume with: atlas -p --resume ${sessionId}`,
+      stop_reason: extractFinalAssistantStopReason({
+        messages: conversationMessages,
+      } as AgentLoopResult),
       usage: aggregatedDeferred.usage,
+      modelUsage: aggregatedDeferred.modelUsage,
       ...(aggregatedDeferred.totalCostUsd !== undefined
         ? { total_cost_usd: aggregatedDeferred.totalCostUsd }
         : {}),
@@ -2106,6 +2200,14 @@ export async function runHeadless(
         is_error: true,
         num_turns: 0,
         stop_reason: null,
+        // W-PRT-1 格 2（0.1.140）：schema 对齐两键 additive——modelUsage {}
+        // 执行失败无消耗（0.1.120 钉 iv「无事件 = 无消耗」同族；钉 iv 源级
+        // 断言 700 字窗禁小写用一词面——本注释避写该字面 = 零破直证）。
+        // permission_denials = 变量引用真值形（permissionDenials 函数体级
+        // 声明，catch 时点已定格，信息保真严格 ≥ []；审计建议 1 采，撤销
+        // 出稿 [] 字面）。
+        modelUsage: {},
+        permission_denials: permissionDenials,
         session_id: sessionId,
         uuid: randomUUID(),
         errors: [String(error)],

@@ -59,10 +59,10 @@ async function binMain(): Promise<void> {
   // leading-flag 形前向到 TUI。headless（-p/--print 在列）仍走 cli 公共域
   // main()（活着的 headless 车道不动，避回归）。dev flag（--tools/--check/
   // --skills/--e2e/--auth-help）已被上方 hasDevFlag 先行路由 runDevCli，不触此支。
-  // W-ISS-A（issue #10，工单 §1 格 1）：word-leading 前向清单窄形——五族
+  // W-ISS-A（issue #10，工单 §1 格 1）：word-leading 前向清单窄形——六族
   // {agents, doctor, auth, plugin(s), install, setup-token} 未在 cli 公共域
   // parse.ts 注册（positional prompt 落默认 action → 非 print 支接缝文案
-  // exit 1 死胡同），而 TUI main（全 commander 超集）实有此四面注册 → 命中
+  // exit 1 死胡同），而 TUI main（全 commander 超集）实有此六族注册 → 命中
   // 清单即 R4 前向同形（走 TUI 支）。argv 原样透传（`code` 剥 token 逻辑
   // 不适用）；未命中清单的 word-leading 形维持现状（接缝留存面 = 壳波
   // #152 scope，工单 §1 格 4 枚举：server/ssh/open + mcp/update/auto-mode
