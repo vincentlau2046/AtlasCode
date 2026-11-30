@@ -27,6 +27,10 @@ import {
 } from '../ink/termio/osc.js'
 import type { AppState } from '../state/AppState.js'
 import { runCleanupFunctions } from '../../kernel/utils/cleanupRegistry.js'
+// W-MCP-1 格 3（0.1.139）：TUI 退出序接入 MCP 连接终结（child 孤儿化消解）。
+// tui→mcp 新消费边（门面 import，STR-1 index.ts 出口；eslint.config.mjs
+// tui allow 面随本切片登记——cli 域 mcp allow 先例同型）。
+import { getMcpConnectionManager } from '../../mcp'
 import { logForDebugging } from '../../kernel/utils/debug'
 import { logForDiagnosticsNoPII } from '../../kernel/utils/diagLogs.js'
 import { isEnvTruthy } from '../../kernel/utils/envUtils.js'
@@ -462,6 +466,15 @@ export async function gracefulShutdown(
   } catch {
     // Silently handle timeout and other errors
     clearTimeout(cleanupTimeoutId)
+  }
+
+  // W-MCP-1 格 3（0.1.139）：MCP 连接终结——session flush（上方 cleanup 段）
+  // 之后、SessionEnd hooks 启动之前（hooks 预算不被 MCP 挤占；child 孤儿化
+  // + 退出延迟吃满 failsafe 预算病形消解）。挂起形由上方 failsafe 兜底覆盖。
+  try {
+    await getMcpConnectionManager().closeAll()
+  } catch {
+    // MCP 终结失败不阻断 shutdown（failsafe 兜底覆盖）
   }
 
   // Execute SessionEnd hooks. Bound both the per-hook default timeout and the

@@ -299,6 +299,11 @@ export default tseslint.config(
                 // S3a（0.1.103）：tui→kernel 2404 边（一次搬直改 specifier，
                 // 实测 src 内 kernel 消费方仅 tui；kernel 域出边仅 shared 1 边）
                 "kernel",
+                // W-MCP-1（0.1.139）格 3：tui→mcp 新消费边——gracefulShutdown
+                // cleanup 序接入 getMcpConnectionManager().closeAll()（MCP
+                // child 孤儿化消解；门面 import，'../../mcp' index.ts 出口；
+                // cli 域 mcp allow 先例同型，gracefulShutdown.ts 头注同登记）
+                "mcp",
               ],
             },
             // kernel (S3a 0.1.103): 归位基座域 — 逃逸格口径 = kernel∪shared∪

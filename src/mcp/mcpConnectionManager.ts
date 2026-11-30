@@ -21,8 +21,12 @@
  *     运行时兜底落 stdio 分发支（schema 解析面保证不产出 4 裁型）
  *
  * 状态面（旧 useManageMCPConnections React 状态 887L = TUI 波域外）→
- * 非 React 单例 manager：connections Map（4 态）+ pending Set（连接中，
- * ToolSearch delta ⑤ getPendingServerNames 消费面）+ 单例注入窗
+ * 非 React 单例 manager：connections Map（connected/failed 两态——旧注
+ * 「4 态」与实况不符勘正，系 W-MCP-1 格 2 gap 根源）+ pending Set（连接中
+ * 名册，ToolSearch delta ⑤ getPendingServerNames 消费面）+
+ * pendingChildren Map（in-flight child 旁账，W-MCP-1 格 2：connectStdio
+ * spawn 后登记 / connectOnce finally 清 / closeAll 遍历补漏——pending 态
+ * child 已在飞而 connections 零条目，closeAll 不经旁账即漏杀）+ 单例注入窗
  * （getMcpConnectionManager / resetMcpConnectionManager 测试面）。
  *
  * drop 语义（旧 onclose 清 memo 缓存面 L1310-1330 转写）：连接断开 →
@@ -190,9 +194,9 @@ export type McpConnectionManager = {
     config: ScopedMcpServerConfig,
     opts?: { connectionTimeoutMs?: number },
   ): Promise<McpServerConnection>
-  /** 取当前 4 态连接（无 → undefined）。 */
+  /** 取当前连接（connected/failed 两态；无 → undefined）。 */
   get(name: string): McpServerConnection | undefined
-  /** 全量 4 态连接列表。 */
+  /** 全量连接列表（connected/failed 两态）。 */
   list(): McpServerConnection[]
   /** 关闭单机（connected → cleanup；非 connected → 移除登记）。 */
   close(name: string): Promise<void>
@@ -218,6 +222,14 @@ export function createMcpConnectionManager(): McpConnectionManager {
   // initialize 握手。与 pending Set 分工：Set = 外观态（getPendingServerNames
   // 消费面），本表 = 去重键）。attempt settle 即清（finally 面）。
   const pendingConnects = new Map<string, Promise<McpServerConnection>>()
+  // W-MCP-1 格 2（0.1.139）：in-flight child 旁账——connectStdio spawn 后
+  // 登记、connectOnce finally 清（成功转 connected 或失败都清）。connections
+  // Map 实存 connected/failed 两态，pending 态（spawn 已发生、initialize
+  // 未完）的 child 引用无处可达 → closeAll 不经本表即漏杀（non-blocking 支
+  // run 早于连接完成时出口不退病理）。kill ESRCH 吞错（terminateChild 全
+  // catch-and-return + isPidAlive 探测）→ 与 catch/drop 面既有
+  // `void terminateChild` 幂等共存。
+  const pendingChildren = new Map<string, ChildProcess>()
   // C5-4（0.1.79 W-C）：能力发现失败记账（per-server 连败计数；仅 stdio 支
   // 记账——seam 支 = 永久配置错误，退避会遮蔽登记文案；成功清账）。
   const connectFailures = new Map<string, { count: number; lastFailedAt: number }>()
@@ -279,6 +291,9 @@ export function createMcpConnectionManager(): McpConnectionManager {
       args: finalArgs,
       env,
     })
+    // W-MCP-1 格 2：spawn 即登记旁账（pending 态 closeAll 补漏消费面；
+    // connectOnce finally 清）。
+    pendingChildren.set(name, child)
 
     // 64MB stderr cap（旧 L905-920 逐字：防无界内存增长 + 超长按 try 吞）
     let stderrOutput = ''
@@ -503,6 +518,10 @@ export function createMcpConnectionManager(): McpConnectionManager {
       return await connectStdio(name, config as ScopedMcpStdioConfig, opts)
     } finally {
       pending.delete(name)
+      // W-MCP-1 格 2：attempt settle 即清旁账（成功转 connected 或失败都清
+      // ——connected 态 child 归 connection.cleanup 管辖，失败态已由
+      // connectStdio catch / drop 面 terminateChild，本表零残留）。
+      pendingChildren.delete(name)
     }
   }
 
@@ -523,6 +542,13 @@ export function createMcpConnectionManager(): McpConnectionManager {
     async closeAll() {
       for (const name of [...connections.keys()]) {
         await manager.close(name)
+      }
+      // W-MCP-1 格 2：pending 态补漏——遍历 connections ∪ pendingChildren，
+      // 旁账余量（initialize 未完的 in-flight child）直处理 terminateChild。
+      // ESRCH 幂等：connected 态 cleanup 已终结的同名 child 再杀零害。
+      for (const [name, child] of [...pendingChildren]) {
+        pendingChildren.delete(name)
+        await terminateChild(name, child)
       }
     },
     getPendingServerNames: () => [...pending],

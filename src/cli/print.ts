@@ -2151,6 +2151,37 @@ export async function runHeadless(
       `[headless] teammate lifecycle exit guard: forcing process exit after drain (requested=${teammateDrainRequested})`,
     )
   }
+  // W-MCP-1 格 1（0.1.139）：headless 出口 MCP 终结序——run 汇流后（成功/
+  // error_during_execution 两支公共尾）、teammate 强退块前、flushDebugSink
+  // 前（closeAll 日志入 sink）。MCP child 三 pipe 未关 = 事件循环 handle
+  // 钉住 → headless 正常完成不退（R7c/G7c exit=124 病根）；pending 态
+  // in-flight child 经格 2 旁账在此统一回收。早期 setup-error 九枚
+  // process.exit(1) 强退零事件循环依赖不扩（工单 §1 枚举显文）。
+  // failsafe timer 仅罩 MCP 终结段：closeAll settle 后 clearTimeout
+  // （try/finally 形）——无条件臂会以 t0+budget 的 forceExit(0) 抢先
+  // teammate grace 定时 → exit code 掩蔽（W-D-A RED #3 不变量回归，禁面）；
+  // 空面（N=0）不臂。budget = max(2000, 750×N)，N = 出口时 connected 数 +
+  // pending 数（RED 实测 wall 校准回票显文）。
+  {
+    const mcpExitCount =
+      mcpManager.list().filter(c => c.type === 'connected').length +
+      mcpManager.getPendingServerNames().length
+    if (mcpExitCount > 0) {
+      const mcpTeardownBudgetMs = Math.max(2_000, 750 * mcpExitCount)
+      const mcpTeardownTimer = setTimeout(() => {
+        logForDebugging(
+          `[headless] MCP teardown failsafe: closeAll exceeded ${mcpTeardownBudgetMs}ms, forcing exit 0`,
+        )
+        process.exit(0)
+      }, mcpTeardownBudgetMs)
+      mcpTeardownTimer.unref()
+      try {
+        await mcpManager.closeAll()
+      } finally {
+        clearTimeout(mcpTeardownTimer)
+      }
+    }
+  }
   await flushDebugSink()
   // 0.1.93 W-D-A f4 RED #3（2026-11-08 打回单）：组生命周期 headless 强制
   // 退出兜底——升级阶梯（graceful → forced abort → hard kill）把成员状态
