@@ -275,7 +275,12 @@ extractFinalAssistantStopReason=0 / SDKResultMessageSchema=3 等）→
 独立复现双证 + diff 六处点核 + 裁定 A 采认零异议**审计侧闭环**；
 **审计同漏对称登记**（其自缴诚实账：缺席差集审计侧亦仅对 success 形
 全枚、未对 error schema 必填集全枚〔:1501 usage 在场未对照 emit 面〕
-——§0-3 缺 2 之误双门共担，e2e RED 实测补此缺）。
+——§0-3 缺 2 之误双门共担，e2e RED 实测补此缺）→ 判词侧点核回票
+（71b940a1 采认零异议零报裁项：独立复验四面全合〔inline 支全块 10
+keys 无 usage / node_modules zod 实装 4.6.5（^4.5.4 域内）bun 直验
+missing=FAIL / :1311 逐字合 / §2 修正判据与其成员级探针直接兼容〕+
+判词钉版显文——§8 与九锚零冲突，锚⑥未 assert 键数差集，「缺 2」系
+出稿侧自缴项非判词锚定内容；判词侧点核自此毕）。
 
 **仪器注记**（审计注记 9）：schema 零消费直证 / 字面账 grep 须
 --include 过滤（user-e2e/home 有 7.6MB 二进制遗存噪声，裸 grep 会撞）。
