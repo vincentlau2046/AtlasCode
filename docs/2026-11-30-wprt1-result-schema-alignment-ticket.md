@@ -6,14 +6,25 @@
 > 2026-11-30 于 f4 session 亲键「同意」= 0.1.140 单版载体发布步亲署
 > （l4-auth 授权账在案；**授权非跳门**）。对象 @ master **a5f07208**
 > （W-MCP-1 收口册终态）。落码归 Main；本工单 = f4 出稿。
+>
+> **审计折入版**：Atlas-reveiw 审计回票（2026-11-30）= 方向 PASS +
+> 必改 1 全采（⑩ 族数实为 **6** 非 5——出稿算术自缴，格 4 目标词
+> 及清单标签连带勘正）+ 建议 3 全采（格 2 permissionDenials 变量
+> 引用真值形 / modelUsage 覆盖面码注两行 / RED prep 钉三点）+ 注记
+> 9 折入（行位勘正 :1807/:1804 / 既有钉 iv 相容直证 /
+> aggregateResultUsage 调用面恰 2 / AtlasWeb carrier 零敏感 closure /
+> 格 3 deferred 补 duration_api_ms:0 键集一致裁定 / 仪器注记
+> grep --include）。折入点核由 f4 出稿侧自缴（零报裁项）。
 
 ## §0 活码重核十点定谳（@a5f07208 实勘）
 
 1. **两 producer 现址**（src/cli/print.ts）：① 主 producer
    `buildResultMessage`（:1731-1761，`as SDKMessage` cast @:1760——
    runHeadless 闭包内 const）+ deferred 挂起 result（writeDeferredSuspendResult
-   :1822-1849，cast @:1848）；② inline 致命错误 result（runHeadless
-   catch 支 :2100-2113，`as unknown as StdoutMessage` cast）。
+   实址 :1807 起〔出稿 :1822 span 起点微差，审计注记 1 勘正〕，加性值
+   注释实址 :1804〔出稿 :1816 勘正〕，cast @:1848）；② inline 致命
+   错误 result（runHeadless catch 支 :2100-2113，`as unknown as
+   StdoutMessage` cast）。
 2. **权威 schema**（src/kernel/entrypoints/sdk/coreSchemas.ts）：
    `SDKResultSuccessSchema`（:1468-1487）/ `SDKResultErrorSchema`
    （:1489-1507）/ union `SDKResultMessageSchema`（:1509-1511）；
@@ -52,19 +63,26 @@
 7. **deferred 形**：subtype 'deferred' = AD-45 开放加性值（print.ts
    :1816 注释显文「SDK result subtype 开放串加性值」）；schema union
    封闭（success/error 两成员）**不含** deferred。
-8. **⑩ 注释现址**（src/atlascode/cli.ts:62-70）：「五族 {agents,
-   doctor, auth, plugin(s), install, setup-token}」列举 ✓（Set :70-78
-   7 词 = 5 族，plugin+plugins 同族）+ **TUI main 五族注册全在场直证**
-   （.command( 各命中：agents 1 / doctor 1 / auth 1 / plugin 1（alias
-   plugins 同组 :3040）/ install 2 / setup-token 1）——「实有此**四面**
-   注册」（:65）数字措辞病 = 唯一修形点，目标词「五族注册」。
+8. **⑩ 注释现址**（src/atlascode/cli.ts:62-70）：清单 {agents,
+   doctor, auth, plugin(s), install, setup-token} = **6 族**（Set
+   :70-78 7 词 − plugins 别名 = 6 族，plugin+plugins 同组；出稿
+   「7 词 = 5 族」系 f4 算术自缴，审计勘正 7−1=**6**）+ **TUI main
+   顶层注册实勘恰 6 组全在场**（auth :2992 / plugin+plugins 同组
+   :3040 / setup-token :3193 / agents :3204 / doctor :3244 / install
+   :3268；:3124 pluginCmd install 系 plugin 族子命令非独立组）——
+   病面两处：:65「实有此**四面**注册」+ :62-63 清单标签「**五族**」
+   （原发差一在标签，承袭至 :65）——修形 = 双处统一「**六族**」。
 9. **外部 wire 消费面**：headless result JSON 新增键 = additive
    （JSON 消费者未知键忽略语义）——零破坏预注记；既有字段
    （usage 恒在 / total_cost_usd 条件在 / result / num_turns /
    is_error / session_id / uuid / subtype）逐字零变。
-10. **permissionDenials :1479** = runHeadless 函数体级声明（catch 支
-    理论可得）——格 2 裁 **[] 字面**（异常路径收集器状态不可信；
-    「零拒绝 = []」W-ISS-B 格 3 语义同形；零作用域依赖）。
+10. **permissionDenials :1479** = runHeadless 函数体级声明（catch 时点
+    已定格，数组引用不因异常失效，信息保真严格 ≥ []）——格 2 裁
+    **变量引用**（审计建议 1 采：与 buildResultMessage 同源同真值，
+    「恒在」语义升级「恒在且真值」；SDKPermissionDenialSchema =
+    非严格三必填〔tool_name/tool_use_id/tool_input，zod 默认 strip
+    ——collector 条目 reason 附加键 parse 时剥除不报错〕schema 兼容
+    直证；SIGINT abort 面同真）。
 
 ## §1 修形 spec（四格 + 判别格）
 
@@ -87,25 +105,38 @@
   显文）；model 非 string 消息跳桶（主聚合零扰）；返回形扩为
   `{ usage, modelUsage, totalCostUsd? }`。buildResultMessage 与
   deferred 构造补 `modelUsage: aggregated.modelUsage`（inline 支见格 2）。
+  **码注义务两行**（审计建议 2 折入）：「modelUsage 覆盖 =
+  string-model 消息集，可与 usage 不等（跳桶面）」+「三零字段 =
+  未接面占位 0（schema 必填），非零值语义（contextWindow/
+  maxOutputTokens 非零上限、webSearchRequests 非零计数）」。
 - **errors**：error_max_turns 形补 `errors: []`（截断态非错误事件；
   schema 必填最小 additive；错误事件语义归格 2 inline 支）。
 
 ### 格 2 —— inline 致命 producer 对齐（src/cli/print.ts catch 支）
 
 补两键：`modelUsage: {}`（执行失败无消耗——0.1.120 钉 iv「无事件 =
-无消耗」同族）+ `permission_denials: []`（W-ISS-B 格 3「零拒绝 = []」
-恒在同形）。既有字段逐字零变（duration_ms:0 等 维持）。
+无消耗」同族；审计注记 2 直证：headless-usage-result.test.ts:215-228
+`not.toMatch(/\busage\b/)` 大小写敏感，modelUsage 不触 = 零破既有
+测试）+ `permission_denials: permissionDenials`（审计建议 1 采——
+变量引用真值形，§0-10；非 [] 字面）。既有字段逐字零变
+（duration_ms:0 等 维持）。
 
 ### 格 3 —— deferred 形 schema 归宿裁定
 
 **schema 不扩**（union 维持 success/error 两成员；deferred 开放加性值
-显文维持）。deferred 构造同步接 duration_ms 锚 + modelUsage +
-stop_reason（一致性）；deferred 判别 = 字段级断言，不入
+显文维持；后续候选 = SDKResultDeferredSchema 若上游 SDK 引入 deferred
+成员时独立波——审计注记 5 采认）。deferred 构造同步接 duration_ms
+锚 + modelUsage + stop_reason + **duration_api_ms: 0**（审计注记 6
+裁定采「补 0」：与 success/error 形键集一致 > 差异显文成本；deferred
+字段级断言同形覆盖）；deferred 判别 = 字段级断言，不入
 SDKResultMessageSchema safeParse。
 
-### 格 4 —— ⑩ cosmetic 措辞（src/atlascode/cli.ts:65）
+### 格 4 —— ⑩ cosmetic 措辞（src/atlascode/cli.ts:62-65，双处）
 
-「实有此四面注册」→「实有此五族注册」（§0-8 实清点直证）。零行为。
+「实有此四面注册」→「实有此六族注册」+ **连带同块清单标签「五族」
+→「六族」**（:62-63；审计必改 1：族数实为 6〔Set 7 词 − plugins
+别名〕，原发差一在标签承袭至 :65，单修 :65 则错账永续）。零行为。
+同 commit 顺手，防字面账残留。
 
 ### 判别格 —— tests/unit/wprt1-result-schema.test.ts（新文件）
 
@@ -115,8 +146,9 @@ SDKResultMessageSchema safeParse。
    顶层 fallback / 无 assistant → null）。
 3. schema safeParse 基线锚：success 全必填手工样本形
    SDKResultMessageSchema.safeParse PASS（schema 契约防漂移锚）。
-4. ⑩ 字面账：cli.ts「五族注册」在场 + 「四面注册」零出现（split
-   计次形照 W-MCP-1 先例）。
+4. ⑩ 字面账：cli.ts「六族注册」在场（计 ≥1）+ 「四面注册」与
+   「五族注册」**零出现**（split 计次形照 W-MCP-1 先例；审计必改 1
+   同步——旧词双形俱禁）。
 5. **真 emit 面 safeParse 归 e2e gate**（runHeadless 真跑 JSON）。
 
 ## §2 判据（gate 预注册）
@@ -135,6 +167,12 @@ SDKResultMessageSchema safeParse。
 - **负对照**：stream-json verbose assistant 事件面零变；`atlas mcp
   list` 双 build IDENTICAL（N2 形复用）。
 - 判别单测独立复跑 + tsc 0 + 全量恰合账（基线 6375 + 新判别 N 恰合）。
+- **RED 探针 prep 钉三点**（审计建议 3 折入）：① zod 取自仓内
+  node_modules（版本随 lock，非全局/非 bunx 拉新）；② result 抽取 =
+  `-p --output-format json` stdout **末行** JSON.parse（json 面 =
+  整对象 stringify 直达，:1961/:1986/:2039；stream-json 混行面不用）；
+  ③ 探针族复用 C2/W-MCP-1 seeded HOME + glm-5 网关形（零真实
+  ~/.atlas/~.claude 触碰）。
 
 ## §3 边界
 
@@ -152,7 +190,9 @@ SDKResultMessageSchema safeParse。
 
 ## §4 枚计预注册（cli.js，锚 = 0.1.139 registry 基线 ce006b03）
 
-- aggregateResultUsage 命中数 → 现值 + N（桶形扩直证）。
+- aggregateResultUsage 命中数 → 现值 + N（桶形扩直证；**调用面恰 2**
+  = :1739 buildResultMessage / :1829 deferred——审计注记 3 直证，
+  返回形扩 additive 零扰第三调用点）。
 - `modelUsage` 词面：现值 → +N。
 - `extractFinalAssistantStopReason`：0 → N（新枚）。
 - `SDKResultMessageSchema` 计数：cli 图内现值核（coreSchemas 若不入
@@ -181,10 +221,21 @@ SDKResultMessageSchema safeParse。
    加性值显文在案。
 7. **⑩ 目标词「五族注册」**：实清点直证（§0-8）；「四面」系 W-ISS-A
    出稿期笔误残留，措辞面零行为。
-8. **格 2 [] 字面 vs permissionDenials 变量**：[] 字面采（§0-10）。
+8. **格 2 permission_denials 变量引用采**（审计建议 1 折入，出稿
+   [] 字面撤销）：[] 论据「收集器状态不可信」不成立——:1479 函数体
+   级声明、catch 时点已定格、信息保真严格 ≥ []；schema 非严格三必填
+   strip 模式兼容直证（§0-10）。W-ISS-B「恒在」语义升级「恒在且
+   真值」；SIGINT abort 面同真。
+9. **deferred 补 duration_api_ms: 0**（审计注记 6 裁定）：键集与
+   success/error 形一致 > 差异显文成本；deferred 字段级断言同形覆盖。
 
 ## §6 待办链
 
-工单出稿 commit → **Atlas-reveiw 审计** → f4 折入 → **Atlasweb-F4
-判词 §8** → 双门齐 → 双信号（Main 落码 + e2e gate）→ f4 全量核验 →
-**0.1.140 段 L**（亲署在案）→ lane 自洽腿 + T6 → 收口（⑪ 销 + ⑩ 销）。
+工单出稿 commit → **Atlas-reveiw 审计**（方向 PASS + 必改 1 + 建议 3
++ 注记 9，2026-11-30）→ f4 折入 → **Atlasweb-F4 判词 §8** → 双门齐 →
+双信号（Main 落码 + e2e gate）→ f4 全量核验 → **0.1.140 段 L**（亲署
+在案）→ lane 自洽腿 + T6 → 收口（⑪ 销 + ⑩ 销；**池档 ⑩ 条原句
+「与五族清单差一」承袭同误，收口时随勘「六族」**——审计必改 1 连带）。
+
+**仪器注记**（审计注记 9）：schema 零消费直证 / 字面账 grep 须
+--include 过滤（user-e2e/home 有 7.6MB 二进制遗存噪声，裸 grep 会撞）。
