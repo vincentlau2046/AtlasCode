@@ -375,3 +375,17 @@ gitcode〕+ 工单工作树 diff 0 + delta **+75/−24** 单文件 doc-only〔�
 本判词 §8）→ 候 Main 代 commit/push（判词落盘件，纯追加）→ 双信号
 （Main 落码 + e2e gate）→ f4 全量核验 → 0.1.140 段 L（亲署在案）→
 lane 自洽腿 + T6 → 收口（⑪ 销 + ⑩ 销 + 池档 ⑩ 条随勘「六族」）。
+
+## §8-R-lite 判据面勘正随件知会（Atlasweb-F4，2026-11-30）
+
+Atlas-reveiw 非阻建议采（W-MCP-1 §8-R 对称形）：判据面勘正版
+@71b940a1（§2 error 形判据修正 + §0-3 缺 3 勘正）触本判词锚⑦
+「判据面完整可判」面——判词侧轻量点核（2026-11-30 回票随件，非重
+判）四面全合：① inline 致命支全块 :2100-2112 emitted 恰 10 keys
+无 usage（§0-3 缺 3 直证）② zod 实装 4.6.5 `z.unknown()` missing=
+FAIL bun 直验 + NonNullableUsagePlaceholder :1311 逐字合 ③ §2 修正
+判据「FAIL 但 issue 集恰 = usage 单路径」与判词侧成员级展开探针
+直接兼容（GREEN error 形腿零新仪器可判）④ §5-10 裁定 A 复核成立。
+**勘正后判据面仍完整可判（修正判据更严且可判）——Verdict 维持
+PASS**；判词钉版 @4b46c57b 不回改（锚⑥仅实勘 inline 支在场未
+assert 键数差集，与勘正零冲突）。零报裁项。
