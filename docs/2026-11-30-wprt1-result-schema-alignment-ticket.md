@@ -271,7 +271,11 @@ ce006b03：aggregateResultUsage=3〔定义+调用面 2 合账〕/ modelUsage=67 
 extractFinalAssistantStopReason=0 / SDKResultMessageSchema=3 等）→
 判据面勘正折入（§0-3 缺 3 + §0-9 限定 + §2 error 形判据修正，§5-10
 裁定 A 采 f4 自决）→ 候 Main 落码回票 + e2e GREEN 全腿（error 形腿按
-修正判据执行）。
+修正判据执行）→ Atlas-reveiw 点核回票（2026-11-30，对象 71b940a1）：
+独立复现双证 + diff 六处点核 + 裁定 A 采认零异议**审计侧闭环**；
+**审计同漏对称登记**（其自缴诚实账：缺席差集审计侧亦仅对 success 形
+全枚、未对 error schema 必填集全枚〔:1501 usage 在场未对照 emit 面〕
+——§0-3 缺 2 之误双门共担，e2e RED 实测补此缺）。
 
 **仪器注记**（审计注记 9）：schema 零消费直证 / 字面账 grep 须
 --include 过滤（user-e2e/home 有 7.6MB 二进制遗存噪声，裸 grep 会撞）。
