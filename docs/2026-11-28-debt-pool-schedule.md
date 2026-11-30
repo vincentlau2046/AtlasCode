@@ -304,6 +304,50 @@ C'' = claim 归一深修（双组合根 → 单装配源结构化，B0 §7 精�
 案），归一须先勘装配面交集图谱 + 回归面预注册；架构波候选，与挂账
 ⑩⑪⑮ 互斥独立，不排程待另议。
 
+## 滚动销账（2026-11-30，W-MCP-1 全链终态 @0.1.139）
+
+**⑮ 销**（MCP transport 子进程句柄挂起根修全链闭环；工单
+`docs/2026-11-30-wmcp1-mcp-handle-teardown-ticket.md` 三段链：出稿
+08d9586b → 审计折入 113640e3〔必改 3 全采：格 2 pendingChildren 旁账
+机制重钉〔connections 两态/in-flight child 不可达，初稿不可实现形
+勘定〕/ 格 1 failsafe timer settle 后 clearTimeout 防 exit-code 掩蔽
+〔W-D-A RED #3 不变量〕/ G-2 慢 initialize 变体钉假绿〕→ 判词 §8 +
+§8-R 复核附录 @304b1abe 双门齐〔双 sha 账：spec 113640e3 + 附录
+304b1abe；判词门自缴原锚⑥可行性面勘销〕→ 落码 Main **905c5c8a**
+（5 files +264/−4 = 三格 + eslint tui allow 边 + 判别 15 tests 4
+describe；f4 全量核验 PASS 七项 + 落码取舍六项全采〔含 boundaries
+工单外采：门面 '../../mcp' 出口 + allow 登记，零 bundle 面〕）→ gate
+**GATE-PASS** `r-20261130-wmcp1-gate.md`（R1-std/R2-slow RED rc=124
+@0.1.138 制品 945a2feb + G1 自退 exit 0 wall 6,852ms + result 逐字 +
+child 回收零残留 + G3 慢 initialize 变体 exit 0 + slow.log
+initialize-sent 缺席 = **pendingChildren 旁账机制级直证** + G4 TUI
+0.06s ≤ failsafe + N1 零 MCP 零回归 + N2 `atlas mcp` 双 build
+IDENTICAL + Δ 全组 + budget 校准账〔teardown 实测增量 ≈0s，
+max(2000,750×N) 充裕〕）→ **0.1.139 段 L（带 2 末版）**（bump
+80a4b76b + tag v0.1.139 双远端 + cli **ce006b03** 三源同值 Δ+960B +
+双 org 直发 `6cdf1a45`/`a1ee8f7d`（镜像 name-only 恰 1）+ round-trip
+**tgz 字节级双 MATCH** + member 级 IDENTICAL 139（after_try=4）+
+npm view 139/19,400,543（+960 恰 cli 单件，镜像 −3B name 自洽）+ 全树
+恰 3 两段式）→ SRI `docs/sri/v0.1.139.md` @**3a0698e8** → T6
+**GATE-PASS** `r-20261130-wmcp1-t6-carrier-0139.md`（registry 实拉
+独立复证，段 L 申报逐字零偏差；lane 零尾项））：
+
+- **用户面终态**：配置 stdio MCP server 的 headless run 完成即
+  **自退 exit 0**（SIGINT 优雅终结链）——CI/脚本超时误判面根除；TUI
+  退出不再孤儿化 MCP server 进程；零 MCP 配置用户零感知（N1 钉）。
+- **无绑定 issue**（⑮ 系 gate 判定单独立枚落池），无回帖义务。
+- **lane 分账四件随收口归档（f4 裁处）**：a) **TUI boot 零 MCP spawn
+  面——不落池**（形态注记非缺陷：connectMcpStartup headless 专属 +
+  TUI MCP 走工具按需连接，格 3 判据以空面零扰对形 + :475 源级直证
+  闭环；若未来 TUI MCP 装配波启动，波前 §0 再勘）；b) TUI 病形修正
+  （「退出延迟吃满 failsafe」未复现，实测快退——failsafe 兜底非必
+  经，判据不受扰）；c) pgrep/grep cmdline 自匹配伪影（count_srv2.sh
+  bracketed 脚本形为终仪器——**仪器教训入 verification-instrument-traps
+  档**）；d) budget 校准账闭环（lane GREEN wall 值 = 校准对照输入，
+  SRI §5 显文）。
+
 **现役池余**：⑩（cosmetic cli.ts 注释差一）/ ⑪（print result 与 SDK
-schema 整体偏差）/ ⑮（MCP transport 句柄面）+ **⑱（C'' 深归一，架构波
-候不排程）**。⑰ 销。带 2 余 **0.1.139 一版**（0.1.139 后需新鲜亲署）。
+schema 整体偏差）+ **⑱（C'' 深归一，架构波候不排程）**。⑮⑰ 销。
+**带 2 全耗讫（0.1.135–139 五版，0.1.139 = 末版）；0.1.139 后任何
+新版载体需新鲜亲署**（fail-closed：无新鲜亲署则波停 gate 后待授权；
+带仅授发布步不授波内容）。census 候选 ⑲+。
