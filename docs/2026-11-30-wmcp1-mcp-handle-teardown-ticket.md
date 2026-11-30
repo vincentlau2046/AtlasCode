@@ -257,3 +257,71 @@ MCP 面全文件扫）+ §1 三格 spec 可行性核 + §2 判据/Δ 复核（�
 成立 + 带账带 2 末版 fail-closed 排程核毕）。§3 波序照常——双门齐 →
 双信号 → Main 落码 → f4 全量核验 → gate → 0.1.139 段 L（带 2 末版；
 若届时无新鲜亲署，波停 gate 后待授权）→ T6 → 收口（⑮ 销）。
+
+## §8-R 折入版复核记（Atlasweb-F4 §8 复核轮，2026-11-30）
+
+对象 = **折入版 @113640e3**（出稿 08d9586b + Atlas-reveiw 必改 3 全采折入 +
+原 §8 追加；落位核 = 三源同值 113640e3×3〔master/origin/gitcode〕+ 工单
+工作树 diff 0 + 原 §8 段逐字保持〔段级核对：锚①-⑨ + 随件三则 + verdict
+文本与判词门落盘版吻合〕）。方法 = 折入三点微核（Main 请求「轻量微核非
+重判」）+ 格 2 重钉机制独立实勘（非背书：不采信审计结论，源级重验）+
+判词门自缴勘销。
+
+- **复核① 格 2 机制重钉（审计必改 1）——成立，判词门独立实勘确认**：
+  connections Map set 点恰四 = :238（fail）/ :257（markBlocked）/
+  :336（closeOnDrop failed）/ :419（connected）——零 pending/connecting
+  态条目；pending Set 仅存名字（add :492 / delete :505 finally /
+  读 :528）；pendingConnects :220 = Promise 去重键零 child；child 引用 =
+  connectStdio（:261 起）闭包局部（spawn destructure :277，仅 closeOnDrop
+  :343 与 catch 面 :427 两 `void terminateChild` closure 捕获）——**不落
+  任何 name-keyed 结构 → closeConnection :509-516 `if (!current) return`
+  对 pending 态直返、closeAll :523-527 仅遍历 connections.keys()，
+  in-flight child 不可达直证**。初稿「closeConnection 非 connected 态终结
+  child」不可实现定谳 ✓；重钉 spec（pendingChildren: Map<string,
+  ChildProcess> 旁账；connectStdio spawn 后 set / **connectOnce** finally
+  清〔:466 起，pending.add :492 / finally :505 在场〕/ closeAll 遍历
+  connections ∪ pendingChildren）可行性成立：成功转 connected 序（:419
+  set → 返回 → finally 清）零双处理，且 terminateChild kill 链全
+  catch-and-return（:151-153/:161-163/:172-174）+ isPidAlive 探测 = ESRCH
+  吞错，与既有 `void terminateChild` 幂等共存 ✓。头注勘正义务
+  （「connections Map（4 态）」实况两态，注释实址 :23-24）采认。
+- **判词门自缴（诚实账）**：原 §8 锚⑥「格 2 非 connected 态 child 在飞 →
+  terminateChild + connected 判据语义不改自洽」**可行性面勘销**——判词门
+  核了分支语义（connected-only cleanup + failed/disabled zero-child 登记
+  不触）但未验 child 引用可达性；锚⑤漏杀必要性维持成立，可行性判断被
+  审计必改 1 勘正，重钉采纳。教训同族 = 陷阱 5：「可行性」断言须验引用链
+  全形，非仅分支判据。
+- **复核② 格 1 timer clearTimeout + 插入锚（审计必改 2）——成立**：
+  公共尾实勘 = 错误支 :2144-2145（`process.exitCode = 1`）→
+  flushDebugSink **:2154** → teammate 强退块 :2159-2164
+  （`teammateDrainRequested > 0` → 2s grace + `process.exit(process.exitCode
+  ?? 0)`）——折入版 :2146-2154 汇流区 / :2159-2164 / :2154 引用全合 ✓。
+  掩蔽机制成立：无条件臂 timer（t0+2000 forceExit(0)）抢占 :2162-2163
+  grace 定时 → 错误运行 exit 1 被掩为 0 = W-D-A RED #3 不变量回归；
+  「settle 后 clearTimeout（try/finally）+ timer 仅罩 MCP 终结段 + 空面
+  不臂」正解 ✓。print.ts 已持同单例 mcpManager **:1279** 恰引 ✓（复用 vs
+  `getMcpConnectionManager()` 等价，落码取舍显文义务在案）。原 §8 锚⑥
+  failsafe 面不扰维持 ✓。
+- **复核③ G-2 慢 initialize 变体（审计必改 3）——成立（判据面更新非
+  反转）**：假绿机制认可（健康握手毫秒级 + run 秒级 → 出口时已 connected
+  → NONBLOCKING=1 腿退化格 1 面复用 = 假绿禁形）；变体腿（env 延迟
+  3000–10000ms ≥ run 时长）钉「出口时 pending 真态」→ 真证 pendingChildren
+  旁账回收 ✓；MCP_TIMEOUT 30s 面（mcpBridge.ts:47 注释「连接超时
+  MCP_TIMEOUT 30s 面逐字保留」）→ 延迟 < 30s 保 RED 挂窗自洽 ✓。原 §8
+  锚⑦ GREEN 五腿语义维持，增变体腿 = 更新 ✓。
+- **建议 3 采认核**：插入锚公共尾显文（格 1 内）+ Δ 枚计口径（产品调用点
+  计 2→4；grep 全文本**代码行**现值 5 处 = interface :200 + impl :523 +
+  测试 reset :545 + handlers/mcp.ts :297/:374——注释 2 处与 ide.ts:1265
+  closeAllDiffTabs 异名正确排除；gate 复算附表义务在案）+ carry-over 两块
+  分列（三 pattern 8=8 ∥ 锚组 7 组）——三项折入文本核对成立 ✓。
+- **随件行号 nit 二则（非阻，落码引用时勘正）**：① pending Set
+  add/delete 实址 :492/:505（折入版 §1 格 2 写 :495/:508，差 3 行）；
+  ② manager 头注「4 态」注释行实址 :23-24（折入版写 :18-19）——机制零
+  影响，头注勘正义务本身采认。
+- **报裁项：无。**
+
+**Verdict（折入版 @113640e3）：PASS 维持**——三点微核全成立 + 格 2 重钉
+独立实勘确认 + 原 §8 锚面除格 2 可行性自缴勘销外全部维持 + 建议 3 采认
+核毕。**双门齐**（Atlas-reveiw 审计折入 + 判词出稿版 §8 + 本折入版复核
+记）→ 候双信号（Main 落码 + e2e gate）→ 0.1.139 段 L（带 2 末版；无新鲜
+亲署则波停 gate 后待授权）→ T6 → 收口（⑮ 销）。
