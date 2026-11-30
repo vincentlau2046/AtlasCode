@@ -239,3 +239,94 @@ SDKResultMessageSchema safeParse。
 
 **仪器注记**（审计注记 9）：schema 零消费直证 / 字面账 grep 须
 --include 过滤（user-e2e/home 有 7.6MB 二进制遗存噪声，裸 grep 会撞）。
+
+## §8 判词侧审视（Atlasweb-F4 §8 落盘，2026-11-30）
+
+对象 = **折入版 @40b3a72d**（出稿 d097b22c + Atlas-reveiw 必改 1 +
+建议 3 + 注记 9 全采折入；落位核 = 三源同值 40b3a72d×3〔master/origin/
+gitcode〕+ 工单工作树 diff 0 + delta **+75/−24** 单文件 doc-only〔勘正型
+含删行，与「双处勘正 + 撤销 [] 字面」折入面貌一致；活码基线 a5f07208
+未变〕）。方法 = 折入变更面逐项源级实勘（不背书审计结论）+ §0 关键站
+抽查复核 + spec 可行性 + 判据/Δ 预注册复核 + 带账核。
+
+- **锚① 必改 1（⑩ 族数 6 非 5）独立实勘全合**：Set（cli.ts :70-78）
+  恰 7 词（agents/doctor/auth/plugin/plugins/install/setup-token）−
+  plugins 别名 = **6 族**，算术 7−1=6 成立（出稿「7 词 = 5 族」算术
+  自缴确认）；病面双处实勘在场——:62-63 清单标签「五族」（清单实列
+  6 项）+ :65「实有此四面注册」；**TUI main（src/tui/main.tsx）顶层
+  注册恰 6 组逐行实勘**：auth :2992 / plugin+plugins 同组 :3040 /
+  setup-token :3193 / agents :3204 / doctor :3244 / install :3268 全
+  在场 + :3124 pluginCmd.command('install') 系 plugin 族子命令非独立
+  组 ✓；判别格 4 旧词双形俱禁（「四面注册」「五族注册」零出现）折入
+  在场 ✓；§6 池档 ⑩ 条收口随勘义务（承袭同误）折入在场 ✓。
+- **锚② 格 2 变量引用真值形（建议 1 采）独立验合**：permissionDenials
+  :1479 `const permissionDenials: Array<{` runHeadless 函数体级声明
+  实勘（catch 时点已定格、信息保真 ≥ []）+ SDKPermissionDenialSchema
+  :1460 定义 + coreSchemas 全文件 `.strict()` **零命中** = zod 默认
+  strip ✓（collector 条目附加键剥除不报错兼容直证成立）+
+  permission_denials 双 schema 必填 :1480/:1503 ✓。
+- **锚③ 格 1 modelUsage 码注两行（建议 2 采）折入在场** + 零破既有
+  测试直证复现：headless-usage-result.test.ts:215-228
+  `expect(block).not.toMatch(/\busage\b/)` 实勘——regex 小写 `usage`
+  对 `modelUsage` 不触（无小写子串）= 「大小写敏感零破」成立 ✓。
+- **锚④ §2 RED prep 三点（建议 3 采）折入在场**：① zod 仓内
+  node_modules；② stdout 末行 JSON.parse——json 整对象面三站实勘
+  （print.ts :1961/:1986/:2039 `case 'json'` / 输出格式分支在场）；
+  ③ seeded HOME + glm-5 形 ✓。
+- **锚⑤ 注记 9 行位勘正独立实勘全合**：writeDeferredSuspendResult
+  实址 **:1807** ✓ + 加性值注释实址 **:1804**（注释块 :1803-1806，
+  「SDK result subtype 开放串加性值」:1804）✓ + deferred cast :1848 ✓
+  + buildResultMessage :1731/cast :1760 ✓；**aggregateResultUsage
+  调用面恰 2** 全文件 grep 实勘 = :1739（buildResultMessage）/
+  :1829（deferred）+ 定义 :854 ✓（返回形扩 additive 零扰第三调用点
+  成立）；格 3 deferred 补 `duration_api_ms: 0`（键集一致裁定）折入
+  在场 ✓；§6 仪器注记（--include 过滤）在场 ✓。
+- **锚⑥ §0 关键站抽查复核**：§0-2 权威 schema——
+  SDKResultSuccessSchema :1468 ✓ + ModelUsageSchema camelCase 七字段
+  （coreSchemas :19-25）逐字段实勘 ✓ + SDKResultErrorSchema 实址
+  :1488、union 实址 :1510-1511（工单 :1489/:1509 差 1 行，微注记 2）
+  ；§0-5 三 schema 全零消费**独立复现**（src+tests+user-e2e 仅定义处
+  零命中）= 判别单测 safeParse 首用语义成立 ✓；§0-6 数据源四项——
+  message.ts:5 stop_reason ✓ + modelprovider 产点恰三（:709
+  `stop_reason: stopReason` / :1079 `'interrupted'` / :1129
+  `stopReason`）实勘 ✓ + healthCheck latencyMs :507/:1140-1153 =
+  唯一计时面（duration_api_ms 无现成源定谳复现）✓ +
+  extractFinalAssistantText :800 同型先例 ✓ + aggregateResultUsage
+  :876 `m.message?.usage ?? m.usage` 嵌套/顶层双查先例实勘 ✓（格 1
+  stop_reason 同型反向定位可行）；§0-1 inline 致命支 :2100-2113
+  （error_during_execution + duration_ms:0/duration_api_ms:0）实勘 ✓。
+- **锚⑦ spec 可行性 + 判据面**：格 1 四键构造（duration_ms 入口锚 /
+  duration_api_ms 恒 0 显文 / stop_reason 同型 helper / modelUsage 桶
+  形扩 + 跳桶容错）+ 格 2 两键（modelUsage:{} + 变量引用）+ 格 3
+  schema 不扩裁定 + 格 4 双处勘正——四格 + 判别格结构完整可行；§2
+  判据 RED（0.1.139 制品 safeParse FAIL）/ GREEN（PASS + 字段抽验）/
+  error 形 replica / deferred 字段级断言 / 负对照双腿（stream-json
+  零变 + `atlas mcp list` IDENTICAL）+ 判别单测/tsc/全量恰合账——
+  判据面完整可判 ✓；§4 Δ 预注册（cli.js 变 + 三 web bundles 恒等
+  26ddb7d4/9bbb766a/b14e2ea5 + fileCount 139 + 枚计五项 + carry-over
+  分列维持）可判 ✓。
+- **锚⑧ §5 审视九自决复核成立**：duration_api_ms 案 A（0 显文，
+  B 谎报/C 扩波界不采）/ stop_reason 双查 null 缺省 / 三零字段钉 0
+  显文 YAGNI / 跳桶容错 / errors 空数组 / deferred schema 不扩（emit
+  迎 schema 方向）/ ⑩ 措辞面零行为 / 格 2 变量引用（[] 论据撤销
+  成立）/ deferred 补 0 键集一致——九条自洽 ✓。
+- **锚⑨ 带账核**：0.1.140 单版载体亲署在案（2026-11-30 用户 f4
+  session 亲键「同意」，不外溢 0.1.141+；[[l4-auth-0130-0134]] 对表）
+  + 授权非跳门显文 ✓；0.1.140 亲署在案 → 段 L 无 fail-closed 待授权
+  风险面。
+- **微注记二则（非阻，落码引用时勘正）**：
+  1. §0-7 仍引「print.ts :1816 注释显文」= 出稿残留勘正遗漏——注释
+     块实址 :1803-1806（§0-1 勘正值 :1804 正确）；格 3 落码引用以
+     :1804 为准。
+  2. coreSchemas 行位差 1：SDKResultErrorSchema export 实址 :1488
+     （工单 :1489）、union export 实址 :1510（工单 :1509）——机制
+     零影响。
+- **报裁项：无。**
+
+**Verdict：PASS**（折入变更面逐项源级实勘全合〔必改 1 算术 + 六组
+注册行位 + 格 2 strip 兼容 + prep 三点 + 行位勘正族〕+ §0 关键站
+独立复现〔零消费/数据源四项/双查先例〕+ 判据与 Δ 预注册完整可判 +
+九自决成立 + 带账亲署在案）。**双门齐**（Atlas-reveiw 审计折入 +
+本判词 §8）→ 候 Main 代 commit/push（判词落盘件，纯追加）→ 双信号
+（Main 落码 + e2e gate）→ f4 全量核验 → 0.1.140 段 L（亲署在案）→
+lane 自洽腿 + T6 → 收口（⑪ 销 + ⑩ 销 + 池档 ⑩ 条随勘「六族」）。
