@@ -29,7 +29,7 @@ beforeAll(() => {
       `build:web-session-runtime failed (${r.status}):\n${r.stderr?.slice(-2000)}`,
     )
   }
-})
+}, 120_000) // hook 级钉（0.1.141 gate 改判形）：spawn 钉 120s 在场但 hook 缺钉 → bun 默认 5s 杀，负载下假红吞余下测试
 
 /** 递归收集 d.ts 路径。 */
 function dtsFiles(dir: string): string[] {
@@ -193,7 +193,7 @@ describe('S0-R R-3 · ./web-session-runtime 出口/安装', () => {
     } finally {
       rmSync(smokeDir, { recursive: true, force: true })
     }
-  })
+  }, 180_000) // 测试级钉（0.1.141 gate 改判形 f4 裁定）：spawn 钉 180s 在场但 test 级缺钉 → bun 默认 5s 杀，全量并发负载下假红
 
   test('exports 条件序钉死：./web-session-runtime types→import→default；prepublishOnly 扩链', () => {
     const exp = PKG.exports as Record<string, Record<string, string>>
@@ -236,7 +236,7 @@ describe('S4 修正锚 · ./web-session-runtime/execution pack 腿', () => {
         `build:web-session-runtime-execution failed (${r.status}):\n${r.stderr?.slice(-2000)}`,
       )
     }
-  })
+  }, 180_000) // hook 级钉（0.1.141 gate 改判形 f4 裁定）：spawn 钉 180s 在场但 hook 缺钉 → bun 默认 5s 杀（此前 (unnamed) 假红）
 
   test('存在 + 导出 createExecutionOutlet（B1 upstream §9 安装面可达）', () => {
     expect(existsSync(EXEC_JS)).toBe(true)
