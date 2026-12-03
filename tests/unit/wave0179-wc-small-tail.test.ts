@@ -228,7 +228,10 @@ describe('wave0179 C4-3 长工具进度心跳', () => {
         intervalMs: 20,
         onHeartbeat: b => beats.push(b),
       },
-      () => new Promise(resolve => setTimeout(resolve, 70)),
+      // 200ms 窗（0.1.141 gate 改判形 f4 裁定采①）：断言对象=心跳机械存在性
+      // （≥2 拍）非精确时序；70ms 窗在全量并发下 setTimeout 漂移丢拍假红
+      // （#294 timer 敏感族第二实例）；200/20=10 理论拍对 ≥2 余量×3。
+      () => new Promise(resolve => setTimeout(resolve, 200)),
     )
     expect(beats.length).toBeGreaterThanOrEqual(2)
     expect(beats[0]).toMatchObject({ toolUseId: 'tu_1', toolName: 'SlowTool' })
