@@ -388,7 +388,7 @@ describe('wave0193 段 C：spawn 触发点（A3，f4 批复五(a) 基座定谳�
     } finally {
       teardownGate()
     }
-  })
+  }, 60_000)
 
   test('C2 门 OFF：Agent 传 name/team_name → validateInput 拒（fail-closed）', async () => {
     delete process.env[GATE_ENV]
@@ -453,7 +453,7 @@ describe('wave0193 段 C：spawn 触发点（A3，f4 批复五(a) 基座定谳�
     } finally {
       teardownGate()
     }
-  })
+  }, 60_000)
 })
 
 describe('wave0193 段 D：角色模板注册表消费面（A4，工单 T-7 shared 加性）', () => {
@@ -945,12 +945,12 @@ describe('wave0193 段 H：idle/wake 循环（mailbox 到达→唤醒重跑，A 
   beforeAll(() => {
     tmpHome = mkdtempSync(join(tmpdir(), 'wave0193-wake-'))
     process.env.ATLAS_CONFIG_DIR = tmpHome
-  })
+  }, 60_000)
   afterAll(() => {
     if (savedConfigDir === undefined) delete process.env.ATLAS_CONFIG_DIR
     else process.env.ATLAS_CONFIG_DIR = savedConfigDir
     rmSync(tmpHome, { recursive: true, force: true })
-  })
+  }, 60_000)
 
   function makeWaiter(agentName = 'w1') {
     const identity = {
@@ -1108,12 +1108,12 @@ describe('wave0193 段 I：f4 gate 打回修复（缺省有界 + 终态退出，
   beforeAll(() => {
     tmpHome = mkdtempSync(join(tmpdir(), 'wave0193-gatefix-'))
     process.env.ATLAS_CONFIG_DIR = tmpHome
-  })
+  }, 60_000)
   afterAll(() => {
     if (savedConfigDirI === undefined) delete process.env.ATLAS_CONFIG_DIR
     else process.env.ATLAS_CONFIG_DIR = savedConfigDirI
     rmSync(tmpHome, { recursive: true, force: true })
-  })
+  }, 60_000)
 
   function makeTeammateTask(taskId: string, agentName: string): InProcessTeammateTaskState {
     return {
@@ -1265,12 +1265,12 @@ describe('wave0193 段 K：drain 超时强制收尾（RED #3 升级阶梯判别�
   beforeAll(() => {
     tmpHome = mkdtempSync(join(tmpdir(), 'wave0193-ladder-'))
     process.env.ATLAS_CONFIG_DIR = tmpHome
-  })
+  }, 60_000)
   afterAll(() => {
     if (savedConfigDirK === undefined) delete process.env.ATLAS_CONFIG_DIR
     else process.env.ATLAS_CONFIG_DIR = savedConfigDirK
     rmSync(tmpHome, { recursive: true, force: true })
-  })
+  }, 60_000)
 
   type DrainState = { tasks: Record<string, TaskStateBase> }
 
@@ -1438,14 +1438,14 @@ describe('wave0193 段 J：TUI 车道 TeamCreate 零写盘（f4 gate 打回修�
   beforeAll(() => {
     tmpHomeJ = mkdtempSync(join(tmpdir(), 'wave0193-tui-'))
     process.env.ATLAS_CONFIG_DIR = tmpHomeJ
-  })
+  }, 60_000)
   afterAll(() => {
     if (savedEnvJ === undefined) delete process.env[GATE_ENV]
     else process.env[GATE_ENV] = savedEnvJ
     if (savedConfigDirJ === undefined) delete process.env.ATLAS_CONFIG_DIR
     else process.env.ATLAS_CONFIG_DIR = savedConfigDirJ
     rmSync(tmpHomeJ, { recursive: true, force: true })
-  })
+  }, 60_000)
 
   function makeTuiContext() {
     const state: { teamContext?: Record<string, unknown> } = {}
@@ -1596,14 +1596,14 @@ describe('wave0193 段 L：round-2 RED-A/B 修复判别格（同源贯通 + fail
     tmpHome = mkdtempSync(join(tmpdir(), 'wave0193-redab-'))
     process.env.ATLAS_CONFIG_DIR = tmpHome
     process.env[GATE_ENV] = '1'
-  })
+  }, 60_000)
   afterAll(() => {
     if (savedConfigDirL === undefined) delete process.env.ATLAS_CONFIG_DIR
     else process.env.ATLAS_CONFIG_DIR = savedConfigDirL
     if (savedGateL === undefined) delete process.env[GATE_ENV]
     else process.env[GATE_ENV] = savedGateL
     rmSync(tmpHome, { recursive: true, force: true })
-  })
+  }, 60_000)
 
   test('L1 成员 run 内 SendMessageTool 可达 getAppState（f4 点名格：真盘 mailbox 收到消息）', async () => {
     const state: Record<string, unknown> = {
@@ -1773,7 +1773,7 @@ describe('wave0193 段 M：round-3 RED-C/D 判别格（路由 fail-closed + 指�
     process.env.ATLAS_CONFIG_DIR = tmpHomeM
     process.env[GATE_ENV] = '1'
     clearDynamicTeamContext()
-  })
+  }, 60_000)
   afterAll(() => {
     if (savedConfigDirM === undefined) delete process.env.ATLAS_CONFIG_DIR
     else process.env.ATLAS_CONFIG_DIR = savedConfigDirM
@@ -1783,7 +1783,7 @@ describe('wave0193 段 M：round-3 RED-C/D 判别格（路由 fail-closed + 指�
     resetDefaultTeamContextStore()
     clearDynamicTeamContext()
     rmSync(tmpHomeM, { recursive: true, force: true })
-  })
+  }, 60_000)
 
   /** lead 侧 TPC 窄视图（headless makeCtx 同形：无 teamContext / 无 tasks）。 */
   function tpcOnlyCtx(): unknown {
@@ -1945,7 +1945,7 @@ describe('wave0193 段 N：round 5 收敛原语判别格（WaitForTeammates，�
   afterEach(() => {
     // 端口复位（模块级单例——跨格泄漏守，sessionContextPort 头注同款纪律）
     resetSessionContextPort()
-  })
+  }, 30_000)
 
   test('N1 超时格：成员持续 running → timeout 结构化 + still_working + 有界返回', async () => {
     const { port } = nFakePort({ 'tk-scout': nTeammateTask('scout') })

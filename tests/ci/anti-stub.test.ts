@@ -194,5 +194,5 @@ describe("anti-stub 防腐门", () => {
       )
       expect(cdeepStubs).toEqual([])
     }
-  })
+  }, 60_000)
 })

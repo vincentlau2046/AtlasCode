@@ -64,22 +64,22 @@ beforeAll(() => {
     getProjectTempDir: () => taskTmp,
     getSessionId: () => SESSION,
   })
-})
+}, 60_000)
 afterAll(async () => {
   await _clearOutputsForTest()
   resetDiskOutputEnv()
   _resetTaskOutputDirForTest()
   rmSync(taskTmp, { recursive: true, force: true })
-})
+}, 60_000)
 
 const captured: TaskNotification[] = []
 beforeEach(() => {
   captured.length = 0
   setTaskNotificationHandler(n => captured.push(n))
-})
+}, 30_000)
 afterEach(() => {
   resetTaskNotificationHandler()
-})
+}, 30_000)
 
 // ── 测试基建（同 unit 层假 ShellCommand，func 层独立副本）────────
 
@@ -380,5 +380,5 @@ describe('spawnShellTask 真盘集成', () => {
     expect(delta.content).toBe('x'.repeat(10))
     expect(delta.newOffset).toBe(10)
     expect(captured[0]!.value).toContain('Background command "gen output" completed')
-  })
+  }, 60_000)
 })

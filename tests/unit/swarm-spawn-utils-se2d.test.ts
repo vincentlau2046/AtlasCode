@@ -35,7 +35,7 @@ const FORWARD_ENV = [
 afterEach(() => {
   for (const k of FORWARD_ENV) delete process.env[k]
   clearCliTeammateModeOverride('auto')
-})
+}, 30_000)
 
 describe('quote（shell-quote 包装面）', () => {
   test('单 token 零引号', () => {

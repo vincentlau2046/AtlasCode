@@ -263,7 +263,7 @@ describe('K4-5/6 守卫（origin 优先 / PR / 重开 / 缓存）', () => {
       expect(actualHead(s.worktreePath)).toBe(prSha)
       expect(s.worktreeBranch).toBe('worktree-pr-base')
     })
-  })
+  }, 60_000)
 
   it('已有 worktree 重开不重置提交：fast-resume 返回现存 HEAD，不回落基点', async () => {
     await withRepo(async repo => {

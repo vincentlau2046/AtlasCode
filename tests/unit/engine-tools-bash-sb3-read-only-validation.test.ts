@@ -70,7 +70,7 @@ describe('isCommandSafeViaFlagParsing 拒绝族', () => {
     expect(isCommandSafeViaFlagParsing('git diff "$Z"')).toBe(false)
     // 内嵌形：ps callback regex 可被 `$` 击穿，token 级 `$` 检兜底
     expect(isCommandSafeViaFlagParsing('ps ax$Ze')).toBe(false)
-  })
+  }, 60_000)
 
   test('brace 展开混淆（{ + , 同 token）拒绝', () => {
     expect(

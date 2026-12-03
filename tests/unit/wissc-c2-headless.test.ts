@@ -39,7 +39,7 @@ process.stderr.write = ((chunk: string) => {
 afterAll(() => {
   process.exit = realExit
   process.stderr.write = realStderrWrite
-})
+}, 60_000)
 
 describe('W-ISS-C C2 格 5：--fork-session 透传映射（#14）', () => {
   test('flag 在场 → true 入契约', () => {

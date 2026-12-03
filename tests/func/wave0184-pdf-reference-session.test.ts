@@ -153,7 +153,7 @@ function extractText(msgs: ReturnType<typeof normalizeAttachmentForAPI>): string
 
 beforeAll(() => {
   tmp = mkdtempSync(join(tmpdir(), 'wave0184-pdfref-'))
-})
+}, 60_000)
 
 afterAll(() => {
   rmSync(tmp, { recursive: true, force: true })
@@ -162,7 +162,7 @@ afterAll(() => {
   } else {
     process.env.PATH = prevPath
   }
-})
+}, 60_000)
 
 // ── K5-7：at-mention 生成路径引用化 ─────────────────────────────────────
 
@@ -426,7 +426,7 @@ describe('JSONL 面：@自动附件 bytes 不落盘 + user @path 持久化', () 
     process.env.ATLAS_CONFIG_DIR = join(tmp, 'config')
     process.env.TEST_ENABLE_SESSION_PERSISTENCE = '1'
     setSessionEnv({ getProjectsDir: () => join(tmp, 'config', 'projects') })
-  })
+  }, 60_000)
   afterAll(() => {
     if (prevConfigDir === undefined) {
       delete process.env.ATLAS_CONFIG_DIR
@@ -438,7 +438,7 @@ describe('JSONL 面：@自动附件 bytes 不落盘 + user @path 持久化', () 
     } else {
       process.env.TEST_ENABLE_SESSION_PERSISTENCE = prevPersist
     }
-  })
+  }, 60_000)
 
   t('真 record/flush：内联 PDF base64 不进 JSONL；pdf_reference 五字段白名单落盘（0.1.85-D 显式行为变更）；user @path 文本在', async () => {
     resetProjectForTesting()

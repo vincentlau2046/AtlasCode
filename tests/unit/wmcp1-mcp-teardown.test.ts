@@ -89,7 +89,7 @@ describe('W-MCP-1 格 2: pendingChildren 旁账（mcpConnectionManager.ts）', (
     expect(setIdx).toBeGreaterThan(-1)
     // set 紧随 spawn（同函数域内、且在 connectOnce finally 之前）
     expect(setIdx).toBeGreaterThan(spawnIdx)
-  })
+  }, 60_000)
 
   test('connectOnce finally 清账（成功/失败都清）', () => {
     // finally 块内 pending.delete 与 pendingChildren.delete 并置

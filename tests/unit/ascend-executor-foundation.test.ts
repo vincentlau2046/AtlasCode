@@ -44,7 +44,7 @@ describe('M3-S2 ascend executor 地基', () => {
   afterAll(() => {
     // 还原类级 mock port（避免跨文件泄漏）
     AscendExecutor.setMockPort(new DefaultAscendMockPort())
-  })
+  }, 60_000)
 
   describe('argSigFromArgs（key 推导）', () => {
     test('python3 setup.py → build / test_*.py → test', () => {

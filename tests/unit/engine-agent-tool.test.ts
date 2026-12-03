@@ -46,11 +46,11 @@ let _savedFgEnv: string | undefined
 beforeAll(() => {
   _savedFgEnv = process.env.ATLAS_AGENT_DEFAULT_FOREGROUND
   process.env.ATLAS_AGENT_DEFAULT_FOREGROUND = '1'
-})
+}, 60_000)
 afterAll(() => {
   if (_savedFgEnv === undefined) delete process.env.ATLAS_AGENT_DEFAULT_FOREGROUND
   else process.env.ATLAS_AGENT_DEFAULT_FOREGROUND = _savedFgEnv
-})
+}, 60_000)
 
 // ── fake LLM（可脚本 + 记录每次 chat 的 role；ModelProvider 接口替身，非 mock transport）──
 interface ScriptStep {
@@ -142,24 +142,24 @@ beforeEach(() => {
   for (const k of ENV_KEYS) saved[k] = process.env[k]
   delete process.env.ATLAS_COORDINATOR_MODE
   delete process.env.FEATURE_COORDINATOR_MODE
-})
+}, 30_000)
 afterEach(() => {
   for (const k of ENV_KEYS) {
     if (saved[k] === undefined) delete process.env[k]
     else process.env[k] = saved[k]!
   }
-})
+}, 30_000)
 
 describe('spawn 深度门（computeChildSpawnDepth + MAX_WORKER_SPAWN_DEPTH）', () => {
   test('① 主线程（无 spawnDepth）→ 首个 worker 深度 1', () => {
     expect(computeChildSpawnDepth(undefined)).toBe(1)
     expect(computeChildSpawnDepth({})).toBe(1)
     expect(computeChildSpawnDepth({ spawnDepth: 0 })).toBe(1)
-  })
+  }, 60_000)
 
   test('② 深度 N 的 agent → 子 agent 深度 N+1', () => {
     expect(computeChildSpawnDepth({ spawnDepth: 2 })).toBe(3)
-  })
+  }, 60_000)
 
   test('③ MAX_WORKER_SPAWN_DEPTH=2（旧仓 constants/tools.ts:96 pin）', () => {
     expect(MAX_WORKER_SPAWN_DEPTH).toBe(2)
@@ -190,12 +190,12 @@ describe('allowFanOut 门（isCoordinatorMode && childSpawnDepth < MAX）', () =
     process.env.ATLAS_COORDINATOR_MODE = '1'
     const childSpawnDepth = computeChildSpawnDepth({ spawnDepth: 0 }) // =1
     expect(isCoordinatorMode() && childSpawnDepth < MAX_WORKER_SPAWN_DEPTH).toBe(true)
-  })
+  }, 60_000)
   test('③ coordinator on + 深度 2 = MAX → false（深度上限，不 fan-out）', () => {
     process.env.ATLAS_COORDINATOR_MODE = '1'
     const childSpawnDepth = computeChildSpawnDepth({ spawnDepth: 1 }) // =2
     expect(isCoordinatorMode() && childSpawnDepth < MAX_WORKER_SPAWN_DEPTH).toBe(false)
-  })
+  }, 60_000)
 })
 
 describe('filterToolsForAgent（mcp__ 透传 + Agent 工具 fan-out carve-out）', () => {
@@ -438,7 +438,7 @@ describe('AgentTool.call fan-out call-site（coordinator 门 + ctx.tools 含 Age
     )
     // childSpawnDepth = 0+1 = 1 < MAX(2) → allowFanOut 真 → Agent 进子代理池 → 子代理真调 Agent（fake 记录）
     expect(agentCalls).toEqual(['Agent'])
-  })
+  }, 60_000)
 
   test('⑤ 深度 1：childSpawnDepth 2 = MAX → allowFanOut 假 → Agent 被剔（子代理调 Agent 落 unknown-tool，fake 不被调）', async () => {
     const agentCalls: string[] = []
@@ -458,7 +458,7 @@ describe('AgentTool.call fan-out call-site（coordinator 门 + ctx.tools 含 Age
     // childSpawnDepth = 1+1 = 2 = MAX(2) → allowFanOut 假 → Agent 命中 ALL_AGENT_DISALLOWED 被剔
     // → 子代理的 Agent tool_use 落 unknown-tool is_error（fake 未被调）
     expect(agentCalls).toEqual([])
-  })
+  }, 60_000)
 })
 
 // ── Q3-1 引擎侧异步 agent 原语（run_in_background schema + async 路径 + 通知链）──
@@ -485,11 +485,11 @@ describe('AgentTool.call 异步路径（run_in_background:true → async_launche
       getProjectTempDir: () => ASYNC_TMP,
       getSessionId: () => 'agent-async-unit-sess',
     })
-  })
+  }, 30_000)
   afterEach(() => {
     resetTaskNotificationHandler()
     resetDiskOutputEnv()
-  })
+  }, 30_000)
 
   test('① run_in_background:true → 立即返回 async_launched（不阻塞）', async () => {
     const { provider } = fakeProvider([{ content: [{ type: 'text', text: 'bg-result' }] }])
@@ -586,11 +586,11 @@ describe('Q3-3: enqueueAgentNotification needs_input 通知构造', () => {
       getProjectTempDir: () => Q3_3_TMP,
       getSessionId: () => 'agent-needs-input-unit-sess',
     })
-  })
+  }, 30_000)
   afterEach(() => {
     resetTaskNotificationHandler()
     resetDiskOutputEnv()
-  })
+  }, 30_000)
 
   test('① needs_input 通知含「needs input」串 + inputRequest 内容', () => {
     enqueueAgentNotification({

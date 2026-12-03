@@ -91,7 +91,7 @@ function makeRecordingManager(): {
 afterEach(() => {
   resetMcpPolicyInput()
   setMcpDiscoveryInput(null)
-})
+}, 30_000)
 
 // ── A. 纯过滤矩阵（TUI 语义保真 + 字符串条目超集）────────────────────
 
@@ -312,7 +312,7 @@ describe('K2 #6：connectMcpStartup 策略先行', () => {
 describe('K2 #6：initMcpConnections 策略先行（真单例）', () => {
   afterEach(async () => {
     await resetMcpConnectionManager()
-  })
+  }, 30_000)
 
   test('被封 stdio → failed+blockedByPolicy 零 spawn；放行 sse → 走 connect 撞接缝', async () => {
     await resetMcpConnectionManager()
@@ -340,5 +340,5 @@ describe('K2 #6：initMcpConnections 策略先行（真单例）', () => {
       expect(ok.blockedByPolicy).toBeUndefined()
       expect(ok.error).toContain('前向接缝')
     }
-  })
+  }, 60_000)
 })

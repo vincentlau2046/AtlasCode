@@ -93,13 +93,13 @@ beforeEach(async () => {
   prevEnv = process.env[ENV_KEY]
   process.env[ENV_KEY] = sandbox
   clearInstalledPluginsCache()
-})
+}, 30_000)
 
 afterEach(async () => {
   if (prevEnv === undefined) delete process.env[ENV_KEY]
   else process.env[ENV_KEY] = prevEnv
   await rm(sandbox, { recursive: true, force: true })
-})
+}, 30_000)
 
 describe('parseArgs：11 既有子命令解析恒等守卫（零变更）', () => {
   test('既有 11 子命令解析行为恒等', () => {

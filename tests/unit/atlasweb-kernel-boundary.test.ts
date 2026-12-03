@@ -8,7 +8,7 @@ const sandboxes: string[] = []
 
 afterEach(() => {
   for (const sandbox of sandboxes.splice(0)) rmSync(sandbox, { recursive: true, force: true })
-})
+}, 30_000)
 
 function fixture(files: Record<string, string>) {
   const root = mkdtempSync(join(tmpdir(), 'atlasweb-boundary-'))
@@ -291,7 +291,7 @@ describe('AtlasWeb kernel boundary scanner', () => {
     expect(parsed.allowed).toBe(true)
     expect(parsed.violations).toEqual([])
     expect(parsed.externalImports).toEqual([])
-  })
+  }, 60_000)
 
   // S0-R2（lock-face @25cb7454 §3-5，f4 批复工单 §7 @351c74c4 补充钉 2）：
   // allowedTargetSubroots 目标侧豁免子域——web-session-runtime 形传

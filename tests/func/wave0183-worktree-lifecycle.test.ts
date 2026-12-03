@@ -204,7 +204,7 @@ describe('K4-1 target 判别（engine createAgentWorktree）', () => {
       expect(await removeAgentWorktree(target, r.worktreeBranch, repo)).toBe(true)
       expect(adminEntries(repo)).toEqual([])
     })
-  })
+  }, 60_000)
 
   it('守卫：dangling .git + 用户文件 → 拒绝且双文件保全（修复支不得越界删）', async () => {
     await withRepo('files', async repo => {

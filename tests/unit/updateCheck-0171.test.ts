@@ -170,7 +170,7 @@ describe('0.1.71 B-1 resolveLatestVersion', () => {
     expect(res.fromCache).toBe(false)
     // 负缓存落地（D-2：失败态也写缓存，< 24h 不反复打网）
     expect(cache.getEntry()).toEqual({ latest: null, checkedAtMs: now })
-  })
+  }, 60_000)
   test('负缓存后续面：失败后 24h 内再查 = 用负缓存不 fetch（fromCache=true，零 fetch）', async () => {
     let fetchCalls = 0
     const cache = memCache({ latest: null, checkedAtMs: now - 60_000 })

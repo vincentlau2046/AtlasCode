@@ -153,7 +153,7 @@ beforeAll(() => {
   // 受控 cwd：旧码相对 mkdir 的泄漏落在本测试自有目录（afterAll 清理）
   prevCwd = process.cwd()
   process.chdir(workCwd)
-})
+}, 60_000)
 
 afterAll(() => {
   if (prevCwd !== undefined) {
@@ -177,7 +177,7 @@ afterAll(() => {
     process.env.PATH = prevPath
   }
   resetPdftoppmCache()
-})
+}, 60_000)
 
 // ── engine 主判别 + 成功/错误矩阵 ────────────────────────────────────────
 

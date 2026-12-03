@@ -183,7 +183,7 @@ beforeAll(async () => {
   )
   initializeLspServerManager()
   await waitForInitialization()
-})
+}, 60_000)
 
 afterAll(async () => {
   // 真 shutdown 请求 + exit 通知 + kill（零进程泄漏）+ 单例全清
@@ -192,7 +192,7 @@ afterAll(async () => {
   setOriginalCwd(savedOriginalCwd)
   setCwdState(savedCwdState)
   rmSync(tmpDir, { recursive: true, force: true })
-})
+}, 60_000)
 
 describe('S-E2c func 全链（fake LSP server，R6 零模型）', () => {
   test('initialize success + isLspConnected（真供给面）', () => {

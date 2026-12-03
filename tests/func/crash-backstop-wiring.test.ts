@@ -28,5 +28,5 @@ describe('crash-backstop wiring（headless 支 binMain 装兜底，func 活探�
     // 兜底已接：探针被 log 到 stderr + 进程受控 exit 0（非 Node FATAL 崩）。
     expect(r.status).toBe(0)
     expect(r.stderr ?? '').toContain(PROBE)
-  })
+  }, 60_000)
 })

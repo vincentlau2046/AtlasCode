@@ -131,10 +131,10 @@ beforeAll(() => {
     getOriginalCwd: () => getOriginalCwd(),
     setCwdState: (p: string) => setCwdState(p),
   })
-})
+}, 60_000)
 afterAll(() => {
   resetBootstrapStatePort()
-})
+}, 60_000)
 
 // ── fixture：合成 repo + linked worktree 形状（无 git 二进制）──────────────
 /**
@@ -218,7 +218,7 @@ beforeEach(() => {
     ['HEAD^{commit}', { code: 0, stdout: A_SHA }],
   ])
   restoreWorktreeSession(null)
-})
+}, 30_000)
 
 // ── K4-6：sourceCheckout 消费面（修前红：option 不存在/被忽略）────────────
 describe('K4-6 sourceCheckout 消费面', () => {

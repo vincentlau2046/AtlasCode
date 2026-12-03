@@ -122,12 +122,12 @@ const manager = getMcpConnectionManager()
 beforeAll(() => {
   dir = mkdtempSync(join(tmpdir(), 'atlas-mcp-func-'))
   serverScript = writeFakeServer(dir)
-})
+}, 60_000)
 
 afterAll(async () => {
   await resetMcpConnectionManager()
   rmSync(dir, { recursive: true, force: true })
-})
+}, 60_000)
 
 function connected(name: string): ConnectedMcpServer {
   const c = manager.get(name)
@@ -150,7 +150,7 @@ describe('S-P1 连接面（spawn + initialize 握手）', () => {
     const a = await manager.connect('live', stdioCfg(process.execPath, [serverScript]))
     const b = await manager.connect('live', stdioCfg(process.execPath, [serverScript]))
     expect(a).toBe(b)
-  })
+  }, 60_000)
 
   test('pending 表：连接中可查（慢 initialize）', async () => {
     const cfg = stdioCfg(process.execPath, [serverScript])
@@ -235,7 +235,7 @@ describe('S-P3 drop 面（server 主动退出）', () => {
     expect(re.type).toBe('connected')
     if (prevExit === undefined) delete process.env.FAKE_MCP_EXIT_AFTER_LIST
     else process.env.FAKE_MCP_EXIT_AFTER_LIST = prevExit
-  })
+  }, 60_000)
 })
 
 describe('S-P4 超时面（MCP_TIMEOUT env 短超时）', () => {

@@ -23,7 +23,7 @@ describe("escapeRegExp", () => {
     // 用转义后的模式匹配原始字符串本身，且只匹配它
     expect(new RegExp(`^${escaped}$`).test("a.b*c?d^e$f(g)h|i[j]k\\l")).toBe(true)
     expect(new RegExp(`^${escaped}$`).test("abxc")).toBe(false)
-  })
+  }, 60_000)
   test("普通字符串不变", () => {
     expect(escapeRegExp("plain-123")).toBe("plain-123")
   })

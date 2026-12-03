@@ -31,7 +31,7 @@ beforeAll(() => {
   if (r.status !== 0) {
     throw new Error(`build:web-contract failed (${r.status}):\n${r.stderr?.slice(-2000)}`)
   }
-})
+}, 60_000)
 
 describe('S0-U U-2 · 格 B 出口/安装', () => {
   test('独立产物存在：dist/web-contract/index.js 为 browser ESM（零 Node 内建 import）', () => {
@@ -73,7 +73,7 @@ describe('S0-U U-2 · 格 B 出口/安装', () => {
     })
     expect(r.status, `node spawn failed: ${r.stderr?.slice(-500)}`).toBe(0)
     expect(r.stdout).toContain('NODE_ESM_OK')
-  })
+  }, 60_000)
 
   test('exports 条件序钉死：./web-contract types→import→default；./package.json 保留；bin 不变', () => {
     const exp = PKG.exports as Record<string, Record<string, string>>

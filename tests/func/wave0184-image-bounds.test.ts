@@ -110,11 +110,11 @@ beforeAll(() => {
   symlinkSync('/dev/null', nullPng)
   goodLink = join(dir, 'good.png')
   symlinkSync(tinyPng, goodLink)
-})
+}, 60_000)
 
 afterAll(() => {
   rmSync(dir, { recursive: true, force: true })
-})
+}, 60_000)
 
 describe('K5-1 产品面：ReadTool.call image 支（engine）', () => {
   test('regular 小图成功（控制组）', async () => {

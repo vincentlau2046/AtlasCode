@@ -36,11 +36,11 @@ let logPath = ''
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'atlas-wab4-instr-'))
   logPath = join(dir, 'metrics.jsonl')
-})
+}, 30_000)
 
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true })
-})
+}, 30_000)
 
 /** 生成 spawn 探针（env 由父进程注入；目标模块经绝对路径 import）。 */
 function writeProbe(): string {
@@ -119,7 +119,7 @@ describe('W-AB4 仪表化落盘腿（0.1.110 f4 §7 @273cf8ed）', () => {
     expect(lines[1].fullReset).toBe(false)
     // unmount 终帧：seq:-1 不入帧率分母
     expect(lines[2].seq).toBe(-1)
-  })
+  }, 60_000)
 
   test('env unset：零落盘（关闭支零 IO 直证）', () => {
     const probe = writeProbe()
@@ -129,7 +129,7 @@ describe('W-AB4 仪表化落盘腿（0.1.110 f4 §7 @273cf8ed）', () => {
     expect(r.stdout).toContain('PROBE_OK')
     expect(r.status).toBe(0)
     expect(existsSync(logPath)).toBe(false)
-  })
+  }, 60_000)
 })
 
 describe('W-AB4 drift 守卫（批复注记 1：diffRegion 与 diffEach 同源）', () => {

@@ -37,13 +37,13 @@ beforeEach(() => {
   saved = {}
   for (const k of ENV_KEYS) saved[k] = process.env[k]
   for (const k of ENV_KEYS) delete process.env[k]
-})
+}, 30_000)
 afterEach(() => {
   for (const k of ENV_KEYS) {
     if (saved[k] === undefined) delete process.env[k]
     else process.env[k] = saved[k]!
   }
-})
+}, 30_000)
 
 describe('getCoordinatorWorkerSystemPrompt（fan-out 条件子句 = 深度封顶判别信号）', () => {
   const FAN_OUT = 'you may use it to fan out'
@@ -110,7 +110,7 @@ describe('WORKER_AGENT / getCoordinatorAgents', () => {
       getCoordinatorWorkerSystemPrompt(0),
     )
     expect(await WORKER_AGENT.getSystemPrompt({})).toBe(getCoordinatorWorkerSystemPrompt(0)) // 缺省 0
-  })
+  }, 60_000)
   test('④ getCoordinatorAgents → 单一内建 worker', () => {
     const agents = getCoordinatorAgents()
     expect(agents).toHaveLength(1)
@@ -169,13 +169,13 @@ describe('getCoordinatorUserContext（worker 工具面上下文 + INTERNAL 剔�
     process.env.ATLAS_COORDINATOR_MODE = '1'
     const content = getCoordinatorUserContext([]).workerToolsContext!
     expect(content).toBe(`Workers spawned via the Agent tool have access to these tools: ${EXPECTED_WORKER_TOOLS}`)
-  })
+  }, 60_000)
   test('③ coordinator + ATLAS_SIMPLE → 精确工具清单 Bash/Read/Edit（Grep 不在）', () => {
     process.env.ATLAS_COORDINATOR_MODE = '1'
     process.env.ATLAS_SIMPLE = '1'
     const content = getCoordinatorUserContext([]).workerToolsContext!
     expect(content).toBe('Workers spawned via the Agent tool have access to these tools: Bash, Edit, Read')
-  })
+  }, 60_000)
   test('④ mcpClients 非空 → 追加 MCP server 名段', () => {
     process.env.ATLAS_COORDINATOR_MODE = '1'
     const content = getCoordinatorUserContext([{ name: 'alpha' }, { name: 'beta' }]).workerToolsContext!

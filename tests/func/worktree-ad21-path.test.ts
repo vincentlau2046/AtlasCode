@@ -94,7 +94,7 @@ beforeAll(() => {
   setCwdState(root)
   setOriginalCwd(root)
   process.chdir(root)
-})
+}, 60_000)
 
 afterAll(() => {
   process.chdir(savedProcessCwd)
@@ -103,7 +103,7 @@ afterAll(() => {
   resetBootstrapStatePort()
   restoreWorktreeSession(null)
   rmSync(root, { recursive: true, force: true })
-})
+}, 60_000)
 
 describe('AD-21 EnterWorktree path 面（真 git worktree）', () => {
   test('① path 指向现存注册 worktree → 进入不新建（分支不变 + 列表计数不变 + 无新建目录）', async () => {

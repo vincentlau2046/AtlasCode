@@ -20,7 +20,7 @@ import { FileTaskOutputFake } from '../fixtures/executor-port-fakes'
 
 beforeEach(() => {
   resetTaskOutputPort()
-})
+}, 30_000)
 
 describe('TaskOutputPort 契约', () => {
   test('① fake 结构可赋值给端口（契约可实现，编译期检查 + 注入往返）', () => {

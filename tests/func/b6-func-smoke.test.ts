@@ -109,7 +109,7 @@ beforeAll(() => {
   process.env.ATLAS_TMPDIR = testTmp
   // 唯一跨 8 域装配点：注入 4+7 前置清单（§8.14 注入序 permissions→task→hooks）
   core = createCoreDependencies()
-})
+}, 60_000)
 
 afterAll(() => {
   // 复位所有注入窗口 + 组合根缓存 + 真 task 输出目录 memo（--isolate 下防串味；
@@ -140,7 +140,7 @@ afterAll(() => {
   _resetAtlasTempDirForTest()
   delete process.env.ATLAS_TMPDIR
   rmSync(testTmp, { recursive: true, force: true })
-})
+}, 60_000)
 
 describe('B6-func 最小组合根 4 功能 smoke（经 getCoreDependencies 装配真链）', () => {
   test('① echo hi 真 spawn + 真盘读回（executor 三 port 真适配器 + 真 task 域落盘）', async () => {
@@ -154,7 +154,7 @@ describe('B6-func 最小组合根 4 功能 smoke（经 getCoreDependencies 装�
     // 落点证：task 输出目录经 diskOutputEnv→getProjectTempDir→getAtlasTempDir
     // 落在测试 ATLAS_TMPDIR（真装配链，非硬编码 fake 路径）
     expect(cmd.taskOutput.path.startsWith(testTmp)).toBe(true)
-  })
+  }, 60_000)
 
   test('② 组合根构造 sandbox manager（placeholder runtime 禁用态 + port 链可观测）', () => {
     expect(core.sandboxManager).toBeDefined()

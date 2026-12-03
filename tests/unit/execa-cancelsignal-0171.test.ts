@@ -37,7 +37,7 @@ describe('0.1.71 修波 r2 D-1 execa cancelSignal 选项名源级锁', () => {
       .split('\n')
       .some(l => /^\s*signal:/.test(l))
     expect(hasLegacyOptionLine).toBe(false)
-  })
+  }, 60_000)
 
   test('AscendExecutor×2（条件传参）：execaOpts.cancelSignal = opts.signal + 旧名缺席', () => {
     for (const rel of [

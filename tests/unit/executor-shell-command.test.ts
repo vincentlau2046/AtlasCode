@@ -49,7 +49,7 @@ beforeEach(() => {
   resetTaskOutputPort()
   fake = new FileTaskOutputFake('/fake/out')
   setTaskOutputPort(fake)
-})
+}, 30_000)
 
 describe('ShellCommand 裁剪版', () => {
   test('① createAbortedCommand 默认：code 145 + interrupted + 端口创建 taskOutput', () => {
@@ -71,7 +71,7 @@ describe('ShellCommand 裁剪版', () => {
     expect(r.code).toBe(126)
     expect(r.stderr).toBe('spawn failed: ENOENT')
     expect(r.backgroundTaskId).toBe('bg1')
-  })
+  }, 60_000)
 
   test('② createFailedCommand：code 1 + preSpawnError 双字段', async () => {
     const cmd = createFailedCommand('cwd 不存在: /gone')

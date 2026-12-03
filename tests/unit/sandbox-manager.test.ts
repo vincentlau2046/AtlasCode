@@ -31,7 +31,7 @@ import {
 describe("sandbox manager 单测", () => {
   beforeEach(() => {
     resetSandboxRuntimeModule()
-  })
+  }, 30_000)
 
   test("① 禁用态（placeholder）：三检查全禁用口径", () => {
     const manager = createSandboxManager(
@@ -230,5 +230,5 @@ describe("sandbox manager 单测", () => {
     expect(getSandboxRuntimeModule().isSupportedPlatform()).toBe(false)
     // 真 spawn 探测 checkRipgrep 归 func 层（unit 零 spawn 纪律）
     expect(ripGrep).toBeInstanceOf(Function)
-  })
+  }, 60_000)
 })

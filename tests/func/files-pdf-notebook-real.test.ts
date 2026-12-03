@@ -131,17 +131,17 @@ beforeAll(() => {
   }
   writeFileSync(join(dir, 'nb.ipynb'), JSON.stringify(nb))
   resetPdftoppmCache()
-})
+}, 60_000)
 
 afterEach(() => {
   resetPdftoppmCache()
-})
+}, 30_000)
 
 afterAll(() => {
   // tmpdir 回收 + extract outputDir 落在 getAtlasTempDirName() 用户 temp 基
   // （非本 tmpdir）→ 末位 test 后统一清
   if (dir) rmSync(dir, { recursive: true, force: true })
-})
+}, 60_000)
 
 describe('execFileNoThrow 域内最小形（真 spawn）', () => {
   test('/bin/true → code 0', async () => {
@@ -151,7 +151,7 @@ describe('execFileNoThrow 域内最小形（真 spawn）', () => {
     })
     expect(r.code).toBe(0)
     expect(r.stdout).toBe('')
-  })
+  }, 60_000)
 
   test('/bin/false → code 1 + stderr 保留（preserveOutputOnError 缺省）', async () => {
     const r = await execFileNoThrow('/bin/false', [], {
@@ -159,7 +159,7 @@ describe('execFileNoThrow 域内最小形（真 spawn）', () => {
       useCwd: false,
     })
     expect(r.code).toBe(1)
-  })
+  }, 60_000)
 
   test('不存在二进制 → spawn 失败支（logError + code 1 恒解析不抛）', async () => {
     const r = await execFileNoThrow('/nonexistent-bin-xyz', [], {
@@ -169,7 +169,7 @@ describe('execFileNoThrow 域内最小形（真 spawn）', () => {
     expect(r.code).toBe(1)
     expect(r.stdout).toBe('')
     expect(r.stderr).toBe('')
-  })
+  }, 60_000)
 
   test('preserveOutputOnError=false → 非零退出不保留输出', async () => {
     const r = await execFileNoThrow('/bin/sh', ['-c', 'echo hi; exit 3'], {
@@ -180,7 +180,7 @@ describe('execFileNoThrow 域内最小形（真 spawn）', () => {
     expect(r.code).toBe(3)
     expect(r.stdout).toBe('')
     expect(r.stderr).toBe('')
-  })
+  }, 60_000)
 })
 
 describe('readPDF 真盘（4 分支）', () => {

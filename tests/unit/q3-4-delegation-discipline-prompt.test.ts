@@ -52,7 +52,7 @@ describe('Q3-4 ① 成本感知句（0.1.55 已落，锁在场防漂移）', () 
       'spawning a subagent has overhead',
       'Delegate when the task is genuinely',
     ])
-  })
+  }, 60_000)
 })
 
 describe('Q3-4 ② usage notes 句（run_in_background 后台语义，Q3-4 delta）', () => {

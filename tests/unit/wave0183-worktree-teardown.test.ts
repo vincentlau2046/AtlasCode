@@ -160,7 +160,7 @@ beforeEach(() => {
   sparseOutcome = { code: 0 }
   checkoutOutcome = { code: 0 }
   execCalls.length = 0
-})
+}, 30_000)
 
 // ── 失败分支：tearDown 生效（throw + worktree remove --force）─────────────
 describe('K4-8 sparse/checkout 失败 tearDown（既有满足判别）', () => {

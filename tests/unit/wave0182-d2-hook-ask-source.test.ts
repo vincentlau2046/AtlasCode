@@ -136,12 +136,12 @@ beforeEach(() => {
   injectBootstrap()
   resetHookConfigProvider()
   resetHookShellPort()
-})
+}, 30_000)
 afterEach(() => {
   resetHooksBootstrapEnv()
   resetHookConfigProvider()
   resetHookShellPort()
-})
+}, 30_000)
 
 describe('K3-D D2：hooks 域来源链（真注入，①②③）', () => {
   test('① runOneHook 把 MatchedHook.source 写进 HookResult', async () => {

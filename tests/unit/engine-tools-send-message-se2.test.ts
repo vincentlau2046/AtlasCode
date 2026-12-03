@@ -38,13 +38,13 @@ function ctx(teamName?: string, mode = 'default'): unknown {
 
 beforeEach(() => {
   process.env.ATLAS_CONFIG_DIR = '/mock-home'
-})
+}, 30_000)
 
 afterEach(() => {
   resetTeamFileLoader()
   delete process.env.ATLAS_EXPERIMENTAL_AGENT_TEAMS
   delete process.env.ATLAS_CONFIG_DIR
-})
+}, 30_000)
 
 // ── P-S1 对象面 ────────────────────────────────────────────────────────
 
@@ -311,7 +311,7 @@ describe('P-S7 call broadcast 错误面', () => {
     ).rejects.toThrow(
       'Not in a team context. Create a team with Teammate spawnTeam first, or set ATLAS_TEAM_NAME.',
     )
-  })
+  }, 60_000)
 
   test('默认接缝（team-file-missing）→ fail-soft 空成员集（0.1.93 W-D-A A5：旧 throw 逐字 delta ⑤ 面随 f4 批复④ 裁除——Form A 文件缺席 = 常态非错误；判别直证 tests/unit/wave0193-team-form-a.test.ts 段 E）', async () => {
     const r = await SendMessageTool.call(

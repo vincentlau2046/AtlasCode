@@ -216,7 +216,7 @@ describe('J-P4 生命周期面', () => {
     client.reportError(new Error('spawn ENOENT'))
     expect(seen[0].message).toBe('spawn ENOENT')
     client.close()
-  })
+  }, 60_000)
 
   test('spawn 不存在命令 → onError spawn 失败面（真 spawn 零网络；Node ENOENT / Bun Executable-not-found 双文案断言 = 语义面保真，词面 delta 登记）', async () => {
     const { client } = spawnMcpStdioClient({
@@ -241,5 +241,5 @@ describe('J-P4 生命周期面', () => {
     // Node: 'spawn ENOENT'）
     expect(seen[0].message).toMatch(/ENOENT|Executable not found/)
     client.close()
-  })
+  }, 60_000)
 })

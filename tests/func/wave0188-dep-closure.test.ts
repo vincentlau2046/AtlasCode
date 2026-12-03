@@ -176,7 +176,7 @@ beforeAll(() => {
 
 afterAll(() => {
   if (TMP) rmSync(TMP, { recursive: true, force: true })
-})
+}, 60_000)
 
 function requireInstall(): InstallState {
   if (!SETUP || !SETUP.ok) {

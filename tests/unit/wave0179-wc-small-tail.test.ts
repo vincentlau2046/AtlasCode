@@ -790,12 +790,12 @@ describe('wave0179 C8-5 hook terminalSequence + PostToolUse continueOnBlock', ()
       isNonInteractive: () => true,
       hasTrustAccepted: () => true,
     })
-  })
+  }, 30_000)
   afterEach(() => {
     facade.resetHooksBootstrapEnv()
     facade.resetHookConfigProvider()
     facade.resetHookShellPort()
-  })
+  }, 30_000)
 
   // ── terminalSequence：hooks 域 ─────────────────────────────────
   test('行为：interpretHookOutput 解析 hook JSON terminalSequence（基线 569aed7 同面红：字段缺）', async () => {

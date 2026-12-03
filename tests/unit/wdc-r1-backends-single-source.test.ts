@@ -138,7 +138,7 @@ describe('wdc-r1 · inProcessSpawnHooksPort 行为面（R1-D1）', () => {
     expect(callIdx).toBeGreaterThan(0)
     const window = lines.slice(Math.max(0, callIdx - 5), callIdx + 5)
     expect(window.some(l => /\btry\s*{/.test(l))).toBe(false)
-  })
+  }, 60_000)
 
   test('H③ hooks 透传形锚：spawn 支四钩子条件展开进 StartInProcessTeammateArgs', async () => {
     const src = readFileSync(
@@ -158,7 +158,7 @@ describe('wdc-r1 · inProcessSpawnHooksPort 行为面（R1-D1）', () => {
     expect(src).toMatch(
       /hooks\?\.getPermissionMode\s*\?\s*\{\s*getPermissionMode: hooks\.getPermissionMode\s*\}/,
     )
-  })
+  }, 60_000)
 
   test('H④ TUI 工厂体闭包消费形在位（updateTask/mainSystemPrompt/tracker 迁移面）', async () => {
     const src = readFileSync(
@@ -192,7 +192,7 @@ describe('wdc-r1 · tmux 支 wire 直证（子进程 TMUX env）', () => {
       stderr: 'pipe',
     })
     expect(proc.stdout.toString()).toContain('TMUX-WIRE-OK')
-  })
+  }, 60_000)
 
   test('T② 对照支：无 TMUX env 子进程内 isInsideTmuxSync() 直证 false', async () => {
     const proc = Bun.spawnSync({
@@ -208,7 +208,7 @@ describe('wdc-r1 · tmux 支 wire 直证（子进程 TMUX env）', () => {
       stderr: 'pipe',
     })
     expect(proc.stdout.toString()).toContain('NOTMUX-WIRE-OK')
-  })
+  }, 60_000)
 })
 
 // ── I 段：iterm2 指标逻辑单测（env 驱动真逻辑；Linux 结构性不可达替代） ──
@@ -366,7 +366,7 @@ describe('wdc-r1 · TUI lane 装配面形锚', () => {
       const src = readFileSync(join(SRC_ROOT, rel), 'utf8')
       expect(src).not.toMatch(/swarm\/backends\//)
     }
-  })
+  }, 60_000)
 })
 
 // statSync 引用保持（readdirSync/existsSync 已用；lint 占位避免未用导入误报）

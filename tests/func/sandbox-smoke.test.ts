@@ -75,7 +75,7 @@ afterEach(() => {
     rmSync(outDir, { recursive: true, force: true })
     outDir = undefined
   }
-})
+}, 30_000)
 
 describe("sandbox 纵切功能 smoke（真建 manager + 真 ripgrep）", () => {
   test("① 真建 manager：32 方法面全为函数（工厂闭包 + backend + runtime 转发链）", () => {

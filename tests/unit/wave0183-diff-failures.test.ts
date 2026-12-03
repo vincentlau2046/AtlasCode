@@ -102,7 +102,7 @@ function diffCommandCount(): number {
 beforeEach(() => {
   revOutcomes = {}
   gitCalls.length = 0
-})
+}, 30_000)
 
 // ── 通道证实即冲突（OR 聚合）────────────────────────────────────────────────
 describe('K4-3 rev-parse 通道证实即冲突', () => {

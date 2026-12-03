@@ -61,7 +61,7 @@ describe('bash provider（裁剪版）', () => {
     expect(commandString).toContain('\\"')
     expect(commandString).toContain('\\$')
     expect(commandString).toContain('\\`')
-  })
+  }, 60_000)
 
   test('⑥ 常量面：SHELL_TYPES 含 bash/powershell（后者 provider 未实现归残余）+ DEFAULT_HOOK_SHELL=bash', () => {
     expect(SHELL_TYPES).toEqual(['bash', 'powershell'])

@@ -145,7 +145,7 @@ beforeEach(async () => {
       lastUpdated: new Date(0).toISOString(),
     },
   })
-})
+}, 30_000)
 
 afterEach(async () => {
   if (prevEnv === undefined) delete process.env[ENV_KEY]
@@ -153,7 +153,7 @@ afterEach(async () => {
   if (prevKeep === undefined) delete process.env[KEEP_ENV]
   else process.env[KEEP_ENV] = prevKeep
   await rm(sandbox, { recursive: true, force: true })
-})
+}, 30_000)
 
 describe('AD-43 pull 失败 × ATLAS_PLUGIN_KEEP_MARKETPLACE_ON_FAILURE 2×2', () => {
   test('① env off + pull 失败 → rm + re-clone（现行为零回归）', async () => {

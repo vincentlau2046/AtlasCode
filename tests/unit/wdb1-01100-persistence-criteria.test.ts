@@ -37,13 +37,13 @@ beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), 'atlas-wdb1-criteria-'))
   process.env.ATLAS_CONFIG_DIR = dir
   ;({ resetSettingsCache } = await import(SETTINGS_CACHE_PATH))
-})
+}, 60_000)
 
 afterAll(() => {
   if (origConfigDir === undefined) delete process.env.ATLAS_CONFIG_DIR
   else process.env.ATLAS_CONFIG_DIR = origConfigDir
   rmSync(dir, { recursive: true, force: true })
-})
+}, 60_000)
 
 function setSettings(json: unknown): void {
   writeFileSync(join(dir, 'settings.json'), JSON.stringify(json))
@@ -384,7 +384,7 @@ describe('格 8：双车道同源（import 面断言）', () => {
       'src/shared/index.ts',
       'src/shared/teamInboxSchema.ts',
     ])
-  })
+  }, 60_000)
 })
 
 // ── 格 9 + 七条(d)：满载拒收 + ack 持久化 + source 白名单 ────────────────

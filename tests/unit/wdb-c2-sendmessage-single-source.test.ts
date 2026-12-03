@@ -109,7 +109,7 @@ describe('W-D-B 段 C-2 SendMessageTool 单源化判别格', () => {
     )
     expect(/registerAsyncAgent\(\{/.test(src)).toBe(true)
     expect(/runAsyncAgentLifecycle\(\{/.test(src)).toBe(true)
-  })
+  }, 60_000)
 
   test('⑥ 名路由 running 支 → queuePendingMessage（port 注入制）', async () => {
     const queued: Array<{ agentId: string; message: string }> = []

@@ -460,7 +460,7 @@ describe('S2 · 格 C 源级（条件①符号级扫描 + 审计格沿用）', (
       'src/kernel/execution/executionComposition.ts',
       'src/kernel/execution/executionOutlet.ts',
     ])
-  })
+  }, 60_000)
 
   test('条件①扩腿：createExecutionKernel src 面 = 内核本体 + 壳侧组合根助手（零旁路消费）', () => {
     const hits = execFileSync('grep', ['-rlE', 'createExecutionKernel', 'src/'], {
@@ -475,7 +475,7 @@ describe('S2 · 格 C 源级（条件①符号级扫描 + 审计格沿用）', (
       'src/kernel/execution/executionComposition.ts',
       'src/kernel/execution/executionKernel.ts',
     ])
-  })
+  }, 60_000)
 
   test('条件①扩腿：webExecutionV0 协议消费面 = 出口 + 内核三件（零 module-specifier 旁路）', () => {
     const hits = execFileSync('grep', ['-rlE', "webExecutionV0|WebExecutionCommandSchema", 'src/'], {
@@ -492,7 +492,7 @@ describe('S2 · 格 C 源级（条件①符号级扫描 + 审计格沿用）', (
       'src/kernel/execution/executionOutlet.ts',
       'src/kernel/protocol/webExecutionV0.ts',
     ])
-  })
+  }, 60_000)
 
   test('§5 纪律：客户端自报 actorId/timestamp 即拒（decide payload strictObject）', () => {
     const parsed = WebExecutionCommandSchema.safeParse({

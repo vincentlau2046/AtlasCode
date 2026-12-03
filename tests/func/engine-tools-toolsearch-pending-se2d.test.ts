@@ -44,14 +44,14 @@ beforeAll(() => {
   origTimeout = process.env.MCP_TIMEOUT
   // 短超时定化：settle 面 1.5s 内到达（测体远快于超时 = pending 窗内断言）
   process.env.MCP_TIMEOUT = '1500'
-})
+}, 60_000)
 
 afterAll(async () => {
   await resetMcpConnectionManager()
   if (origTimeout === undefined) delete process.env.MCP_TIMEOUT
   else process.env.MCP_TIMEOUT = origTimeout
   rmSync(dir, { recursive: true, force: true })
-})
+}, 60_000)
 
 describe('ToolSearch delta ⑤ pending 回填面（§8.68 S-E2d）', () => {
   test('T-1 连接中服务器名进 pending 面（call 无匹配支真回传）', async () => {

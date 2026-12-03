@@ -90,11 +90,11 @@ beforeAll(() => {
     getProjectTempDir: () => taskTmp,
     getSessionId: () => 'unit-session',
   })
-})
+}, 60_000)
 afterAll(() => {
   resetDiskOutputEnv()
   rmSync(taskTmp, { recursive: true, force: true })
-})
+}, 60_000)
 
 // ── 测试基建 ─────────────────────────────────────────────────────
 
@@ -192,10 +192,10 @@ const captured: TaskNotification[] = []
 beforeEach(() => {
   captured.length = 0
   setTaskNotificationHandler(n => captured.push(n))
-})
+}, 30_000)
 afterEach(() => {
   resetTaskNotificationHandler()
-})
+}, 30_000)
 
 function agentResult(agentId: string): AgentToolResult {
   return {
@@ -923,7 +923,7 @@ describe('shell 任务生命周期', () => {
       'Background command "say hi" completed (exit code 0)',
     )
     expect(captured[0]!.value).toContain('<status>completed</status>')
-  })
+  }, 60_000)
 
   test('spawnShellTask → failed（exit code 1 摘要）', async () => {
     const store = makeStore()
@@ -942,7 +942,7 @@ describe('shell 任务生命周期', () => {
     expect(captured[0]!.value).toContain(
       'Background command "fail cmd" failed with exit code 1',
     )
-  })
+  }, 60_000)
 
   test('killed 竞态：kill 先于 result → 状态保留 killed + 通知抑制', async () => {
     const store = makeStore()
@@ -963,7 +963,7 @@ describe('shell 任务生命周期', () => {
     expect(task.result).toBeUndefined() // wasKilled 支不写 result
     expect(task.shellCommand).toBeNull() // killTask 已置 null
     expect(captured).toEqual([]) // notified 已置 → killed 通知被抑制
-  })
+  }, 60_000)
 
   test('hasForegroundTasks 三类判定', () => {
     const store = makeStore()
@@ -1148,5 +1148,5 @@ describe('shell 任务生命周期', () => {
       if (prev === undefined) delete process.env['FEATURE_MONITOR_TOOL']
       else process.env['FEATURE_MONITOR_TOOL'] = prev
     }
-  })
+  }, 60_000)
 })

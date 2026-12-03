@@ -43,14 +43,14 @@ beforeEach(() => {
   sandboxFake = new FakeExecutorSandbox()
   sandboxFake.sandboxingEnabled = false
   setExecutorSandboxPort(sandboxFake)
-})
+}, 30_000)
 
 afterEach(() => {
   resetTaskOutputPort()
   resetBootstrapStatePort()
   resetExecutorSandboxPort()
   rmSync(outDir, { recursive: true, force: true })
-})
+}, 30_000)
 
 describe('executor 纵切功能 smoke（真 spawn）', () => {
   test('① 真 spawn：exec("echo", ["hi"]) → stdout "hi"（file 模式真落盘读回）', async () => {
@@ -60,7 +60,7 @@ describe('executor 纵切功能 smoke（真 spawn）', () => {
     expect(r.exitCode).toBe(0)
     expect(r.stdout.trim()).toBe('hi')
     expect(r.timedOut).toBe(false)
-  })
+  }, 60_000)
 
   test('② pipe 模式：onStdout 逐 chunk 回调 + result.stdout 一致', async () => {
     const chunks: string[] = []

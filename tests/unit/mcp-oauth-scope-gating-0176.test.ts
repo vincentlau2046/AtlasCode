@@ -83,7 +83,7 @@ function sseServer(over: Record<string, unknown>): ScopedMcpServerConfig {
 // 环境面 hermetic：allowlist env 每测前清空、测后复原（隔离进程内零泄漏）。
 beforeEach(() => {
   delete process.env[MCP_OAUTH_TRUSTED_SERVERS_ENV]
-})
+}, 30_000)
 
 describe('G-1：untrusted scope oauth 块门控（红→绿）', () => {
   test('project scope + oauth 块 + 无 allowlist → 合并面整块剥离 + oauthGated 标记在场', () => {

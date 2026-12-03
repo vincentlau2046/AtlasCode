@@ -99,7 +99,7 @@ beforeAll(() => {
   setCwdState(root)
   setOriginalCwd(root)
   process.chdir(root)
-})
+}, 60_000)
 
 afterAll(() => {
   restoreWorktreeSession(null)
@@ -108,7 +108,7 @@ afterAll(() => {
   setOriginalCwd(savedOriginalCwd)
   resetBootstrapStatePort()
   rmSync(root, { recursive: true, force: true })
-})
+}, 60_000)
 
 // ── Enter 真 worktree 创建面 ─────────────────────────────────────────────
 

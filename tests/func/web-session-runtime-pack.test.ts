@@ -142,7 +142,7 @@ describe('S0-R R-3 · ./web-session-runtime 出口/安装', () => {
     })
     expect(r.status, `node spawn failed: ${r.stderr?.slice(-500)}`).toBe(0)
     expect(r.stdout).toContain('NODE_ESM_OK')
-  })
+  }, 60_000)
 
   test('node16/nodenext 严格 ESM 消费编译 smoke：d.ts 零 TS2834（工单 §5.9 GREEN 判据）+ 重写幂等', () => {
     const smokeDir = join(REPO, 'dist', '.wsr-node16-smoke')

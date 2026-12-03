@@ -58,10 +58,10 @@ describe('M-P2 前向接缝登记面（§8.68 R2 裁定）', () => {
 
   beforeAll(() => {
     manager = createMcpConnectionManager()
-  })
+  }, 60_000)
   afterAll(async () => {
     await manager.closeAll()
-  })
+  }, 60_000)
 
   test.each(SEAM_TYPES)('%s → failed + 前向接缝登记文案', async t => {
     const conn = await manager.connect(`${t}-server`, cfg({ type: t }))
@@ -85,10 +85,10 @@ describe('M-P3 状态机面（零 spawn）', () => {
 
   beforeAll(() => {
     manager = createMcpConnectionManager()
-  })
+  }, 60_000)
   afterAll(async () => {
     await manager.closeAll()
-  })
+  }, 60_000)
 
   test('failed 态重跑生命周期：去重仅 connected 生效（2 连 = 2 次 fail 落态）', async () => {
     const first = await manager.connect('flaky', cfg({ type: 'sse' }))

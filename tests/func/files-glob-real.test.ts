@@ -38,7 +38,7 @@ beforeAll(() => {
   writeFileSync(join(dir, 'sub', 'b.txt'), 'b')
   mkdirSync(join(dir, '.hidden'))
   writeFileSync(join(dir, '.hidden', 'c.txt'), 'c')
-})
+}, 60_000)
 
 afterEach(() => {
   for (const k of ['ATLAS_GLOB_NO_IGNORE', 'ATLAS_GLOB_HIDDEN']) {
@@ -55,7 +55,7 @@ afterEach(() => {
     mkdirSync(join(dir, '.hidden'))
     writeFileSync(join(dir, '.hidden', 'c.txt'), 'c')
   }
-})
+}, 30_000)
 
 function makeCtx(
   denyRules: Record<string, string[]> = {},

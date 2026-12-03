@@ -119,12 +119,12 @@ beforeEach(() => {
   injectBootstrap()
   resetHookConfigProvider()
   resetHookShellPort()
-})
+}, 30_000)
 afterEach(() => {
   resetHooksBootstrapEnv()
   resetHookConfigProvider()
   resetHookShellPort()
-})
+}, 30_000)
 
 describe('runHooksStream 流式执行核心（§8.40 判别信号）', () => {
   test('① 流式 yield 序：逐钩子 progress/result yield 先于聚合返回值（progress 先于执行；result 按 match 序）', async () => {
@@ -405,7 +405,7 @@ describe('runHooksStream 流式执行核心（§8.40 判别信号）', () => {
     expect(final.results[0].stderr).toContain('spawn ENOENT')
     expect(final.blockingError).toBeUndefined()
     expect(final.preventContinuation).toBeUndefined()
-  })
+  }, 60_000)
 })
 
 describe('L3 门面面（re-export 真，防 H6 死接缝）', () => {

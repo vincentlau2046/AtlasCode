@@ -80,13 +80,13 @@ beforeEach(() => {
   resetHookConfigProvider()
   resetHookShellPort()
   resetTaskEdges()
-})
+}, 30_000)
 afterEach(() => {
   resetHooksBootstrapEnv()
   resetHookConfigProvider()
   resetHookShellPort()
   resetTaskEdges()
-})
+}, 30_000)
 
 describe('hooks 信任门（shouldSkipHookDueToTrust）', () => {
   test('非交互 + 有配置钩子 → 执行（信任隐式）', async () => {

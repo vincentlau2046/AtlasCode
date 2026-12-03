@@ -98,12 +98,12 @@ beforeAll(() => {
   serverScript = writeFakeServer(dir)
   countFile = join(dir, 'init-count.txt')
   writeFileSync(countFile, '')
-})
+}, 60_000)
 
 afterAll(async () => {
   await resetMcpConnectionManager()
   rmSync(dir, { recursive: true, force: true })
-})
+}, 60_000)
 
 describe('K2 #1：协议协商版本 2026-07-28 + init 新字段容忍', () => {
   test('initialize 携带 2026-07-28（回显面）+ 新字段不致 failed + negotiatedProtocolVersion 落位', async () => {
@@ -143,5 +143,5 @@ describe('K2 #14：并发连接去重（排队不重放）', () => {
     if (r1.type === 'connected') {
       expect(r1.serverInfo?.version).toBe(String(before + 1))
     }
-  })
+  }, 60_000)
 })

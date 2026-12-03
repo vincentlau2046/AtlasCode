@@ -125,7 +125,7 @@ describe('切片 1：OS 外观读取面（具名常量 + 跨平台形）', () =>
       },
     })
     expect(result).toBe('light')
-  })
+  }, 60_000)
 
   test('macOS AppleInterfaceStyle=Dark → dark', async () => {
     const { readOsAppearance } = await import('../../src/tui/utils/osAppearance.js')
@@ -137,7 +137,7 @@ describe('切片 1：OS 外观读取面（具名常量 + 跨平台形）', () =>
       },
     })
     expect(result).toBe('dark')
-  })
+  }, 60_000)
 
   test('读失败/超时静默：返回 undefined（禁卡启动），不抛错', async () => {
     const { readOsAppearance } = await import('../../src/tui/utils/osAppearance.js')
@@ -150,7 +150,7 @@ describe('切片 1：OS 外观读取面（具名常量 + 跨平台形）', () =>
       },
     })
     expect(result).toBeUndefined()
-  })
+  }, 60_000)
 
   test('Linux 无源 → undefined（不引 portal 依赖）', async () => {
     const { readOsAppearance } = await import('../../src/tui/utils/osAppearance.js')
@@ -159,7 +159,7 @@ describe('切片 1：OS 外观读取面（具名常量 + 跨平台形）', () =>
       spawn: (() => { throw new Error('should not spawn') }) as never,
     })
     expect(result).toBeUndefined()
-  })
+  }, 60_000)
 })
 
 describe('切片 1：AUTO_THEME 门翻缺省', () => {

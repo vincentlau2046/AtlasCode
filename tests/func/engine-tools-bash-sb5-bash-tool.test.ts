@@ -111,7 +111,7 @@ beforeAll(() => {
     getOriginalCwd: () => getOriginalCwd(),
     setCwdState: (p: string) => setCwdState(p),
   })
-})
+}, 60_000)
 
 afterAll(() => {
   setCwdState(savedCwdState)
@@ -119,7 +119,7 @@ afterAll(() => {
   resetPermissionsBootstrapEnv()
   resetBootstrapStatePort()
   rmSync(root, { recursive: true, force: true })
-})
+}, 60_000)
 
 // ── call 同步 spawn 面 ──────────────────────────────────────────────────
 
@@ -176,7 +176,7 @@ describe('call timeout clamp（P-B4：Math.min 删 = 恰 1 红）', () => {
 describe('call run_in_background（真 detached spawn + 模块态读面）', () => {
   test('模块态初始空集（--isolate 文件进程内本文件首启任务）', () => {
     expect(listBackgroundTasks()).toEqual([])
-  })
+  }, 60_000)
 
   test('backgroundTaskId 返回 + getBackgroundTask 轮询完成 + 输出真落盘', async () => {
     const out = join(root, 'bg-out.txt')

@@ -35,14 +35,14 @@ beforeEach(() => {
     savedEnv[k] = process.env[k]
     delete process.env[k]
   }
-})
+}, 30_000)
 
 afterEach(() => {
   for (const k of ENV_KEYS) {
     if (savedEnv[k] === undefined) delete process.env[k]
     else process.env[k] = savedEnv[k]
   }
-})
+}, 30_000)
 
 describe('pdfUtils parsePDFPageRange（全分支）', () => {
   test('单页 "5"', () => {

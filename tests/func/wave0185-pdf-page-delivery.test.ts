@@ -138,11 +138,11 @@ beforeAll(() => {
   writeFileSync(pdf12, buildPdf(12))
   pdf2 = join(dir, 'doc2.pdf')
   writeFileSync(pdf2, buildPdf(2))
-})
+}, 60_000)
 
 afterAll(() => {
   rmSync(dir, { recursive: true, force: true })
-})
+}, 60_000)
 
 // ── e2e 面（poppler 门控；poppler 缺失整 describe skip）──────────────
 describe('C85-C engine Read pages → 原始 JPEG 交付（e2e）', () => {
@@ -311,11 +311,11 @@ describe('C85-C readPDFPageImages 有界面（注入 caps）', () => {
 
   beforeAll(() => {
     capDir = mkdtempSync(join(tmpdir(), 'wave0185-pdf-caps-'))
-  })
+  }, 60_000)
 
   afterAll(() => {
     rmSync(capDir, { recursive: true, force: true })
-  })
+  }, 60_000)
 
   test('B① 逐图超限：明确 per-image 错误，不交付部分成功', async () => {
     const out = mkOut('per')

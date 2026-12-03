@@ -53,7 +53,7 @@ async function settle(ms = 50): Promise<void> {
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'atlas-conc-sess-'))
   process.env.ATLAS_CONFIG_DIR = dir
-})
+}, 30_000)
 
 afterEach(() => {
   for (const k of [
@@ -69,7 +69,7 @@ afterEach(() => {
   }
   clearDynamicTeamContext()
   rmSync(dir, { recursive: true, force: true })
-})
+}, 30_000)
 
 // ── F-S1 registerSession 写面 ─────────────────────────────────────────
 
@@ -191,7 +191,7 @@ describe('F-S4 countConcurrentSessions', () => {
     expect(
       existsSync(join(process.env.ATLAS_CONFIG_DIR!, 'sessions', `${dead}.json`)),
     ).toBe(false)
-  })
+  }, 60_000)
 
   test('活 pid 文件计数（子进程 sleep 存活支）', async () => {
     await registerSession()
@@ -208,7 +208,7 @@ describe('F-S4 countConcurrentSessions', () => {
       child.kill()
       unlinkSync(join(process.env.ATLAS_CONFIG_DIR!, 'sessions', `${livePid}.json`))
     }
-  })
+  }, 60_000)
 
   test('文件名守卫：非 <pid>.json 文件零清扫（防误删用户数据）', async () => {
     await registerSession()

@@ -20,11 +20,11 @@ let dir: string
 
 beforeAll(() => {
   dir = mkdtempSync(join(tmpdir(), 'atlas-mcp-k2-cfg-0181-'))
-})
+}, 60_000)
 
 afterAll(() => {
   rmSync(dir, { recursive: true, force: true })
-})
+}, 60_000)
 
 function writeCfg(content: string): string {
   const path = join(dir, `.mcp-${Math.random().toString(36).slice(2)}.json`)

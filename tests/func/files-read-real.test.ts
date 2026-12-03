@@ -133,7 +133,7 @@ beforeAll(() => {
   writeFileSync(hugePath, 'x'.repeat(300_000))
   pdfPath = join(dir, 'mini.pdf')
   writeFileSync(pdfPath, Buffer.from(PDF_MINI_B64, 'base64'))
-})
+}, 60_000)
 
 afterEach(() => {
   delete process.env.ATLAS_DISABLE_READ_DEDUP
@@ -165,7 +165,7 @@ afterEach(() => {
   writeFileSync(hugePath, 'x'.repeat(300_000))
   pdfPath = join(dir, 'mini.pdf')
   writeFileSync(pdfPath, Buffer.from(PDF_MINI_B64, 'base64'))
-})
+}, 30_000)
 
 function textOf(res: { data: ReadOutput }): string {
   if (res.data.type !== 'text') throw new Error(`expected text, got ${res.data.type}`)

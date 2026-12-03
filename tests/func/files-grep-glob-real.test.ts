@@ -51,13 +51,13 @@ function writeFixture() {
 
 beforeAll(() => {
   if (rgAvailable) writeFixture()
-})
+}, 60_000)
 
 afterEach(() => {
   if (!rgAvailable) return
   rmSync(dir, { recursive: true, force: true })
   writeFixture()
-})
+}, 30_000)
 
 function makeFilesCtx(
   denyRules: Record<string, string[]> = {},

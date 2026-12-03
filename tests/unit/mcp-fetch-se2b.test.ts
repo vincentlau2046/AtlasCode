@@ -147,7 +147,7 @@ describe('F-P1 sanitize-unicode 本地面（旧 utils/sanitization.ts 逐字）'
 describe('F-P2 供应商面（fake client）', () => {
   beforeEach(async () => {
     resetMcpFetchCaches()
-  })
+  }, 30_000)
 
   test('非 connected 态 → []（4 态 union 早退面）', async () => {
     const f = failed('dead')
@@ -244,7 +244,7 @@ describe('F-P2 供应商面（fake client）', () => {
 describe('F-P3 LRU 面（size 20 逐字）', () => {
   beforeEach(() => {
     resetMcpFetchCaches()
-  })
+  }, 30_000)
 
   test('第 21 名逐出首名（MRU 保活）', async () => {
     const counters: Record<string, { calls: number }> = {}

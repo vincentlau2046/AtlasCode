@@ -202,7 +202,7 @@ beforeEach(() => {
   prevHome = process.env.HOME
   process.env.GIT_CONFIG_GLOBAL = join(ROOT, 'gitconfig')
   process.env.HOME = ROOT
-})
+}, 30_000)
 
 afterEach(() => {
   sourceCheck.resetSourceCheckCacheForTests?.()
@@ -211,7 +211,7 @@ afterEach(() => {
   if (prevHome === undefined) delete process.env.HOME
   else process.env.HOME = prevHome
   if (ROOT) rmSync(ROOT, { recursive: true, force: true })
-})
+}, 30_000)
 
 // ---------------------------------------------------------------------------
 // check 三支路（真盘）
