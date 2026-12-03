@@ -74,10 +74,13 @@ export interface ReplayPageReader {
 
 /**
  * content 剥除（可渲染性守恒）：text 块以空性 \u0000/'' 守恒（projectBlocks
- * 只判 text.length>0）；tool_use 保留 id（恢复 pass 无依赖但保型）；
- * tool_result 保留 tool_use_id（孤儿并行 tool result 恢复 pass 的检测面 =
- * content 数组含 tool_result 块）；其余块型只留 type（projectBlocks 不投影）。
- * 字符串 content 以空性守恒。
+ * 只判 text.length>0）；thinking 块同法空性守恒（0.1.141 缝位波 v1.3
+ * S4-add：S1 后 projectBlocks 投影 thinking，裸 type 剥除会令 skeleton
+ * 有效链过滤丢位、破分页/全量页序 parity——占位零原文泄漏，thinking
+ * 字段值不出 skeleton 面，工单 @9ae64cde 判据 b）；tool_use 保留 id
+ * （恢复 pass 无依赖但保型）；tool_result 保留 tool_use_id（孤儿并行
+ * tool result 恢复 pass 的检测面 = content 数组含 tool_result 块）；
+ * 其余块型只留 type（projectBlocks 不投影）。字符串 content 以空性守恒。
  */
 function stripContent(content: unknown): unknown {
   if (typeof content === 'string') {
@@ -93,6 +96,17 @@ function stripContent(content: unknown): unknown {
           type: 'text',
           text:
             typeof rec.text === 'string' && rec.text.length > 0 ? '\u0000' : '',
+        }
+      case 'thinking':
+        // 空性守恒（v1.3 S4-add）：占位 \u0000 保 projectBlocks 判定
+        // parity（replayPaging skeleton 有效链过滤与全量路同序）；原文
+        // thinking 字段值不出 skeleton 面。
+        return {
+          type: 'thinking',
+          thinking:
+            typeof rec.thinking === 'string' && rec.thinking.length > 0
+              ? '\u0000'
+              : '',
         }
       case 'tool_use':
         return { type: 'tool_use', id: rec.id }

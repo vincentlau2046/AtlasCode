@@ -4,7 +4,7 @@
  *
  * 输入 = loadTranscriptFull 的只读加载结果（经注入缝，本域零 engine 导入
  * ——§4.5 pack 加载图审计面）；输出 = contract ProjectionSchema 形
- * （text/activity 两块型，无任何内部词汇）。leaf 选取 = terminal leaf 中
+ * （text/thinking/activity 三块型，无任何内部词汇）。leaf 选取 = terminal leaf 中
  * timestamp 最新者（CLI 同域规则），链路 = 注入的 buildConversationChain
  * （CLI 同规则 load.ts 镜像，引擎适配边界做类型焊接，见 runtimeDefault.ts）；
  * compact 边界行 / session 级元数据行不投影。
@@ -27,9 +27,11 @@ export interface ProjectionEngineDeps {
   ) => ProjectionSourceMessage[]
 }
 
-/** 投影块（contract BlockSchema 子面；label ≤256 / text 无界走 resourceLimit）。 */
+/** 投影块（contract BlockSchema 子面；text/thinking/activity 三块型；
+ *  label ≤256 / text 无界走 resourceLimit）。 */
 export type NeutralBlock =
   | { kind: 'text'; text: string }
+  | { kind: 'thinking'; text: string }
   | { kind: 'activity'; label: string; status?: string }
 
 export interface NeutralProjectionMessage {
@@ -81,6 +83,14 @@ export function projectBlocks(msg: ProjectionSourceMessage): NeutralBlock[] {
       const rec = item as Record<string, unknown>
       if (rec.type === 'text') {
         pushText(rec.text)
+      } else if (rec.type === 'thinking') {
+        // thinking 块投影（0.1.141 缝位波 S1）：映射钉 text 取 block.thinking
+        // （源字段名非 text）；引擎验签面不入投影（wire 契约层 strict 拒收
+        // 隔离，webSessionV0.ts ThinkingBlockSchema）。空值不投影——对齐
+        // pushText 守卫惯例（空串与非 string 同跳），消下游空块注记噪音。
+        if (typeof rec.thinking === 'string' && rec.thinking.length > 0) {
+          blocks.push({ kind: 'thinking', text: rec.thinking })
+        }
       } else if (rec.type === 'tool_use') {
         const name = typeof rec.name === 'string' ? rec.name : 'activity'
         const label =
@@ -89,7 +99,7 @@ export function projectBlocks(msg: ProjectionSourceMessage): NeutralBlock[] {
             : name
         blocks.push({ kind: 'activity', label })
       }
-      // 其余 item 型（tool_result 等）不投影——中立契约只携 text/activity
+      // 其余 item 型（tool_result 等）不投影——中立契约只携 text/thinking/activity
     }
   }
   return blocks

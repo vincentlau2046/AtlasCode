@@ -40,6 +40,7 @@ import {
   ReplaySessionRequestSchema,
   ReplaySessionSuccessSchema,
 } from '../../src/kernel/protocol/webSessionV0'
+import { openReplayPageReader } from '../../src/engine/session/replayScan'
 
 const SCOPE = 'proj-a'
 
@@ -589,5 +590,75 @@ describe('H. compact/snip 链域（S1 修形②）', () => {
       rt.replaySession({ scopeId: SCOPE, sessionId: 'sess-1', pageSize: 2, pageToken: token }),
     ).rejects.toMatchObject({ code: 'cursorExpired' })
     await rt.close()
+  })
+})
+
+// ── I. thinking 缝位（0.1.141 v1.3 S4-add @9ae64cde）──────────────────────────
+
+/** assistant thinking-only 行（content 数组单 thinking 块 + signature）。 */
+const thinkAsstLine = (
+  uuid: string,
+  parentUuid: string | null,
+  thinking: string,
+  ts: string,
+  msgId: string,
+) =>
+  JSON.stringify({
+    type: 'assistant',
+    uuid,
+    parentUuid,
+    sessionId: 'sess-1',
+    timestamp: ts,
+    cwd: dir,
+    userType: 'atlas',
+    version: '0.0.0',
+    isSidechain: false,
+    message: {
+      role: 'assistant',
+      id: msgId,
+      content: [{ type: 'thinking', thinking, signature: 'sig-token-xyz' }],
+    },
+  }) + '\n'
+
+describe('I. thinking 缝位（0.1.141 v1.3 S4-add）', () => {
+  const SECRET = '机密链路推理原文-abc123'
+
+  /** user → thinking-only assistant → text assistant 三消息线性链。 */
+  function thinkingTranscript(): string {
+    return [
+      userLine('m1', null, '问题', tsOf(0)),
+      thinkAsstLine('m2', 'm1', SECRET, tsOf(1), 'msg_t'),
+      asstLine('m3', 'm2', '回答', tsOf(2), 'msg_a'),
+    ].join('')
+  }
+
+  test('I1 有效链不丢位：thinking-only 消息全量与分页序数一致（页序 parity）', async () => {
+    writeFileSync(join(dir, 'sess-1.jsonl'), thinkingTranscript())
+    const rt = makeRuntime()
+    await rt.start()
+    const full = await replayFull(rt)
+    expect(msgIds(full)).toEqual(['m1', 'm2', 'm3'])
+    const fullThinking = full.projection.messages[1].blocks.find(
+      b => b.kind === 'thinking',
+    )
+    expect(fullThinking).toEqual({ kind: 'thinking', text: SECRET })
+    const { windows } = await pageThrough(rt, 2)
+    expect(windows.flat().map(m => m.id)).toEqual(msgIds(full))
+    await rt.close()
+  })
+
+  test('I2 skeleton 面占位零泄漏：thinking 空性守恒占位，原文值与 signature 不出 skeleton 面', async () => {
+    const p = join(dir, 'sess-1.jsonl')
+    writeFileSync(p, thinkingTranscript())
+    const reader = await openReplayPageReader(p)
+    try {
+      const sk = reader.skeletons.get('m2')
+      expect(sk?.message?.content).toEqual([{ type: 'thinking', thinking: '\u0000' }])
+      const skeletonDump = JSON.stringify([...reader.skeletons.values()])
+      expect(skeletonDump).not.toContain('机密链路推理原文')
+      expect(skeletonDump).not.toContain('sig-token-xyz')
+    } finally {
+      await reader.close()
+    }
   })
 })

@@ -126,7 +126,15 @@ export const ActivityBlockSchema = z.strictObject({
   status: z.string().max(64).optional(),
 })
 
-export const BlockSchema = z.discriminatedUnion('kind', [TextBlockSchema, ActivityBlockSchema])
+/** 中立思考块（0.1.141 缝位波 S2）：引擎思考内容转写面；验签面不入 wire
+ * （strict 拒收 = wire 级隔离断言）；text 无界同 TextBlockSchema 形
+ * （resourceLimit 面自然覆盖）。 */
+export const ThinkingBlockSchema = z.strictObject({
+  kind: z.literal('thinking'),
+  text: z.string(),
+})
+
+export const BlockSchema = z.discriminatedUnion('kind', [TextBlockSchema, ThinkingBlockSchema, ActivityBlockSchema])
 
 export const ProjectionMessageSchema = z.strictObject({
   id: OpaqueIdSchema,

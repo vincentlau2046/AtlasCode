@@ -18,6 +18,9 @@ import {
   WebSessionEventSchema,
   TextBlockSchema,
   ActivityBlockSchema,
+  ThinkingBlockSchema,
+  BlockSchema,
+  ProjectionMessageSchema,
 } from '../../src/kernel/protocol/webSessionV0.js'
 
 const REPO = join(import.meta.dir, '..', '..')
@@ -136,6 +139,29 @@ describe('S0-U U-1 · 格 A contract codec', () => {
     ).toThrow()
     expect(TextBlockSchema.safeParse({ kind: 'text', text: 'x' }).success).toBe(true)
     expect(ActivityBlockSchema.safeParse({ kind: 'activity', label: 'rendered doc' }).success).toBe(true)
+  })
+
+  test('S2 缝位波 · thinking 第三块型：合法 parse PASS；wire 无签名面（strict 拒收即隔离）；判别联合 + ProjectionMessage round-trip', () => {
+    // 合法 thinking 块
+    expect(ThinkingBlockSchema.safeParse({ kind: 'thinking', text: '链路推理内容' }).success).toBe(true)
+    // wire 级隔离断言：携带引擎验签面的块 strict 拒收（该面不出 carrier/wire）
+    expect(
+      ThinkingBlockSchema.safeParse({ kind: 'thinking', text: 'x', signature: 'sig-token' }).success,
+    ).toBe(false)
+    // 判别联合第三臂
+    expect(BlockSchema.safeParse({ kind: 'thinking', text: 'x' }).success).toBe(true)
+    // ProjectionMessage.blocks 数组含 thinking 块全 schema round-trip
+    const msg = {
+      id: 'm-t1',
+      role: 'assistant' as const,
+      createdAt: null,
+      blocks: [
+        { kind: 'thinking' as const, text: '先推理' },
+        { kind: 'text' as const, text: '后作答' },
+      ],
+    }
+    const parsed = ProjectionMessageSchema.parse(msg)
+    expect(parsed.blocks).toEqual(msg.blocks)
   })
 
   test('错误联合：错误 = 独立顶层 kind "error"；ioUnavailable 必带 retryable 布尔；非 ioUnavailable 带 retryable 拒', () => {
