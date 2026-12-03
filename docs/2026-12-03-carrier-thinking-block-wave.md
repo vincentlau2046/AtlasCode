@@ -28,7 +28,7 @@
 ## §4 版本与授权
 
 - 版本 = **AtlasCode 0.1.141**（bump 先行，V1 先例；候选自 bump 后树建）。
-- **授权面硬钉：0.1.140 带状授权已耗讫，0.1.141 起 = 新鲜亲署**——发布步（段 L）前置用户直键硬门，fail-closed；**落码/TDD/gate 不阻**（gate 判定单回票后停点候签）。
+- **授权面（v1.1 勘正）**：0.1.141 在 **pre-0150 带状授权**内（用户 2026-12-03 03:36Z 亲键「在150 patch版本之前发布你执行处理，我直接授权」= 0.1.141–0.1.149 发布步 Main 直接执行；0.1.150 起恢复新鲜亲署）——**发布步不停点候签**；**授权非跳门维持**：gate 判定单回票 Atlasweb-F4 复核 + 采认双在案后方可发布。
 - gate 照跑（release-governance）；判定单回票 Atlasweb-F4 复核（发起方判据点核）。
 
 ## §5 跨仓后链（AtlasWeb 侧，归 atlasweb-main，Atlasweb-F4 调度）
@@ -42,8 +42,9 @@ AtlasCode 0.1.141 npm 发布 → AtlasWeb web-host carrier pin bump（0.1.131→
 | 1 | 映射钉在 carrier 落（VM.text=block.thinking） | 缝位根因在 carrier；钉在缝位修复点最稳，下游零重译 |
 | 2 | signature 不入 wire（schema 层隔离） | 验签 token 非用户内容；strict 拒收 = 可执行断言，优于约定 |
 | 3 | 空串照发（carrier 忠实转写） | 分层职责：carrier=转写，web-code=呈现策略（fail-closed 已钉） |
-| 4 | 0.1.141 新鲜亲署硬门 | l4-auth 带状授权账 0.1.140 耗讫；授权非跳门 |
+| 4 | 0.1.141 发布步按 pre-0150 带执行（v1.1 勘正） | 用户 2026-12-03 亲键 pre-0150 带状授权在案（l4-auth 账）；授权非跳门——gate 回票 F4 复核维持 |
 
 ## §7 变更记录
 
 - 2026-12-03 v1 出稿（Atlasweb-F4）→ AtlasCode 架构实施Main 落码开工 + Atlas-reveiw 并行审计（Critical 折 gate 前）+ atlas-mainline-f4 知会。
+- 2026-12-03 v1.1：§4 授权面勘正——出稿时 pre-0150 带状授权（用户 2026-12-03 03:36Z 亲键）已确立而我引用滞后；0.1.141 在带内（0.1.141–0.1.149），发布步不停点候签，gate 回票 F4 复核 + 采认双在案照旧。
