@@ -144,6 +144,18 @@ describe('W-ISS-C C2 格 4：stdin EOF 停流（#13，源级 + 谓词面）', ()
     )
     expect(timeoutBranch).toContain('process.stdin.pause()')
   })
+  test('0.1.143 审批通道门控：approval-channel 剖面超时支不 pause/unref（持环保 pending 窗活）', () => {
+    expect(DISPATCH_SRC).toContain('if (timedOut && approvalChannelActive) {')
+    // 门控支内零 pause/unref（截到非 approval 支边界）
+    const gateBranch = DISPATCH_SRC.slice(
+      DISPATCH_SRC.indexOf('if (timedOut && approvalChannelActive) {'),
+      DISPATCH_SRC.indexOf('} else if (timedOut) {'),
+    )
+    expect(gateBranch).not.toContain('process.stdin.pause()')
+    expect(gateBranch).not.toContain('process.stdin.unref()')
+    // 非 approval 剖面保 #13 修形原形（held-pipe 悬挂防复发）
+    expect(DISPATCH_SRC).toContain('} else if (timedOut) {')
+  })
 })
 
 describe('W-ISS-C C2 格 7：MCP spawn stderr 显形（#16，二态谓词源级锚）', () => {
