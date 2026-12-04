@@ -442,7 +442,7 @@ async function mainActionSeam(
     // 旧 void fire-and-forget delta 登记——新仓 main action 返回后自然退出）
     const { getInputPrompt } = await import('./dispatch')
     const { runHeadless } = await import('./print')
-    const inputPrompt = await getInputPrompt(prompt ?? '', inputFormat)
+    const inputPrompt = await getInputPrompt(prompt ?? '', inputFormat, Boolean(options.approvalChannel))
     await runHeadless(inputPrompt, buildHeadlessOptions(options))
     return
   } else {

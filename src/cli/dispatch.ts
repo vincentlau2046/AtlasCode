@@ -195,6 +195,7 @@ function peekForStdinData(
 export async function getInputPrompt(
   prompt: string,
   inputFormat: 'text' | 'stream-json',
+  approvalChannelActive = false,
 ): Promise<string | AsyncIterable<string>> {
   if (
     !process.stdin.isTTY &&
@@ -217,7 +218,30 @@ export async function getInputPrompt(
     // silent data loss visible for the rare producer that's slower still.
     const timedOut = await peekForStdinData(process.stdin, 3000)
     process.stdin.off('data', onData)
-    if (timedOut) {
+    if (timedOut && approvalChannelActive) {
+      // 0.1.143 hotfix (carrier approval-window unref void, ticket
+      // docs/2026-12-04-carrier-approval-window-hotfix-wave.md §1-1): in the
+      // `--approval-channel stream-json` profile the host spawns with a
+      // silent stdin (open-but-silent ≠ EOF — decision lines are written
+      // only during a pending window), so this 3s probe times out on every
+      // process. The #13 pause+unref below would release the last
+      // event-loop anchor during the approval pending window (LLM socket
+      // closed, tool awaiting verdict, approval channel awaiting its next
+      // line) and the process silently exits 0 mid-turn — the decision line
+      // is never applied, the tool never runs, and the host misreads
+      // close=0 as completed. Here the stream-json approval channel is the
+      // stdin's designated consumer and the host ends stdin at the result
+      // point (upstream.ts contract), so the hang #13 guarded against
+      // cannot occur: keep the handle referenced (off-only, measured to
+      // hold the loop) and skip pause/unref entirely. The generic warning's
+      // "< /dev/null" advice is omitted in this profile: the host following
+      // it would turn open-but-silent into EOF → ApprovalStreamClosedError
+      // → fail-closed deny.
+      process.stderr.write(
+        'Warning: no stdin data received in 3s (approval-channel profile: ' +
+          'stdin stays reserved for approval decisions).\n',
+      )
+    } else if (timedOut) {
       process.stderr.write(
         'Warning: no stdin data received in 3s, proceeding without it. ' +
           'If piping from a slow command, redirect stdin explicitly: < /dev/null to skip, or wait longer.\n',
