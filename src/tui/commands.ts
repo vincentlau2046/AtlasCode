@@ -43,6 +43,8 @@ import terminalSetup from './commands/terminalSetup/index.js'
 import usage from './commands/usage/index.js'
 import theme from './commands/theme/index.js'
 import vim from './commands/vim/index.js'
+// W-WEB-1 AC-T1：/webui 打开本项目 AtlasWeb UI（契约 AtlasWeb/docs/2026-12-06-wwb1-webui-ticket.md v1.2）
+import webui from './commands/webui/index.js'
 import { feature } from 'src/shared'
 // Dead code elimination: conditional imports
 // 前向缝登记（§8.74.29 1P 簇裁，#200）：bridge（BRIDGE_MODE）+ remoteControlServer（DAEMON+BRIDGE_MODE）
@@ -235,6 +237,7 @@ const COMMANDS = memoize((): Command[] => [
   usage,
   usageReport,
   vim,
+  webui,
   // 前向缝登记（§8.74.29 1P 簇裁，#200）：webCmd（remote-setup）/ bridge（BRIDGE_MODE）/ remoteControlServer 三 1P 命令注册项裁除
   ...(forkCmd ? [forkCmd] : []),
   ...(voiceCommand ? [voiceCommand] : []),

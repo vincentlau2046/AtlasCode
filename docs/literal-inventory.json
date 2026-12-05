@@ -1,6 +1,6 @@
 {
   "_meta": {
-    "generated": "2026-11-13",
+    "generated": "2026-11-13；2026-12-06 W-WEB-1 AC-T1 重锚（tui/commands/webui/webui.ts 双键各 +1：.atlasweb control.json 路径字面 + ATLAS_WEBUI_BIN env 覆盖名）",
     "wave": "0.1.98 S1a 硬化波（lock-face 批复：字面清单制 fail-visible）；0.1.103 S3a 归位波路径面重锚（6 键 tui→kernel 恰合搬移映射表，零漂移格 §7-3）；0.1.106 S3b 出口首车 59 文件重锚（brandName git.ts / configDirLiteral env.ts / envPrefixLiteral privacyLevel.ts+swarm/constants.ts 四键恰合搬移，逐条对表实测呈现）",
     "commentStrip": "行首/^\\s*(\\/\\/|\\*|\\/\\*)/ 剥离 + 空行跳过",
     "domain": "src/**/*.{ts,tsx}",
@@ -220,7 +220,8 @@
       "tui/utils/plugins/schemas.ts": 7,
       "tui/utils/plugins/validatePlugin.ts": 3,
       "tui/utils/sessionStart.ts": 1,
-      "tui/utils/telemetry/sessionTracing.ts": 1
+      "tui/utils/telemetry/sessionTracing.ts": 1,
+      "tui/commands/webui/webui.ts": 1
     },
     "envPrefixLiteral": {
       "engine/config/autoCompactOverrides.ts": 3,
@@ -248,7 +249,8 @@
       "tui/utils/plugins/officialMarketplaceGcs.ts": 1,
       "tui/utils/swarm/spawnUtils.ts": 3,
       "tui/utils/tmuxSocket.ts": 1,
-      "tui/ink/renderInstrumentation.ts": 1
+      "tui/ink/renderInstrumentation.ts": 1,
+      "tui/commands/webui/webui.ts": 1
     },
     "packageNameLiteral": {
       "shared/identity.ts": 1,
