@@ -1964,7 +1964,32 @@ export async function runHeadless(
       }
     }
     stdinClosed = true
+    // E1 宿主亡定级②（2026-12-07 孤儿引擎死 socket 自旋缺陷）：control
+    // 通道（approval-channel 车道 stdin 为宿主保留，正常形态宿主在 result
+    // 后才 end stdin）EOF 落在回合执行期 = 宿主关断/亡 → abort 当前回合，
+    // 经 loopDeps.signal 中止 queryAgentLoop → 走既有优雅退出链。守卫：
+    // 非 approval-channel 车道 stdin 非控制通道（可能启动即 EOF，如
+    // /dev/null / 管道喂入），零触碰（回归面 = 0.1.143 #13 修形腿）。
+    if (turnRunning && approvalChannel && !abortController.signal.aborted) {
+      logForDebugging(
+        '[headless] control channel closed mid-turn (host gone) — aborting turn',
+      )
+      abortController.abort()
+    }
   })()
+
+  // E1 宿主亡定级③：stdout 写对端亡（EPIPE 族 error 事件）= 输出无人消费
+  // = 宿主亡 → abort 当前回合快速退（自旋环本体已由 crashBackstop no-op
+  // listener 拆断——本 handler 与其叠加共存，只负责 abort 语义面）。双触发
+  // 守卫：aborted 已置即幂等跳过（EOF 支 / EPIPE 支 / SIGINT 互斥触达）。
+  process.stdout.on('error', () => {
+    if (turnRunning && !abortController.signal.aborted) {
+      logForDebugging(
+        '[headless] stdout peer closed (host gone) — aborting turn',
+      )
+      abortController.abort()
+    }
+  })
 
   // ── cron 消费点（S-C4 §8.71.1.4；旧仓 L2515-2544 同形回填）────────
   // onFire 语义旧 enqueue+run() 逐字转写：进顺序队列；回合执行期 = 队列
