@@ -679,14 +679,25 @@ function extractUserText(message: SdkUserMessage): string {
  * 字段 + throw 支全裁，零行为变化）。
  * 字符串 prompt = 首回合直消费（makeUserMessage 进 messages，不经 stdin 环）；
  * 多回合 stdin 流由 AsyncIterable 入参承载。
+ *
+ * 0.1.146 ② racy false-fire 修形（f4 定谳 2026-12-07）：返回 mode 旗
+ * consumesRealStdin —— string 入参 = stdin 零消费（fromArray([]) 空流，
+ * C1-d `-p × approval-channel` 形 stdin 归审批道独占），AsyncIterable =
+ * 引擎真消费 stdin。E1 宿主亡②（stdin EOF → abort）以本旗合取守卫：
+ * 空流 drainPump 即时完结非宿主亡信号，原先「EOF 判定 vs runTurn 置位
+ * turnRunning」竞态整体消除（结构守卫，非调度面补丁）。
  */
 function createStructuredIO(
   inputPrompt: string | AsyncIterable<string>,
   options: { replayUserMessages?: boolean },
-): StructuredIO {
+): { structuredIO: StructuredIO; consumesRealStdin: boolean } {
+  const consumesRealStdin = typeof inputPrompt !== 'string'
   const inputStream =
     typeof inputPrompt === 'string' ? fromArray([]) : inputPrompt
-  return new StructuredIO(inputStream, options.replayUserMessages)
+  return {
+    structuredIO: new StructuredIO(inputStream, options.replayUserMessages),
+    consumesRealStdin,
+  }
 }
 
 // ── canUseTool 工厂（旧 getCanUseToolFn L3922 3 支随迁）──────────────
@@ -1324,7 +1335,7 @@ export async function runHeadless(
     process.exit(1)
   }
 
-  const structuredIO = createStructuredIO(inputPrompt, {
+  const { structuredIO, consumesRealStdin } = createStructuredIO(inputPrompt, {
     replayUserMessages: options.replayUserMessages,
   })
 
@@ -1970,7 +1981,17 @@ export async function runHeadless(
     // 经 loopDeps.signal 中止 queryAgentLoop → 走既有优雅退出链。守卫：
     // 非 approval-channel 车道 stdin 非控制通道（可能启动即 EOF，如
     // /dev/null / 管道喂入），零触碰（回归面 = 0.1.143 #13 修形腿）。
-    if (turnRunning && approvalChannel && !abortController.signal.aborted) {
+    // 0.1.146 修形（f4 定谳）：再合取 consumesRealStdin —— `-p` string
+    // prompt 形 structuredInput = fromArray([]) 空流，drainPump 启动即空
+    // 完结，EOF 判定与 runTurn 同步前缀 turnRunning 置位竞态（实测 turn
+    // start +1ms 误 abort，宿主健在）= racy false-fire 真回归（AtlasWeb
+    // 泵面）。空流完结非宿主亡信号，mode 旗合取整体消除竞态。
+    if (
+      turnRunning &&
+      approvalChannel &&
+      consumesRealStdin &&
+      !abortController.signal.aborted
+    ) {
       logForDebugging(
         '[headless] control channel closed mid-turn (host gone) — aborting turn',
       )
