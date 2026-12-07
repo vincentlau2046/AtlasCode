@@ -85,3 +85,17 @@
 ## 8. §7 勘误 + 审计必改收账（2026-12-07,atlas-mainline-f4）
 
 **§7「pump-fs:345 基点同签预存 Δ=0」撤回**——我的基点 A/B 跑在主 checkout（共享活树）,dist 已被段 L 并行 build 为修后形态,伪证。干净仪器重验:detached worktree @830ff055 真建 dist（标记串 0/0）→ 泵测试 ×3 全绿 2/0。**Atlas-reveiw 审计定谳采认:dacf6f2a ② 系 racy false-fire 真回归**——`-p × approval-channel` 形下 structuredIO.input = 空数组(C1-d stdin 归审批道独占),drainPump 即时空完结被 ② 误读为宿主亡;race 面 = drainPump 续体 vs runTurn 同步前缀 turnRunning 置位。base/2e1493b7-only GREEN、tip RED、`--debug-to-stderr` 8/8 实锤(turn start +1ms abort 线落地而宿主实存活)。影响面 = `-p × approval-channel` 泵契约钉面(0.1.143 自身);AtlasWeb host 形(stream-json stdin 真消费)不受染(rig 三场景 GREEN 自洽)。**0.1.145 已发布带此 race → 0.1.146 热修波立(pre-0150 带内)**:必改1 = ② 真stdin消费结构守卫(createStructuredIO mode 旗: string→false / AsyncIterable→true,条件合取)+ ②③ 判别单测三腿(含 -p 零 abort 回归钉);必改2 = rig repro-orphan/ 落树(§3-first 门禁可独立执行)。落码归 Main lane;段 L 前置照 hardened 条款,counter 重走(基点对照一律 detached 真建)。仪器陷阱入账:**共享活树 dist 不可作基点对照物——A/B 必须 detached worktree 真建**。
+
+## 9. 0.1.146 热修 f4 counter（2026-12-07,atlas-mainline-f4）
+
+**判定 PASS（GO）**——判据逐条独立复现,零保留。
+
+- **实物核**:拓扑净(master 3b8a31f8 ← b069c542 ← 8b4c57e6);b069c542 guard 形 = 判据原形(createStructuredIO 出 consumesRealStdin: string→false / AsyncIterable→true;② 泵守卫四条件合取,含既有 approvalChannel + aborted 幂等;③ stdout EPIPE 支零触);dist 束标记 consumesRealStdin ×4 在场;8b4c57e6 rig 七件落树(gate.sh §3-first 判别核 = 「orphan exited」在场 + 「STILL ALIVE」缺席,.cjs 后缀坑已处理)。
+- **判别三腿独立复跑**:3 pass / 0 fail / 17 expect / 11.44s ≡ Main 账。
+- **泵面 race 恒绿钉**:cli-approval-window-pump-fs ×5 连跑全绿 2/0(修前同件双态 RED/GREEN 两 canon 独立两见)——竞态消除实证。
+- **树内 gate.sh §3-first 独立执行**(含 build):**GATE PASS**——b1/b2/b3 三场景孤儿均 t+1s 有界退、零 STILL ALIVE。
+- **canon 形全量**(FORCE_COLOR=3 CI=true bun test --isolate tests/):**6428 pass / 0 fail / 0 errors**(526 files / 176.54s)= 0.1.145 tip 的 6424 pass + 1 fail(泵面两态)转 pass + 判别三腿 3,逐字对账闭合。
+- **四件套余腿**:#13 回归族 20/20;tsc --noEmit rc=0;eslint(print.ts + 判别三腿)rc=0。
+- **trap ⑲ 收账**(共享 ws 权限存储跨腿泄漏 → approval 流不 engage 假阴):判别 approval 流测试每 leg 全新 ws/cfg/HOME 三件套——采认,与 e2e lane 对齐。
+- **基点对照注记**:race 在 0.1.145 tip(base 830ff055 + ②)已由审计 bisect(detached worktree ×2)+ 本 lane 干净重验(detached @830ff055 真建 ×3 绿)双重定谳,本波基点腿不重跑(仪器 = detached 真建,共享活树禁作基点物,§8)。
+- **段 L 前置(hardened)**:本 counter 在案 ✓ + Main 判定单落盘候(其 canon 复跑中)——齐后 0.1.146 段 L 可走(pre-0150 带内)。
