@@ -35,3 +35,39 @@
 
 - 孤儿诊断配方 +「诊断问题≠清理授权」纪律:memory `e2e-orphan-engine-spin`。
 - F4 报告的同日注记:writeSidecarJson 0600 化(AW 侧硬化候选,另波);PDEATHSIG rider 同族(atlasweb-main 留痕)。
+
+## 5. T1 bisect 定谳(2026-12-07,判定单)
+
+**根因 = crashBackstop ↔ 死管道异步 EPIPE 反馈自旋环**(`src/cli/crashBackstop.ts`),非工单 §1.2 嫌疑三点(stdin 泵/轮询/event-loop 空转均排除——静态排除 + b1/b3 对照 EOF 路径干净)。
+
+机制链(mid-turn 宿主亡形态):
+
+1. 宿主 mid-turn 亡 → 引擎 stream-json 增量写 stdout → **stdout EPIPE** → 无 error listener → 升级 `uncaughtException`;
+2. 兜底 handler → `writeCrashDiag` → `process.stderr.write`(crashBackstop.ts 原 L57);
+3. stderr 亦亡管道 → **异步** EPIPE error 事件(try/catch 只挡同步 throw,挡不住异步 error 事件)→ 无 listener → 再 `uncaughtException`;
+4. → 2 → ∞:error→write 无限自旋。
+
+**实证**(复现 rig:`repro-orphan/`,按 upstream.ts 形 spawn node dist/cli.js + 宿主 SIGKILL 成孤儿):
+
+- RED 复现 b2(mid-turn 宿主亡,1200ms 时点,result 未出):孤儿 30s+ 不退,**CPU delta 300 ticks/3s = 恰满 1 核**,与现场孤儿逐字同;ppid=systemd --user、cwd deleted 全同现场形态。
+- 对照 b1/b3(回合完成后宿主亡):干净 t≈0~4s 退,delta=0——EOF 路径本自洽,自旋专属 mid-turn 形态(回合执行期有 stdout 写在场)。
+- 自旋画像:主线程 utime+stime 297/3s、wchan 空(纯用户态 JS);其余 10 线程 idle。strace-ptrace 被沙箱禁,改 node inspector(SIGUSR1 + Debugger.pause)抓栈:唯一业务帧 `writeCrashDiag @ crashBackstop bundle :149:19`,其余为 node stream write 链——自旋点铁证。
+
+**修形面裁定**:E1 拆两点——①自旋环本体(crashBackstop);②快速退语义(print.ts 宿主亡 abort)。回合完成后 EOF 路径(b1/b3)零触碰(0.1.143 #13 修形腿回归面)。E2(AW harness reap)为独立腿,归 atlas-user-e2e lane。
+
+## 6. E1 落码与验真(2026-12-07,worktree orphan-engine-spin)
+
+| 提交 | 面 | 内容 |
+|---|---|---|
+| 2e1493b7 | E1① 自旋环拆断 | crashBackstop 注册时装 stdout/stderr no-op 'error' listener(Node 语义:stream error 有 listener 即不升级 uncaught)+ stdioDead/destroyed/writableEnded 静音守卫;log+存活语义不变;判别单测 ⑤(EPIPE 风暴下 stderr 写次数有界,缺陷形无界)RED→GREEN |
+| dacf6f2a | E1②③ 快速退 | print.ts:control 通道(approval-channel 车道)EOF mid-turn → abort 回合走既有优雅退出链;stdout EPIPE error → turnRunning 时 abort;aborted 幂等守卫;非 approval-channel 车道零触碰 |
+
+**rig 复验**(node dist/cli.js 修后构建,同 rig):
+
+- b2(RED 案):修后 **t+1s 退、零自旋**(验收 ≤5s ✓,CPU delta 0);
+- b1/b3(回归):t+1s 退、delta=0,行为不变 ✓;
+- engine stderr 零 uncaughtException 刷屏(自旋环静默证)。
+
+**四件套**:tsc --noEmit 0;crash-backstop + cli-headless-defer 判别 16/16;unit 全量见 gate 记录。
+
+**剩余腿**:E2(AW harness teardown reap,atlas-user-e2e lane)+ 回归三腿(AW host 启停 //webui 四分支/#13 修形腿)随段 G gate。
