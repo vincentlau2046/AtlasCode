@@ -71,3 +71,13 @@
 **四件套**:tsc --noEmit 0;crash-backstop + cli-headless-defer 判别 16/16;unit 全量见 gate 记录。
 
 **剩余腿**:E2(AW harness teardown reap,atlas-user-e2e lane)+ 回归三腿(AW host 启停 //webui 四分支/#13 修形腿)随段 G gate。
+
+## 7. f4 双 counter 回票(2026-12-07,atlas-mainline-f4)
+
+**判定 PASS(GO)**——两腿全数独立复现,零保留。
+
+- **①实物核**:拓扑核(基点 830ff055 ≡ master,线性 2e1493b7 → dacf6f2a → 9e67e222,merge-base = 基点);diff 逐行复核两提交——2e1493b7 no-op 'error' listener(Node 语义 stream error 有 listener 不升级 uncaught,自旋环拆断)+ stdioDead/destroyed/writableEnded 静音双闸 + 判别单测⑤有界断言(writes ≤2);dacf6f2a ② approvalChannel 守卫(control EOF mid-turn 才 abort,非审批车道 stdin 零触碰 = 红线兑现)③ stdout EPIPE abort + aborted 幂等守卫;两 listener 叠加共存形态核(backstop 管不崩不自旋,print.ts 管快退,分工互斥)。红线核:detached+unref 合法 host 面不触发(存活 host 无 EOF/EPIPE,零误伤);判定单落盘 = 9e67e222 §5/§6 在案(hardened 序第一件 ✓)。
+- **②canon 日志物核 + 验证面独立复跑**(worktree,9e67e222):tsc --noEmit 0;crash-backstop + cli-headless-defer 16/16;#13 回归族(cli-approval-channel + atlas-headless-contract-boundary + crash-backstop)20/20;ESLint 改形三文件 RC=0;dist 双标记串在场(mtime 晚于源,= 修后构建);**canon 形全量**(`FORCE_COLOR=3 CI=true bun test --isolate tests/`,0.1.143 gate 同仪器):**6424 pass / 1 fail / 0 errors**(525 files / 6425 tests / 146.45s)。唯一 fail = tests/func/cli-approval-window-pump-fs.test.ts:345(审批待决窗泵仿真,approval_request absent + exit=1)——**A/B 定谳 = 基点 830ff055 同测试同签名同失败,预存环境形面,非本波击穿(Δ=0)**。
+- **③rig 物核独立三跑 + RED 腿补全**(ENGINE_DIR 直指 worktree dist):b2 修后 **t+1s 退、零自旋、stderr 净**(≤5s 验收 ✓);b1/b3 t+1s 退 delta=0(行为不变);RED 对照 = 主 checkout 0.1.144-era dist 同 rig b2:**STILL ALIVE 30s+ + 299 ticks/3s 恰满 1 核**(与现场孤儿 300 ticks/3s 签名逐字同)——RED→GREEN 对在本 counter 内自洽闭环。rig 自有孤儿由脚本自清(所有权在案),跑后零残渣。
+- **仪器注记(入 trap 账候选)**:非 `--isolate` 形下 bun test 单进程跨文件 `process.env` 泄漏(engine-config-sources 族改写 ATLAS_CONFIG_DIR/NAME + wave0182 mktemp `/tmp/atlas-l20-cfg-*`)→ tests/unit 假 fail 133/164 形(散布 settings/configDir/endpoint 家族);canon 形 `--isolate` 即消——**全量判读一律 canon 形,非并行/非隔离形成绩单不可作 counter 依据**。proxy env 剥除单变量对照无差(133 恒等),排除代理面。
+- **段 L 前置核(hardened 序)**:判定单落盘 ✓(9e67e222)+ 本 counter 在案 ✓——双件齐,0.1.145 段 L 可走(pre-0150 授权带内)。
