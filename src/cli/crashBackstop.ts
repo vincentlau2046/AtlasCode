@@ -22,6 +22,12 @@
 
 let registered = false
 
+/**
+ * stdio 死对端（EPIPE 族）后置位：diag 静音守卫。宿主亡后 stderr 写出去
+ * 也没人读——静音不是丢功能，是止损（自旋环断根后的第二道闸）。
+ */
+let stdioDead = false
+
 /** 是否已装（判别单测 / 活探针用；headless 支调用后 = true）。 */
 export function isCrashBackstopRegistered(): boolean {
   return registered
@@ -38,6 +44,21 @@ export function registerGlobalCrashBackstop(): void {
   }
   registered = true
 
+  // ── E1 定级（2026-12-07 孤儿引擎死 socket 100% 自旋，T1 bisect 根因）──
+  // stdio 死对端（宿主亡 → EPIPE）的 error 事件是异步派发，写面 try/catch
+  // 挡不住（只挡同步 throw）；无 listener 时升级 uncaughtException → 本兜底
+  // writeCrashDiag 再写 stderr → stderr 亦亡 → 再 uncaughtException →
+  // error→write 无限自旋（现场实证恰满 1 核，300 ticks/3s；inspector 抓栈
+  // writeCrashDiag ↔ Socket.write 互喂）。装 no-op 'error' listener = Node
+  // 语义下 stream error 有 listener 即不升级 uncaught，自旋环从根拆断；
+  // 配合 stdioDead 静音（写了也没人读）。快速退语义由 print.ts 宿主亡
+  // abort 接线承担（本模块只管「不崩不自旋」，log+存活不变）。
+  for (const stream of [process.stdout, process.stderr]) {
+    stream.on('error', () => {
+      stdioDead = true
+    })
+  }
+
   process.on('uncaughtException', error => {
     writeCrashDiag('uncaughtException', error)
   })
@@ -47,12 +68,24 @@ export function registerGlobalCrashBackstop(): void {
   })
 }
 
-/** log + 存活（非 Node 默认崩溃）：stderr 写失败（SIGHUP 后 / PTY 断）忽略。 */
+/**
+ * log + 存活（非 Node 默认崩溃）。stderr 写失败忽略——注意原注释（SIGHUP 后 /
+ * PTY 断）只对同步 throw 成立；死管道异步 EPIPE error 事件由注册时的 no-op
+ * listener 吞掉 + stdioDead 静音守卫兜底（否则 uncaughtException 自旋环，
+ * 见注册处 E1 注）。
+ */
 function writeCrashDiag(kind: string, value: unknown): void {
   const formatted =
     value instanceof Error
       ? `${value.name}: ${value.message}\n${value.stack ?? ''}`.trim()
       : String(value)
+  if (
+    stdioDead ||
+    process.stderr.destroyed ||
+    process.stderr.writableEnded
+  ) {
+    return
+  }
   try {
     process.stderr.write(`[atlas][${kind}] ${formatted}\n`)
   } catch {
