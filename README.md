@@ -130,6 +130,8 @@ prompt 放前面。G-α 冒烟清单见 `docs/smoke-checklist.md`。
   `scripts/` 仓库工具脚本；`worktrees/` 隔离工作树。
 - `ATLAS.md` = agent 会话配置（编码 agent 在本仓工作时的仓级指引，Atlas
   会话自动装载）。
+- `AGENT.md` = 面向 AI agent 的 AtlasCode 安装 / 配置 / 使用指导（agent
+  代用户执行安装配置时照此操作）。
 - `docs/execution-strategy.md` = 实施裁定记录（§8.x，临场裁回设计记录）；
   `docs/roadmap-domestic-and-residuals.md` = 发布路线（W1–W5 + W-opt，
   G-α/G-β 门禁）；`docs/release-governance.md` = 发布治理事实源。
