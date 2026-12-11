@@ -7,8 +7,9 @@
 
 > 项目主页：<https://www.atlaswork.cn/>（Atlas 全栈 AI 工作站）
 
-> 版本现状：v0.1.x 持续发布（npm `@atlasharness/atlascode` live，P-1 远端仓已解除，
-> 见 `docs/roadmap-domestic-and-residuals.md`）。
+> 版本现状：v0.1.x 持续发布（当前 0.1.146），npm 双组织镜像
+> `@atlasharness/atlascode`（主面）+ `@atlaswork/atlascode`（镜像面，同 tgz 同源，
+> 仅 name 行不同）。发布节奏与治理见 `docs/release-governance.md`。
 
 ## 安装
 
@@ -57,7 +58,8 @@ atlascode --help   # 别名 `atlas` 同效
 
 ## 配置
 
-配置目录 `~/.atlas/`，主配置 `~/.atlas/settings.json`：
+配置目录 `~/.atlas/`，主配置 `~/.atlas/settings.json`（起步模板见仓根
+`settings.template.json`）：
 
 - **三角色模型池**（`premium` / `fast` / `small`）：`modelRoles.<role>` =
   `{ provider, model?, models?（池，水平回退序）, baseURL?, apiKey? }`；
@@ -82,13 +84,14 @@ atlascode --help   # 别名 `atlas` 同效
   > `OPENAI_BASE_URL` 等 env 即被忽略（即使该条目未覆盖当前角色）；env 仅在
   > 字段缺省时生效。headless 排障时 env 不生效先查 settings.json 是否命中。
 
-示例（IFF 网关，本机 IFF 侧配置）：
+示例（本地 OpenAI 协议网关；provider 命名空间自取，首启引导 ModelSetup
+写 `default`，旧名 `iff` 读取时自动归一）：
 
 ```json
 {
   "defaultRole": "small",
   "providers": {
-    "iff": {
+    "default": {
       "baseURL": "http://127.0.0.1:8999/v1",
       "apiKey": "<your-key>",
       "api": "openai-completions",
@@ -96,9 +99,9 @@ atlascode --help   # 别名 `atlas` 同效
     }
   },
   "modelRoles": {
-    "small":   { "provider": "iff", "models": ["iff/Qwen38-27B-TXT"] },
-    "fast":    { "provider": "iff", "models": ["iff/Qwen38-27B-TXT"] },
-    "premium": { "provider": "iff", "models": ["iff/Qwen38-27B-TXT"] }
+    "small":   { "provider": "default", "models": ["default/Qwen38-27B-TXT"] },
+    "fast":    { "provider": "default", "models": ["default/Qwen38-27B-TXT"] },
+    "premium": { "provider": "default", "models": ["default/Qwen38-27B-TXT"] }
   }
 }
 ```
@@ -123,6 +126,10 @@ prompt 放前面。G-α 冒烟清单见 `docs/smoke-checklist.md`。
   `hooks` 八域（port 解耦，只依赖 shared）+ `engine`（agent loop + 工具本体）
   + `cli`（公共域）/ `tui`（React+Ink 壳）/ `atlascode`（组合根壳）+
   `swarm` / `lsp` / `remote` / `mcp` / `ascend`（域包，未挂载）。
+- `tests/` 单测（`bun run test`）；`user-e2e/` 端到端测试与报告；
+  `scripts/` 仓库工具脚本；`worktrees/` 隔离工作树。
+- `ATLAS.md` = agent 会话配置（编码 agent 在本仓工作时的仓级指引，Atlas
+  会话自动装载）。
 - `docs/execution-strategy.md` = 实施裁定记录（§8.x，临场裁回设计记录）；
   `docs/roadmap-domestic-and-residuals.md` = 发布路线（W1–W5 + W-opt，
-  G-α/G-β 门禁）。
+  G-α/G-β 门禁）；`docs/release-governance.md` = 发布治理事实源。
