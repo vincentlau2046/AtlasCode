@@ -44,8 +44,9 @@ Atlas（AtlasCode）在本仓工作时读这份文件。只记"不看会出错"�
   `cli` / `tui`（React+Ink 壳）/ `atlascode`（组合根）。
 - `tests/` 单测；`user-e2e/` 端到端测试与报告（`user-e2e/reports/`）；
   `scripts/` 仓库工具脚本；`worktrees/` 隔离工作树；`dist/` 构建产物。
-- `docs/` 波档：工单 + gate 判定单 + SRI 留档，命名 `YYYY-MM-DD-<topic>.md`；
-  `docs/release-governance.md` = 发布治理事实源；
+- 波档三件分置：工单/波计划 `docs/YYYY-MM-DD-<topic>.md`；gate 判定单
+  `user-e2e/reports/r-<date>-<topic>.md`；SRI 留档 `docs/sri/vX.Y.Z.md`。
+- `docs/release-governance.md` = 发布治理事实源；
   `docs/execution-strategy.md` = 实施裁定记录（§8.x）。
 
 ## 协作角色（本仓既定编制）
