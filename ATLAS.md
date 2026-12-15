@@ -6,8 +6,9 @@ Atlas（AtlasCode）在本仓工作时读这份文件。只记"不看会出错"�
 
 - AtlasCode = 面向国产计算生态的通用 Coding Agent（CLI + TUI，React+Ink 壳）。
   全链 bun：`bun install` / `bun test` / `bun run build`；不用 npm 跑仓内脚本。
-- 发布双组织镜像：`@atlasharness/atlascode`（主面）+ `@atlaswork/atlascode`
-  （镜像面，同 tgz 仅改 name 行，禁独立重建）。npm 操作一律
+- 发布 npm 包：`@atlaswork/atlascode`（对外统一呈现面；发布走双组织镜像，
+  同 tgz 仅改 name 行，禁独立重建——纪律见
+  `docs/sri/atlaswork-mirror-publishing.md`）。npm 操作一律
   `--registry https://registry.npmjs.org`（本机默认 npmmirror 为只读镜像）。
 
 ## 常用命令

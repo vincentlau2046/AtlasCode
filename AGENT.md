@@ -19,7 +19,7 @@
 ### 1a. npm 通道（推荐；前置 Node ≥ 20，无需 bun / 源码）
 
 ```bash
-npm install -g @atlasharness/atlascode --registry https://registry.npmjs.org
+npm install -g @atlaswork/atlascode --registry https://registry.npmjs.org
 ```
 
 验证：`atlascode --version` 有版本号输出，且 `atlas --help` 可用
@@ -116,7 +116,7 @@ headless（`-p`）提示词经 stdin 或置于可变选项**之前**——`--all
 `--tools` / `--disallowedTools` / `--mcp-config` 是可变选项，会吞掉尾随
 位置参数。
 
-npm 通道升级：`npm install -g @atlasharness/atlascode@latest --registry
+npm 通道升级：`npm install -g @atlaswork/atlascode@latest --registry
 https://registry.npmjs.org`。
 
 ## 4. 常见故障速查

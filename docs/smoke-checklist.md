@@ -28,18 +28,18 @@ ATLAS_REPO=<P-1 仓 URL> ./install.sh
 
 ```bash
 # 前置：node >= 20（无需 bun / git 源码）；包已 publish 到 npm 后
-npm install -g @atlasharness/atlascode
+npm install -g @atlaswork/atlascode
 which atlas && atlas --help         # 全局 bin 生效，banner + 选项表，exit 0
 node --version                      # 运行器 = node（非 bun）
 # headless 一轮（P-2 端点；同 §5，验证 node 运行器真 LLM 回合）
 echo "回复且仅回复：OK" | atlas -p --output-format stream-json --verbose
 ```
 
-- [ ] `npm install -g @atlasharness/atlascode` 成功，`atlas` 在全局 PATH
+- [ ] `npm install -g @atlaswork/atlascode` 成功，`atlas` 在全局 PATH
 - [ ] `atlas --help` exit 0（node 运行器，无 bun 依赖）
 - [ ] npm 通道 headless 一轮通过（node 运行时 frontmatter yaml 回退无崩）
-  > ⚠️ 前置：`@atlasharness/atlascode` 须先 publish（P-1 同批：`npm login` +
-  >    拥有 `@atlasharness` scope + `npm publish`）。未 publish 前本项 SKIP。
+  > ⚠️ 前置：`@atlaswork/atlascode` 须先 publish（P-1 同批：`npm login` +
+  >    拥有 `@atlaswork` scope + `npm publish`）。未 publish 前本项 SKIP。
 
 ## 2. 远端升级验真（`atlas update`）
 
