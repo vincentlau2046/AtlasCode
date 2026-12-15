@@ -85,13 +85,13 @@ npm install -g @atlaswork/atlascode --registry https://registry.npmjs.org
   `defaultRole` 合法值即这三者（TUI 引导面缺省 `small`）。
 - providers 命名空间自取（上例 `default`；首启引导写 `default`，旧名
   `iff` 读取时自动归一）。
-- **env 优先级**：env > settings 角色级 > settings 全局。全局 env
-  `OPENAI_AUTH_TOKEN` / `OPENAI_API_KEY`；per-role
+- **env 优先级**（两源链）：per-role env > per-role settings。per-role env =
   `ATLAS_<ROLE>_MODEL` / `_PROVIDER` / `_BASE_URL` / `_API_KEY`
-  （`<ROLE>` ∈ `PREMIUM` / `FAST` / `SMALL`）。
-- ⚠️ **settings 先经链**：settings.json 一旦命中任何 provider 条目，
-  `OPENAI_BASE_URL` 等 env 即被忽略（即使该条目未覆盖当前角色）。
-  排障时 env 不生效先查 settings.json 是否命中。
+  （`<ROLE>` ∈ `PREMIUM` / `FAST` / `SMALL`），逐字段优先、缺省字段回落
+  settings 角色条目。全局 env `OPENAI_AUTH_TOKEN` / `OPENAI_API_KEY`
+  不参与普通模式主解析链（仅 `--bare` 车道消费）；`OPENAI_BASE_URL`
+  不参与模型解析链。
+- ⚠️ 排障时 env 不生效先查 per-role env 名拼写与 settings 角色条目是否命中。
 
 ### 2c. 配置验证
 
@@ -127,5 +127,5 @@ https://registry.npmjs.org`。
 | 安装 403 / 超时 | 镜像源只读或慢 | 加 `--registry https://registry.npmjs.org` |
 | 请求 404 | baseURL 缺 `/v1` 后缀 | 补后缀（baseURL 按原样使用） |
 | `unknown provider` / `unknown_reference` | 模型 ref 非全形 / providers 表缺项 | 写全 `<provider>/<modelId>` 形 |
-| env 配置不生效 | settings.json 命中 provider 条目（先经链） | 改 settings.json 而非 env |
+| env 配置不生效 | per-role env 名拼写错 / settings 角色条目已覆盖该字段 | 核对 `ATLAS_<ROLE>_*` 名与 settings 角色条目 |
 | headless prompt 被吞 | 可变选项吞尾随位置参数 | prompt 放可变选项之前 |

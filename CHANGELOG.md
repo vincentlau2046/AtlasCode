@@ -4,6 +4,118 @@
 启动时抓取本文件缓存展示，见 `src/tui/utils/releaseNotes.ts`）。
 版本纪律：`0.1.x` 内自主递进，跨 `0.2`/`1.0` 需产品裁定。
 
+## v0.1.147（2026-12-16）
+
+**文档校验修形波**（W-DOC-1；工单 `docs/2026-12-15-wdoc1-0147-ticket.md` v1.2 @67ff04e7；用户 2026-12-15 亲裁三层）。
+
+- **help 面 src 改形**：TUI 侧 `-p` / `--chrome` / `--no-chrome` 文案 Claude→AtlasCode 对齐 cli 公共域（双 parser 漂移销）。
+- **`atlas setup-token` 死面裁除**（用户亲裁）：TUI 注册块 + handler + bin 壳前向清单项摘除——裁后 fail-closed（接缝 exit 1，零 handler/零 OAuth 流/零 LLM 调用/零 TUI 启动）；ConsoleOAuthFlow 本体保留（Onboarding/login 活消费者）。
+- **文档面**：CHANGELOG 回填 0.1.132–0.1.146（15 版）；README/AGENT 鉴权节按两源链实况改写（全局 `OPENAI_*` 标注 `--bare` 专用，幽灵 `OPENAI_BASE_URL` 先经链句删）；README 补斜杠命令表（程序化提取对拍差集 0）+ Docker 自容器化要点 + settings 字段索引句。
+
+## v0.1.146（2026-12-07）
+
+**`-p × approval-channel` 调度竞态根修**（0.1.145 E1② racy false-fire 热修；gate GATE-PASS `user-e2e/reports/r-20261207-0146-gate.md`：canon 权威形 6428/0 + f4 counter 五腿 GO；生产 lane GATE-PASS 同日）。
+
+- 根因：`-p` string prompt × `--approval-channel` 形下结构化输入空数组，drainPump 时空完结被宿主亡守卫误读 → 每回合 502 误 abort（AW host spawn 形全灭）。
+- 修形：`consumesRealStdin` mode 旗（string→false / AsyncIterable→true）合取泵守卫条件，结构性消除竞态；EPIPE 支零触。
+- repro rig 落树（`repro-orphan/`：基点/对照 detached 仪器 + 孤儿自清，独立可执行）+ 判别单测三腿。
+
+## v0.1.145（2026-12-07）
+
+**孤儿引擎死 socket 100% 自旋 + 宿主亡不退根修**（缺陷波 E1+E2；缺陷工单 `docs/2026-12-06-orphan-engine-spin-defect.md`；gate GATE-PASS 双 counter）。
+
+- E1① crashBackstop 防自旋：stdio 守卫防未武装 boot 崩 → crash handler 自旋打满 CPU。
+- E1②③ print.ts 宿主亡快速退：headless 车道宿主进程亡（stdin EOF / stdout EPIPE）即有界退出，不再悬挂守孤儿引擎。
+- E2 孤儿引擎死 socket 自旋修形同落（webui 引擎域）。
+
+## v0.1.144（2026-12-06）
+
+**`/webui` 命令落 CLI**（W-WEB-1 AC-T1；gate 豁免 docs 面 + 判定单 `user-e2e/reports/r-20261206-wwb1-webui-t1.md`）。
+
+- 新增 `atlas /webui` 交互命令：Web GUI 会话入口（浏览器打开本会话）。
+- webui 域入 CLI bundle（webui.ts + index.ts + commands.ts，cli.js +17,020 B 预期形）。
+- 发布冲突终态裁定落档：授权/机制两层并存先例（判定单 §6）。
+
+## v0.1.143（2026-12-04）
+
+**审批待决窗 unref 空窗热修**（#13 静默 stdin 剖面；hotfix 单提交）。
+
+- 根因：approval-channel 待决期 stdin unref 空窗 → 结构化审批决策行静默丢失，headless 挂起。
+- 门控单点修形（`fix(cli)`）+ 泵仿真判别腿 + face① 腿 + wissc 格 4 回归锚。
+
+## v0.1.142（2026-12-03）
+
+**#294 flaky 硬化族扫波**（tests-only，制品零变更——cli.js/tgz 双面恒等锚）。
+
+- 3 flaky 测试隔离缺陷硬化补钉（共享状态/时序面）。
+- 零产品 src 触及：判别 = 载体三值恒等。
+
+## v0.1.141（2026-12-03）
+
+**carrier thinking 块投影缝位**（W-USE-3，Atlasweb-F4 工单；TDD RED 先行）。
+
+- carrier 投影 thinking 块缝位修复（web-session 车道 thinking 内容投影缺失面）。
+- pre-0150 批量发布授权带内首版（0.1.150 起恢复亲署）。
+
+## v0.1.140（2026-11-30）
+
+**headless result 消息 vs SDK 权威 schema 对齐**（W-PRT-1 四格；0.1.140 单版载体亲署在案）。
+
+- result 域形状四格修复：headless `-p` result 消息字段与 SDK 权威 schema 逐项对齐。
+- 判别 14 件 + 回归 11 件 + RED 四腿（@0.1.139 制品）+ 负对照双腿。
+
+## v0.1.139（2026-11-30）
+
+**MCP transport 子进程句柄挂起根修**（W-MCP-1 三格；gate GATE-PASS + f4 全量核验）。
+
+- 格 1 headless 出口 teardown + failsafe timer（settle-then-clearTimeout）。
+- 格 2 pendingChildren 旁账补漏；格 3 TUI gracefulShutdown 接入。
+- RED exit=124 复刻（@0.1.138 制品）→ GREEN 五腿。
+
+## v0.1.138（2026-11-30）
+
+**P0 崩面根修**（W-CRASH-1；≥0.1.126 达 REPL 渲染的 boot 必崩面根除）。
+
+- 根因：`src/tui/factory.ts` 卸两 kernel 槽二次注入 set 调用 + 四失引用 imports——set-once 守卫 armed 后首建二次 claim 硬错。
+- 修形：卸槽调用摘除 + 失引用清理；R1 崩复刻三版同形 + R2 空 HOME 负对照。
+
+## v0.1.137（2026-11-30）
+
+**bootstrapState stub 契约家族**（W-STUB-1 七格；判别单测 22 件 RED→GREEN）。
+
+- ⑨ 双 fd getter / ⑬ getInlinePlugins / ⑭ 滚动排空+最后请求计数 / ⑯ counter 三枚 / ⑫ NPM_DEPRECATION_MESSAGE 模板化 / 格 7 普查勘正三枚。
+
+## v0.1.136（2026-11-30）
+
+**issue 四格修复**（W-ISS-C C2；RED/GREEN 全闭环）。
+
+- #13 stdin EOF 停流；#14 `--fork-session` 三触面；#15 `--agents` fail-loud；#16 MCP spawn stderr 显形。
+
+## v0.1.135（2026-11-30）
+
+**模型引用面三格**（W-ISS-C C1）。
+
+- #8① `--model` fail-fast 别名合法集（非法别名启动即报，不再静默落空池）。
+- #8②/#12 `defaultRole` 缺省角色设置；#11 404 定向提示（端点错配给方向）。
+
+## v0.1.134（2026-11-30）
+
+**updater/权限/制品面三件**（W-ISS-B）。
+
+- #7 updater 单源化 + 缓存回写；#9 permission_denials 记录面；#17 CHANGELOG 入制品（package.json `files`）。
+
+## v0.1.133（2026-11-29）
+
+**交互入口收缝**（W-ISS-A，issue #10）。
+
+- bin 壳 word-leading 前向清单（agents/doctor/auth/plugin(s)/install/setup-token 七词）→ TUI commander 原生消费，交互子命令不再落 parse.ts 接缝 exit 1 死胡同。
+
+## v0.1.132（2026-11-29）
+
+**carrier json 路径再生核**（W-FC-4；发布工具链面，零产品行为变更）。
+
+- prepack 接线 carrier 再生 emitter：npm pack 前再生 carrier json，销「dist 陈旧 carrier 进包」面；此后常态化。
+
 ## v0.1.131（2026-11-28）
 
 **W-FC-1 cursorLedger 行为修**（挂账池 ④⑤；工单 `docs/2026-11-28-wfc1-ledger-evict-ticket.md` @c8d4b156 双门齐——判词侧审视 PASS §8 @c8a42b59 + 审计点核 PASS；gate GATE-PASS `user-e2e/reports/r-20261128-wfc1-gate.md`；落码 a4552457）。

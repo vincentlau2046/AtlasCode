@@ -20,7 +20,9 @@
  *     plugin·marketplace 全族（新仓无 plugin 域，plugin 域波）· agents
  *     （agent 定义 loader 缺席，残留守）· auth 全族（订阅车道裁 前向缝登记（§8.74.28 ⑭，#200），
  *     新仓 auth 车道 = OpenAI 静态键，无账号面）· doctor / update / install
- *     （版本管理方案波）· setup-token（订阅裁）· mcp add-from-claude-desktop
+ *     （版本管理方案波）· setup-token（订阅裁；W-DOC-1 @0.1.147 已裁除 TUI
+ *     注册面 + handler + bin 壳前向清单项，ConsoleOAuthFlow 本体留活消费者）·
+ *     mcp add-from-claude-desktop
  *     （无 Desktop 面）· mcp xaa-idp（isXaaEnabled XAA 面域外）· bg / up /
  *     rollback（订正 #29：旧仓 src/cli/{bg,up,rollback}.ts 文件在场但无
  *     commander 子命令注册面，未接线；H6 防空洞 = 无可迁命令面，非「de-ANT

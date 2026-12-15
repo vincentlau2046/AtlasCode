@@ -5,6 +5,8 @@ import { Box, Text } from '../ink.js'
 type Props = {
   onDone(): void
   startingMessage?: string
+  // 'setup-token' 为惰性字面量（W-DOC-1 @0.1.147 后无活调用点——setupTokenHandler
+  // 已裁；本体保留，活消费者 Onboarding/login 走 'login'）。
   mode?: 'login' | 'setup-token'
   forceLoginMethod?: 'subscription' | 'console'
 }

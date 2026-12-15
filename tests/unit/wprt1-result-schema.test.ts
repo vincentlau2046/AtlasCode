@@ -238,25 +238,27 @@ describe('W-PRT-1 ③ · SDKResultMessageSchema safeParse 基线锚', () => {
   })
 })
 
-// ── ④ ⑩ 字面账：cli.ts「六族注册」+ 旧词双形零出现 ──
+// ── ④ ⑩ 字面账：cli.ts「五族注册」+ 旧词双形零出现 ──
+// （W-DOC-1 @0.1.147 随事实更新：setup-token 死面裁除 → 前向清单六族→五族，
+//   本账由 0.1.140 勘正形「六族」翻转为「五族」；工单 §3-1 有向 delta 采认。）
 
-describe('W-PRT-1 ④ · ⑩ cosmetic 字面账（cli.ts 六族勘正）', () => {
+describe('W-PRT-1 ④ · ⑩ cosmetic 字面账（cli.ts 五族勘正，W-DOC-1 随事实翻转）', () => {
   const cliSource = readFileSync(
     join(REPO, 'src', 'atlascode', 'cli.ts'),
     'utf8',
   )
 
-  test('「六族注册」在场（计 ≥1）', () => {
-    expect(cliSource.split('六族注册').length - 1).toBeGreaterThanOrEqual(1)
+  test('「五族注册」在场（计 ≥1）', () => {
+    expect(cliSource.split('五族注册').length - 1).toBeGreaterThanOrEqual(1)
   })
 
-  test('旧词双形「四面注册」「五族注册」零出现（审计必改 1 同步）', () => {
+  test('旧词双形「四面注册」「六族注册」零出现（S3 裁除后旧勘正形随之退役）', () => {
     expect(cliSource.split('四面注册').length - 1).toBe(0)
-    expect(cliSource.split('五族注册').length - 1).toBe(0)
+    expect(cliSource.split('六族注册').length - 1).toBe(0)
   })
 
-  test('清单标签「五族」窄形零出现（前向清单行域）', () => {
-    expect(cliSource.split('清单窄形——五族').length - 1).toBe(0)
-    expect(cliSource.split('清单窄形——六族').length - 1).toBe(1)
+  test('清单标签「五族」窄形在场（前向清单行域）', () => {
+    expect(cliSource.split('清单窄形——五族').length - 1).toBeGreaterThanOrEqual(1)
+    expect(cliSource.split('清单窄形——六族').length - 1).toBe(0)
   })
 })

@@ -58,7 +58,8 @@ atlascode --help   # 别名 `atlas` 同效
 ## 配置
 
 配置目录 `~/.atlas/`，主配置 `~/.atlas/settings.json`（起步模板见仓根
-`settings.template.json`）：
+`settings.template.json`；完整可配置字段以 `src/kernel/settings/types.ts` 的
+SettingsSchema 为准，模板为起步子集）：
 
 - **三角色模型池**（`premium` / `fast` / `small`）：`modelRoles.<role>` =
   `{ provider, model?, models?（池，水平回退序）, baseURL?, apiKey? }`；
@@ -75,13 +76,15 @@ atlascode --help   # 别名 `atlas` 同效
   > 显式且不受表项变动影响。
   > ⚠️ `baseURL` 按**原样**使用：OpenAI 兼容网关通常要求 `/v1` 后缀——裸 host
   > `http://host:8999` 会 404，须写 `http://host:8999/v1`（issue #3-2）。
-- **鉴权**（OpenAI-protocol 静态键，优先级 env > settings 角色级 > settings 全局）：
-  全局 `OPENAI_AUTH_TOKEN` / `OPENAI_API_KEY`；per-role
+- **鉴权**（OpenAI-protocol 静态键，两源链）：主解析链 = per-role env
   `ATLAS_<ROLE>_MODEL` / `_PROVIDER` / `_BASE_URL` / `_API_KEY`
-  （`<ROLE>` ∈ `PREMIUM` / `FAST` / `SMALL`）。
-  > ⚠️ settings **先经链**（issue #3-3）：settings.json 一旦命中任何 provider 条目，
-  > `OPENAI_BASE_URL` 等 env 即被忽略（即使该条目未覆盖当前角色）；env 仅在
-  > 字段缺省时生效。headless 排障时 env 不生效先查 settings.json 是否命中。
+  （`<ROLE>` ∈ `PREMIUM` / `FAST` / `SMALL`）逐字段优先，缺省字段回落
+  per-role settings（`modelRoles.<role>` 与 `providers.<name>`，API key 兜底 =
+  provider 表 `apiKey`）。
+  > ⚠️ 全局 `OPENAI_API_KEY` / `OPENAI_AUTH_TOKEN` 在普通模式主解析链**零参与**，
+  > 仅 `--bare` 车道显式消费；`OPENAI_BASE_URL` 不参与模型解析链（其余运行时
+  > 消费为 first-party 判定 / 显示 / 预连接类，与配置解析无关）。headless
+  > 排障时 env 不生效先查 per-role env 名与 settings 角色条目。
 
 示例（本地 OpenAI 协议网关；provider 命名空间自取，首启引导 ModelSetup
 写 `default`，旧名 `iff` 读取时自动归一）：
@@ -117,6 +120,94 @@ atlas update             # 远端升级（装好车道后）
 headless 提示词经 stdin（或置于可变选项之前）；`--allowedTools` / `--tools` /
 `--disallowedTools` / `--mcp-config` 为可变选项，会吞掉尾随位置参数——
 prompt 放前面。G-α 冒烟清单见 `docs/smoke-checklist.md`。
+
+### 斜杠命令（交互 TUI 内）
+
+以下为注册表静态命令（程序化提取；开发门控命令不列）。另：技能以
+`/技能名` 形式动态注册（见 `/skills`），不在此静态清单内。
+
+| 会话与上下文 | 说明 |
+|---|---|
+| `/add-dir` | 添加额外工作目录 |
+| `/branch` | 在当前对话此处创建分支 |
+| `/cd` | 切换会话工作目录（不打断 prompt 缓存） |
+| `/clear` | 清空对话历史并释放上下文 |
+| `/compact` | 压缩历史为摘要保留在上下文（可附指示） |
+| `/copy` | 复制对话内容 |
+| `/diff` | 查看未提交改动与逐轮 diff |
+| `/exit` | 退出 REPL |
+| `/export` | 导出当前对话到文件或剪贴板 |
+| `/files` | 列出上下文中的文件 |
+| `/rewind` | 回退代码和/或对话到先前时点 |
+| `/rename` | 重命名当前对话 |
+| `/resume` | 恢复先前对话 |
+| `/tag` | 给当前会话打可检索标签 |
+| `/btw` | 不打断主对话的快速侧问 |
+
+| 配置与模型 | 说明 |
+|---|---|
+| `/config` | 打开配置面板 |
+| `/model` | 设置本会话 AI 模型（选择器） |
+| `/effort` | 设置模型 effort 档位 |
+| `/autocompact` | 设置自动压缩窗口档位 |
+| `/memory` | 编辑 Atlas 记忆文件 |
+| `/output-style` | 查看/切换输出风格 |
+| `/theme` | 切换主题 |
+| `/color` | 设置本会话提示条颜色 |
+| `/vim` | Vim / 普通编辑模式切换 |
+| `/keybindings` | 打开或创建键位配置文件 |
+| `/terminal-setup` | 安装终端快捷键集成（如 shift+enter 换行） |
+| `/tui` | 全屏渲染切换（`/tui fullscreen\|off`） |
+| `/ide` | 管理 IDE 集成并显示状态 |
+
+| 权限与安全 | 说明 |
+|---|---|
+| `/permissions` | 管理工具允许/拒绝规则 |
+| `/sandbox` | Bash 命令沙箱模式切换 |
+
+| 插件与扩展 | 说明 |
+|---|---|
+| `/plugin` | 管理 Atlas 插件（含市场） |
+| `/reload-plugins` | 激活待生效的插件变更 |
+| `/skills` | 列出可用技能 |
+| `/reload-skills` | 重扫技能目录并刷新会话内技能注册表 |
+| `/mcp` | 管理 MCP 服务器 |
+| `/hooks` | 查看工具事件 hook 配置 |
+| `/agents` | 管理 agent 配置 |
+| `/webui` | 在浏览器打开本项目的 AtlasWeb UI（绑定本会话） |
+
+| 诊断与信息 | 说明 |
+|---|---|
+| `/help` | 显示帮助与可用命令 |
+| `/doctor` | 诊断并验证 Atlas 安装与设置 |
+| `/status` | 显示版本 / 模型 / 连接 / 工具状态 |
+| `/cost` | 显示当前会话成本与时长 |
+| `/usage` | 显示计划用量限额 |
+| `/stats` | 显示 Atlas 使用统计与活跃度 |
+| `/release-notes` | 查看发布说明 |
+| `/session` | 显示会话信息 |
+| `/tasks` | 列出并管理后台任务 |
+| `/tasklist` | 列出并检查文件式任务（TaskCreate / TaskUpdate） |
+| `/plan` | 进入计划模式或查看当前会话计划 |
+| `/init` | 初始化 ATLAS.md（项目文档与约定） |
+| `/review` | 审查一个 pull request |
+| `/login` | 登录并保存 API key |
+| `/logout` | 登出（清除已存 API key） |
+| `/feedback` | 提交反馈 |
+| `/think-back` | 2025 Atlas 年度回顾 |
+| `/thinkback-play` | 播放年度回顾动画 |
+| `/heapdump` | 转储 JS 堆到 ~/Desktop |
+| `/stickers` | 订购 Atlas 贴纸 |
+
+### Docker
+
+无官方镜像 / Dockerfile。自容器化要点：
+
+- 基础镜像装 [node](https://nodejs.org) ≥ 20，npm 通道安装：
+  `npm install -g @atlaswork/atlascode --registry https://registry.npmjs.org`。
+- 冒烟：`echo "hi" | atlas -p --output-format json`（正常回一帧 JSON 结果）。
+- 配置与状态卷：挂载 `~/.atlas`（settings.json / 会话持久化在此）。
+- 可选 `ATLAS_RESTRICTED=1` 收窄工具面（剥命令执行/WebFetch/Agent）。
 
 ## 仓库布局
 
