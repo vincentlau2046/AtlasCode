@@ -133,6 +133,8 @@ prompt 放前面。G-α 冒烟清单见 `docs/smoke-checklist.md`。
 | `/cd` | 切换会话工作目录（不打断 prompt 缓存） |
 | `/clear` | 清空对话历史并释放上下文 |
 | `/compact` | 压缩历史为摘要保留在上下文（可附指示） |
+| `/context` | 可视化当前上下文占用（彩色网格） |
+| `/goal` | 设置或清除会话目标条件（`set <condition>` / `clear`） |
 | `/copy` | 复制对话内容 |
 | `/diff` | 查看未提交改动与逐轮 diff |
 | `/exit` | 退出 REPL |
@@ -186,6 +188,7 @@ prompt 放前面。G-α 冒烟清单见 `docs/smoke-checklist.md`。
 | `/stats` | 显示 Atlas 使用统计与活跃度 |
 | `/release-notes` | 查看发布说明 |
 | `/session` | 显示会话信息 |
+| `/sessionlist` | 浏览并管理会话（fork / 进入） |
 | `/tasks` | 列出并管理后台任务 |
 | `/tasklist` | 列出并检查文件式任务（TaskCreate / TaskUpdate） |
 | `/plan` | 进入计划模式或查看当前会话计划 |
