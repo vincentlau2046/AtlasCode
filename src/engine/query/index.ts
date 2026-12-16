@@ -28,6 +28,15 @@ export {
   // AD-45 0.1.52：defer 挂起面（挂起载荷 + 轮末挂起标记工厂）
   type DeferredToolUsePayload,
 } from './loop'
+// W-MODELCFG-1（0.1.148 候）：主 loop fallback 对外信号（print.ts
+// modelMetadata.fallback 消费；undefined = loop 未武装 → 消费面转 'unknown'）
+export {
+  clearLoopFallback,
+  recordLoopFallbackUsed,
+  getLastLoopFallback,
+  resetLoopFallbackForTesting,
+  type LoopFallbackState,
+} from './loopFallbackStore'
 export {
   withTurnRecovery,
   resolveTurnRecoveryConfig,

@@ -39,6 +39,8 @@
  * 防 H6 空洞等价。engine 消费面：modelprovider（DEP-4 allow）+ shared（门面）+ pipeline（域内）。
  */
 import { randomUUID } from 'crypto'
+// W-MODELCFG-1（0.1.148 候）：fallback 对外信号 store（used/not_used 三态）
+import { clearLoopFallback, recordLoopFallbackUsed } from './loopFallbackStore'
 import {
   errorMessage,
   logForDebugging,
@@ -914,6 +916,10 @@ export async function queryAgentLoop(
     // 缺省）= effectiveDeps 恒 = deps + 零 fallback 分支，catch 原样穿透。
     let effectiveDeps: AgentLoopDeps = deps
     const triedFallbackRefs = new Set<string>()
+    // W-MODELCFG-1（0.1.148 候）：fallback 对外信号武装（clear = not_used
+    // 基线；used 置位于下行 fallback 实发点位——recordLoopFallbackUsed 与
+    // triedFallbackRefs.add 同点位，单一确认源）。
+    clearLoopFallback()
     for (;;) {
       const roundInputLen = messages.length
       try {
@@ -987,6 +993,7 @@ export async function queryAgentLoop(
         const nextRef = nextFallbackRef(deps.fallbackModels, triedFallbackRefs)
         if (nextRef && shouldRetryModelError(err, deps.signal)) {
           triedFallbackRefs.add(nextRef)
+          recordLoopFallbackUsed()
           effectiveDeps = { ...deps, sessionModel: nextRef }
           continue
         }

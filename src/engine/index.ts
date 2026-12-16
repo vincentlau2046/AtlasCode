@@ -34,6 +34,15 @@ export {
   // AD-45 0.1.52：defer 挂起面（挂起载荷类型）
   type DeferredToolUsePayload,
 } from './query'
+// W-MODELCFG-1（0.1.148 候）：主 loop fallback 对外信号（print.ts
+// modelMetadata.fallback 消费；undefined = loop 未武装 → 消费面转 'unknown'）
+export {
+  clearLoopFallback,
+  recordLoopFallbackUsed,
+  getLastLoopFallback,
+  resetLoopFallbackForTesting,
+  type LoopFallbackState,
+} from './query'
 // W3-3b（§8.74.15）：AgentLoopDeps 组合根构建器（自 atlascode/compose 迁入
 // engine 层——cli 公共域不反向依赖壳，壳侧 2 面经 port 注册窗，见 loopDeps
 // 头注）。
