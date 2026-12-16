@@ -2,7 +2,15 @@
 
 本文件是 AtlasCode 的版本变更日志（repo 内真实落点；产品内 `releaseNotes.ts`
 启动时抓取本文件缓存展示，见 `src/tui/utils/releaseNotes.ts`）。
-版本纪律：`0.1.x` 内自主递进，跨 `0.2`/`1.0` 需产品裁定。
+版本纪律：`0.1.x` 内自主递增，跨 `0.2`/`1.0` 需产品裁定。
+
+## v0.1.149（2026-12-17）
+
+**0.1.148 重发布修复**（f4 实物核 P0 定谳：0.1.148 发布件为陈旧 dist——cherry-pick 后 master checkout 未重跑 build，`npm pack` 打包落码前 dist；判定单十二腿实跑形在发布件上全部不成立，dist 零本波字面）。
+
+- **修复**：master 重新 `bun run build` → 新增**发布件直验腿**（段 L 门禁固化：dist 特征字面 spot-check + `models resolve` 实跑 rc=0 + `--version` 对拍 + `models --help` 子命令节显文）→ pack → 双 org publish → round-trip + 发布件直验全复验。round-trip 恒等 ≠ 内容含落码（本轮教训：恒等只证 registry = 本地 pack 自洽）。
+- **0.1.148 处置**：不 unpublish（禁追溯纪律）；双 org 同步 deprecate（「dist missing W-MODELCFG-1 implementation, use 0.1.149」）；SRI `docs/sri/v0.1.148.md` 勘误警示节；判定单 §6 勘误入档。
+- 内容面与 0.1.148 版本说明一致（W-MODELCFG-1 AtlasWeb 生效模型配置契约 v1，见下节）。
 
 ## v0.1.148（2026-12-17）
 

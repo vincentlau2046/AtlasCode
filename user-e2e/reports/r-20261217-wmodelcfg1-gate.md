@@ -70,3 +70,13 @@
 - f4 边缘问回票已收（三点全采认，两条件 §5/§7 落办）。
 
 **段 L：闭合。**候 f4 实物核 + round-trip 复核（照既例 9–14 腿形）。
+
+## §6-勘误（f4 实物核 P0 定谳 @回票，2026-12-17）
+
+**0.1.148 发布件失实——本判定单 §6 段 L「闭合」判词作废，改判失实。**
+
+- 定谳证据链（f4 实物核）：发布件 dist/cli.js 零本波字面（resolveModelConfigQuery 0 命中）；`models resolve --json` = unknown option exit 1（十二腿实跑形发布件上全部不成立）；vs 0.1.147 主 help diff = 0。
+- 根因：**段 L 打包用了陈旧 dist**——cherry-pick 合 master 后未在 master checkout 重跑 `bun run build`，`npm pack` 打包落码前 dist。round-trip 四值 MATCH = 「registry = 陈旧本地 pack」自洽恒等，**不证内容含落码**（round-trip 腿设计盲区）。
+- 修复路径（f4 裁定，0.1.149 ∈ 带内末版）：master 重 build → **发布件直验腿固化为段 L 门禁**（dist 特征字面 spot-check〔存活字面集：resolveModelConfigQuery / model-metadata-version——打包内联常量不作判据〕+ `models resolve` 实跑 rc=0 + `--version` 对拍 + `models --help` 子命令节）→ 双 org publish → round-trip + 直验全复验。0.1.148 双 org deprecate（不 unpublish，禁追溯纪律）。
+- **verification-instrument-traps ㉕（本 P0 教训入档）**：round-trip 恒等 ≠ 内容含落码；打包面必须 spot-check 特征字面 + 实跑腿——恒等类仪器只证自洽，不证内容。
+- 0.1.149 重发账：dist 18,283,309B / sha256 a53d8b41…（含字面 resolveModelConfigQuery ×2 + model-metadata-version ×4）；tgz bd286c7c…（内 cli.js = dist 本地恒等）；直验六腿全绿（rc=0 契约响应 / rc=2 坏版本 / help 子命令节 / M4 约束 rc=2 / --version 0.1.149）。
