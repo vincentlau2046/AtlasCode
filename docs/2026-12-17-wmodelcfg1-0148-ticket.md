@@ -1,0 +1,140 @@
+# W-MODELCFG-1 @0.1.148 工单——AtlasWeb 生效模型配置契约实施波 v1
+
+> 性质：跨仓契约实施波（PR #41 `docs/atlasweb-model-config-contract.md` 契约 v1
+> @e5f6e24a 为需求锚；head 分支 codex/web-model-config-contract）。
+> 授权面：0.1.148 ∈ pre-0150 带状授权（0.1.141–0.1.149，Main 直接执行）。
+> 分工：落码 = Main；gate = e2e lane；工单/判据/核验 = f4；审计 = Atlas-reveiw。
+> 契约自钉 release gate = **全 gate**（公开 CLI + wire 变更，非 light gate）。
+
+## §0 活码重核（f4 一手核对，2026-12-17 @7e910743 + PR head e5f6e24a）
+
+契约 5 点钉清状态（PR diff 一手全读）：
+1. **入口** ✓：`atlas models resolve --json --schema-version 1 [--ref <model-ref>]`；
+   stdout 恰一个 UTF-8 JSON + newline（零 banner/prompt/诊断行）；exit 0 = 产出 v1
+   响应（含模型不可用形）、exit 2 = 参数无效或版本不支持、exit 1 = 查询自身失败、
+   非零 exit 空 stdout；host 侧吃 stderr 不转发浏览器。
+2. **授权** ✓：AtlasWeb host 鉴权 + 授权 workspace ID + 解析目录 → CLI 从 working
+   directory 取 workspace；Web 授权不建立 AtlasCode trust；AtlasCode 按自身
+   trust/policy（含忽略不可信 project config 与执行同判）；trust 无法非交互判定 →
+   `workspace_untrusted`。
+3. **枚举预注册** ✓：Source 6 值（builtin/user/project/local/environment/policy）、
+   ReasonCode 5 值（model_not_configured/unknown_model/policy_denied/
+   workspace_untrusted/configuration_invalid）、CredentialStatus 4 值
+   (unverified/missing/invalid/verified) + null 语义 + 增值或改义 = 新协商版本。
+4. **兼容** ✓：`--model-metadata-version 1` 显式 opt-in（未认版本 task 前失败、
+   flag 要求 stream-json）；现有 terminal result **只加一个字段**
+   `modelMetadata { schemaVersion, requestedRef, observedRefs, fallback }`（含失败
+   result 路径）；**零新 event kind**；legacy 调用保留全部现有 kind/字段/类型/语义；
+   无 flag 的严格消费者与 result fixtures 回归；opt-in result 形预注册。
+5. **验收** ✓：全 release gate；resolution vs 真实执行一致性、user/project 优先、
+   env 覆盖、别名、policy 拒绝、trust、无效配置、缺省、known/unverified 凭证、
+   opt-in 成败 result、fallback、legacy 严格解码、脱敏；**探针证明查询不触推理与
+   hooks**；CLI consumer fixture + 发布 npm 版本记录。
+
+代码事实锚（一手）：
+- **`atlas models` 非现役子命令**：parse.ts/main.tsx 零注册；`models --help` 落主
+  help；headless 直调 `atlas models resolve --json` 现 = commander unknown option
+  拦截（'--json' 未注册）——无 --json 时同 setup-token 反事实形（word-leading
+  'models' 不在 cli.ts:63-77 五族清单 → prompt 消费）。**新子命令牵三处**：cli
+  公共域 parse.ts 注册 + TUI main.tsx commander 注册 + **cli.ts word-leading 路由
+  勘定**（parse.ts 注册后 main() 直调可分发，是否仍需入清单按实施勘定——S3 波
+  教训：路由行为必须实跑判别，禁推断）。
+- **resolver**：resolveModelRefStrict（roles.ts:223）/resolveModel（:247）在案；
+  `getRoleConfig` 三源链（per-role env → per-role settings）+ providers 表；
+  **roles.ts 无配置层 provenance 标记**（现仅 endpointConfigSource 注入机制）——
+  Source 枚举需 resolver 扩展返回（契约 :「Build provenance into the shared
+  resolver if necessary. Do not infer provenance from file existence」）。
+- **credentialStatus**：AtlasCode 现无 credential 状态存储；verifyKey
+  （modelprovider.ts:1245）为即时校验路径（结果不入缓存）。'verified'/'invalid'
+  依契约需「同 credential+endpoint 的既有权威结果」。
+- **result 面**：现 stream-json terminal result 无 observed/actual model 字段——
+  observedRefs 埋点新建（契约 :「Never infer from configured default or argument
+  alone」——须执行路径 runtime 确认点，如 response 的 model 回报）。
+- **availableModels ≠ choices 集合**：settings.availableModels 现语义 = 角色别名
+  数组（modelSetup 写 ['small','premium','fast']），非模型 ref 集——契约
+  「selectable stable references」集合来源须实施定形。
+- **displayName**：providers 表 `models[].name`（schema :71 已有）缺省回落 ref。
+- **载体 Δ 预估**：新 subcommand（cli.js 增）+ result additive 字段（execution/
+  runtime bundle Δ）→ 载体面 Δ 预注册 + SRI 对账。
+
+## §1 波范围
+
+| # | 项 | 落点（预估） |
+|---|---|---|
+| M1 | `atlas models resolve` 子命令（--json/--schema-version/--ref；stdout JSON；exit 0/1/2） | src/cli/parse.ts + src/tui/main.tsx 双 parser + handler + cli.ts 路由勘定 |
+| M2 | resolver provenance 扩展（Source 层标记随解析返回；禁文件存在性推断） | src/modelprovider/roles.ts + modelprovider.ts |
+| M3 | credentialStatus 状态面（见 §5 报裁点：v1 最小形提案） | src/modelprovider/ |
+| M4 | 执行元数据：--model-metadata-version 1 + result.modelMetadata + observedRefs 埋点 + fallback 三值 | src/cli/print.ts + engine 执行路径 |
+| M5 | 脱敏层：查询输出仅契约声明字段（零凭证/配置文档/raw env/file path/raw 诊断） | M1 handler 内 |
+| M6 | 公开 schema 预注册文档（QueryResponse/ModelMetadata 全形 + 枚举表冻结 + 版本协商条款） | docs/model-config-schema-v1.md（新）+ PR #41 契约互引 |
+| M7 | 文档面：README/AGENT 补 `atlas models resolve`（含对外呈现 @atlaswork 形） | README.md + AGENT.md |
+
+## §2 判据面预注册
+
+1. **枚举冻结**：Source/ReasonCode/CredentialStatus 值集 = 契约 v1 字面；实现内
+   单一常量源（禁散落字符串字面）+ 单测锁枚举表（增值/改义即红）。
+2. **兼容 additive 钉形**：无 `--model-metadata-version` 时 result **字节级不含**
+   modelMetadata 键（严格消费者 fixtures 回归 + 现有 result 快照对拍）；有 flag 时
+   仅增 modelMetadata 一键（其余字段零变）；零新 event kind（事件流 kind 集合
+   前后对拍恒等）。
+3. **exit 码判别**：0（含不可用形）/1（查询失败）/2（坏参数/坏版本）三分 + 非零
+   exit stdout 空 + stdout 恰一 JSON + newline（无多余行）。
+4. **脱敏判别**：响应 JSON 全字段白名单对拍（零计划外键）+ 凭证/config-doc/env
+   值/file-path 子串零泄漏 grep 腿（seeded settings 含已知哨兵值）。
+5. **零副作用探针**：查询过程 inference 调用计数 = 0 + hooks 触发计数 = 0 +
+   配置零写入（HOME seeded 前后快照）+ 零网络（credential 探测禁网判别）。
+6. **resolver 一致性**：查询解析 vs 真实执行解析同 ref 同判（含 env 覆盖/policy/
+   别名归一/canonical ref）；alias → canonical 判别（别名入、canonical 出）。
+7. **trust 判别**：不可信 workspace（untrusted project config 场景）→
+   `workspace_untrusted`；与执行路径同判（同 fixture 两面对拍）。
+8. **legacy 回归**：现有 stream-json 严格消费者 + result fixtures 无 flag 全绿。
+
+## §3 确定账预注册
+
+1. bun 全仓基线（开工时 master tip 先测后改）±0；有向 delta 通道照 §3-1 既例
+   （列名报备）。
+2. help 快照白名单：Commands 区 + `models` 行（新增）+ `models resolve --help`
+   子 help 形；其余逐字节恒等（S1/S2/S3 波形）。
+3. 载体面 Δ：cli.js/runtime/execution sha256 Δ 预注册（新 subcommand + 埋点）；
+   SRI 对账四值。
+4. 双 parser 一致性：`atlas models resolve --help` 与 headless 形同判（双 parser
+   漂移防线——W-DOC-1 教训）。
+
+## §4 gate 形（契约自钉全 gate）
+
+bun 全仓 + tsc + lint 既有账 + help 快照白名单 + §2 判据全腿 + 载体 Δ 对账 +
+判定单落盘 user-e2e/reports/（硬要求）+ 双 counter（gate runner + f4 实物核）+
+round-trip 实拉核。发布面含公开 schema 文档随包外仓面（docs/ 不随 npm 包，
+registry 可读性经仓库）。
+
+## §5 审视记录
+
+自决点（f4 提案，实施面可复核后执行）：
+- **choices 集合定义**：提案 = 三角色池 ref 并集（getRoleModels ×3 展开去重、
+  aliases 归 canonical）+ policy 禁披露过滤；displayName = providers 表
+  models[].name ?? ref。禁用 settings.availableModels（现为角色别名数组，语义
+  不符）。实施面勘定后回票报备。
+- **requested 语义**：--ref 提供时 requested 必在（含 unknown/denied 形）——
+  契约已钉，实现直译。
+
+报裁点：
+- **credentialStatus 实施深度**：'verified'/'invalid' 需既有权威结果存取，而
+  AtlasCode 现无 credential 状态存储。**f4 提案 v1 最小形**：运行时仅产
+  'unverified'/'missing' 两值（'verified'/'invalid' 留 enum 冻结表、运行时路径
+  不产——契约「Otherwise use unverified」兜底允许），状态面存储/校验缓存留后续
+  波。**此提案涉及契约能力收窄，请用户裁定**（备选：verifyKey 结果进程内缓存 +
+  settings 状态面持久化，工程量与面扩大）。
+
+## §6 段 L 形
+
+0.1.148 ∈ pre-0150 带内 Main 直接执行：bump → 双 org publish（--registry 官方源
+./ 前缀）→ tag v0.1.148 双远端 → SRI docs/sri/v0.1.148.md → round-trip 归 f4 →
+跨仓通知 AtlasWeb（契约发布版本 + schema 文档落点）。
+
+## §7 备登记
+
+- a. `atlas models` 后续子命令族（list/get/set 等管理面）——本波仅 resolve 只读。
+- b. credential 状态持久化面（settings 或独立状态文件）——候 M3 报裁结果。
+- c. AtlasWeb 侧 settings/composer 消费波——跨仓对端，归 AtlasWeb lane。
+- d. `--model-metadata-version` 未来版本协商机制（v1 仅支持 1，未知版本 task 前
+  失败已钉）。
