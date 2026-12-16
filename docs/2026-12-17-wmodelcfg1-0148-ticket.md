@@ -63,7 +63,7 @@
 |---|---|---|
 | M1 | `atlas models resolve` 子命令（--json/--schema-version/--ref；stdout JSON；exit 0/1/2） | src/cli/parse.ts + src/tui/main.tsx 双 parser + handler + cli.ts 路由勘定 |
 | M2 | resolver provenance 扩展（Source 层标记随解析返回；禁文件存在性推断） | src/modelprovider/roles.ts + modelprovider.ts |
-| M3 | credentialStatus 状态面（见 §5 报裁点：v1 最小形提案） | src/modelprovider/ |
+| M3 | credentialStatus（**v1.1 已裁最小形**：仅产 unverified/missing；missing 确定证据边界见 §5） | src/modelprovider/ |
 | M4 | 执行元数据：--model-metadata-version 1 + result.modelMetadata + observedRefs 埋点 + fallback 三值 | src/cli/print.ts + engine 执行路径 |
 | M5 | 脱敏层：查询输出仅契约声明字段（零凭证/配置文档/raw env/file path/raw 诊断） | M1 handler 内 |
 | M6 | 公开 schema 预注册文档（QueryResponse/ModelMetadata 全形 + 枚举表冻结 + 版本协商条款） | docs/model-config-schema-v1.md（新）+ PR #41 契约互引 |
@@ -83,6 +83,9 @@
    值/file-path 子串零泄漏 grep 腿（seeded settings 含已知哨兵值）。
 5. **零副作用探针**：查询过程 inference 调用计数 = 0 + hooks 触发计数 = 0 +
    配置零写入（HOME seeded 前后快照）+ 零网络（credential 探测禁网判别）。
+5b. **credentialStatus 判别（v1.1 裁定形）**：missing 确定证据负控——seeded 配置
+   含凭据但未验证 → 必产 `unverified` 非 `missing`；零凭据形 → `missing`；
+   schema 冻结表四值齐备（运行时路径仅两值可达，冻结表单测锁全四值）。
 6. **resolver 一致性**：查询解析 vs 真实执行解析同 ref 同判（含 env 覆盖/policy/
    别名归一/canonical ref）；alias → canonical 判别（别名入、canonical 出）。
 7. **trust 判别**：不可信 workspace（untrusted project config 场景）→
@@ -109,6 +112,19 @@ registry 可读性经仓库）。
 
 ## §5 审视记录
 
+**credentialStatus 裁定（用户 2026-12-17 亲裁，v1.1 折入）——最小形**：
+0.1.148 首版 AtlasCode 仅产 `unverified`/`missing` 两值；v1 schema 冻结四值
+（AtlasWeb 首次接入即接受四值）；后续启用 `verified`/`invalid` 在语义与字段形状
+保持一致前提下**无需升级协议版本**。两条边界钉进裁决：
+- **边界 1（missing 确定证据）**：仅当 AtlasCode 能确定当前模型**没有任何适用
+  凭据**时才返回 `missing`；配置了凭据但尚未验证、或查询无法确认凭据来源时 →
+  `unverified`。AtlasWeb 可提示用户检查凭据；模型是否可选仍由配置与策略判定。
+- **边界 2（验收覆盖四值）**：AtlasCode 侧测试确认查询只读且零联网、首版仅实测
+  两值产出；schema 冻结表四值齐备（AtlasWeb 侧以契约样例覆盖四值解析，保障未来
+  启用余两值时旧版 Web 正确解析展示——对端职责，§7-c）。
+- verifyKey 缓存与 settings 状态持久化**后置**（候后续波，届时一并定状态有效期
+  + 凭据轮换/端点变更失效规则）；0.1.148 先交付可信模型列表与选择能力。
+
 自决点（f4 提案，实施面可复核后执行）：
 - **choices 集合定义**：提案 = 三角色池 ref 并集（getRoleModels ×3 展开去重、
   aliases 归 canonical）+ policy 禁披露过滤；displayName = providers 表
@@ -116,14 +132,6 @@ registry 可读性经仓库）。
   不符）。实施面勘定后回票报备。
 - **requested 语义**：--ref 提供时 requested 必在（含 unknown/denied 形）——
   契约已钉，实现直译。
-
-报裁点：
-- **credentialStatus 实施深度**：'verified'/'invalid' 需既有权威结果存取，而
-  AtlasCode 现无 credential 状态存储。**f4 提案 v1 最小形**：运行时仅产
-  'unverified'/'missing' 两值（'verified'/'invalid' 留 enum 冻结表、运行时路径
-  不产——契约「Otherwise use unverified」兜底允许），状态面存储/校验缓存留后续
-  波。**此提案涉及契约能力收窄，请用户裁定**（备选：verifyKey 结果进程内缓存 +
-  settings 状态面持久化，工程量与面扩大）。
 
 ## §6 段 L 形
 
