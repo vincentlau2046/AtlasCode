@@ -85,11 +85,10 @@ async function binMain(): Promise<void> {
   // （atlascode 适配器，settings 面 + env 车道）后进 cli handler。其余
   // `models` 形（--help / 裸词）维持现状（parse.ts/main.tsx 注册面承接）。
   if (argv[0] === 'models' && argv[1] === 'resolve') {
-    const { setEndpointConfigSource } = await import('../modelprovider')
-    const { createEndpointConfigSource } = await import(
-      './adapters/endpointConfigSourceAdapter.js'
-    )
-    setEndpointConfigSource(createEndpointConfigSource())
+    // 窄注入经组合根包装（G-3 组合根唯一：port setter 调用点收敛 compose.ts，
+    // 闭集 5 文件不变；本处仅调包装函数零 port-setter 字面）
+    const { setEndpointConfigSourceForModelsQuery } = await import('./compose')
+    setEndpointConfigSourceForModelsQuery()
     const { parseModelsResolveArgv, runModelsResolve } = await import(
       '../cli/handlers/modelsResolve.js'
     )

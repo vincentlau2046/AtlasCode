@@ -596,3 +596,13 @@ export function getCoreDependencies(): CoreDependencies {
 export function resetCoreDependencies(): void {
   _core = undefined
 }
+
+// W-MODELCFG-1（0.1.148 候）：`models resolve` 零 bootstrap 查询道的窄注入窗。
+// 仅 EndpointConfigSource 单端口注入（settings 面 + env 静态键车道），不触
+// getCoreDependencies 8 域装配（契约红线：查询「must not initiate inference,
+// probe credentials over the network, start tools, run hooks, solicit trust
+// or modify configuration」）。G-3 组合根唯一（P-3）：port setter 调用点仍
+// 收敛本组合根文件（binMain 经本包装进，闭集 5 文件不变）。
+export function setEndpointConfigSourceForModelsQuery(): void {
+  setEndpointConfigSource(createEndpointConfigSource())
+}
