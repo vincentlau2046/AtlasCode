@@ -61,6 +61,12 @@
 
 - §7-b：EndpointConfigSource per-layer providers 读面（边缘 3 后置候选，候维护波）。
 
-## §6 段 L 判定
+## §6 段 L 判定（0.1.148 全链闭合 @2026-12-17）
 
-〔发布后回填〕
+- 合 master：cherry-pick 6 提交（f7874b1b…5c8569f0 新 SHA）@master checkout，工作树净（用户自有 k5-bridge-proxy-v2.py 未触碰）。
+- release commit `2a0a0f2e`（bump 0.1.148 + CHANGELOG）+ tag `v0.1.148` 双远端（origin/github + gitcode/Atlaswork）push；`merge-base --is-ancestor origin/master master` = **ALIGNED**。
+- npm 双 org 发布（`--registry npmjs.org --access public`）：主 org `@atlasharness/atlascode@0.1.148` 直发；镜像 `@atlaswork/atlascode@0.1.148` = registry tgz 解包 → name 行字节外科 → `npm pack --ignore-scripts` → publish（传播延迟 ~6 min 轮询取源）。
+- round-trip 四值（详见 `docs/sri/v0.1.148.md`）：主 tgz 4,177,968B / sha256 e273a1b5… / SRI GEqW6HHX…（registry = 本地 pack 恒等）；镜像 tgz 4,177,968B / sha256 07ee52aa… / SRI o2tMSP3d…（registry = 重打包恒等）；cli.js 双 org 恒等 18,267,939B / aaacde3b…；139 文件。
+- f4 边缘问回票已收（三点全采认，两条件 §5/§7 落办）。
+
+**段 L：闭合。**候 f4 实物核 + round-trip 复核（照既例 9–14 腿形）。
