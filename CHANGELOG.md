@@ -4,6 +4,15 @@
 启动时抓取本文件缓存展示，见 `src/tui/utils/releaseNotes.ts`）。
 版本纪律：`0.1.x` 内自主递进，跨 `0.2`/`1.0` 需产品裁定。
 
+## v0.1.148（2026-12-17）
+
+**AtlasWeb 生效模型配置契约 v1 实施波**（W-MODELCFG-1；工单 v1.2 @2ac53715；契约快照 `docs/contracts/atlasweb-model-config-contract-v1-snapshot.md`；判定单 `user-e2e/reports/r-20261217-wmodelcfg1-gate.md`，canon 6454/6 + f4 三边缘问全采认）。
+
+- **`atlas models resolve --json --schema-version 1 [--ref]`**（只读查询）：stdout 恰一 JSON（effectiveDefault/choices/requested）+ exit 0/1/2 三分；binMain 早拦截零 bootstrap（先于 getCoreDependencies——不发起推理/不探针凭据/不跑 hooks）；parse.ts/main.tsx 双注册。
+- **查询核心**（modelprovider 域内）：枚举冻结表（Source 六值/ReasonCode 五值/CredentialStatus 四值/fallback 三值，新值 = 新协商版本）；user/policy/environment/source 归属；availableModels 披露门（policy_denied）；credentialStatus 最小形（unverified/missing，零网络探针）；脱敏白名单（单测全形锁）。
+- **执行元数据 opt-in**：`--model-metadata-version 1`（仅 stream-json；版本≠1 或缺组合 = 启动期 exit 2）→ terminal result additive `modelMetadata`（三 result 站点含失败路径；observedRefs = assistant .model 池 canonical 映射；fallback = 主 loop fallback store 三态）。
+- **文档面**：`docs/model-config-schema-v1.md`（公开 schema 登记面：冻结表 + 运行时可达性决策表 + 边界显文）+ README 使用节。
+
 ## v0.1.147（2026-12-16）
 
 **文档校验修形波**（W-DOC-1；工单 `docs/2026-12-15-wdoc1-0147-ticket.md` v1.2 @67ff04e7；用户 2026-12-15 亲裁三层）。
