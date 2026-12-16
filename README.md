@@ -114,8 +114,15 @@ SettingsSchema 为准，模板为起步子集）：
 atlas                    # 交互式 TUI（Ink）
 atlas --help             # 全量选项
 echo "hi" | atlas -p --output-format stream-json --allowedTools "Read"
+atlas models resolve --json --schema-version 1   # 只读查询生效模型配置（AtlasWeb 契约 v1）
 atlas update             # 远端升级（装好车道后）
 ```
+
+`atlas models resolve` 输出恰一 JSON（effectiveDefault / choices /
+requested）后退出：exit 0 = 产出响应（含不可用形）、exit 2 = 坏参数或版本
+不支持、exit 1 = 查询失败。不发起推理、不探针凭据、不改配置。schema 冻结
+表与运行时可达性见 `docs/model-config-schema-v1.md`（契约快照 =
+`docs/contracts/atlasweb-model-config-contract-v1-snapshot.md`）。
 
 headless 提示词经 stdin（或置于可变选项之前）；`--allowedTools` / `--tools` /
 `--disallowedTools` / `--mcp-config` 为可变选项，会吞掉尾随位置参数——
