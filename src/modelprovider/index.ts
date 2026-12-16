@@ -262,3 +262,23 @@ export {
   getLastRoleFallback,
   type RoleFallbackRecord,
 } from './roleFallbackStore'
+
+// W-MODELCFG-1（0.1.148 候）：AtlasWeb effective model configuration contract
+// v1 查询面（枚举单一常量源 + 查询核心；消费面 = cli handlers/modelsResolve）
+export {
+  MODEL_CONFIG_SCHEMA_VERSION,
+  MODEL_CONFIG_SOURCES,
+  MODEL_CONFIG_REASON_CODES,
+  MODEL_CONFIG_CREDENTIAL_STATUSES,
+  MODEL_METADATA_SCHEMA_VERSION,
+  MODEL_METADATA_FALLBACK_VALUES,
+  type ModelConfigSource,
+  type ModelConfigReasonCode,
+  type ModelConfigCredentialStatus,
+  type ModelConfigResolution,
+  type ModelConfigChoice,
+  type ModelConfigQueryResponse,
+  type ModelMetadataFallback,
+  type ModelExecutionMetadata,
+} from './modelConfigEnums'
+export { resolveModelConfigQuery, isRefDisclosable } from './modelConfigQuery'

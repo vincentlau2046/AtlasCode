@@ -192,7 +192,7 @@ export function getRoleModels(
  * getRoleModels 内闭包，resolveModelRefStrict 需同形前缀查（工单「单源不复制」
  * 条款）故提为模块级纯函数——行为逐字零变。
  */
-function normalizeModelRefWithProviders(
+export function normalizeModelRefWithProviders(
   ref: string,
   providers: Record<string, unknown>,
 ): string {
