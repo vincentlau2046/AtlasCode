@@ -20,7 +20,7 @@
  * （ATLAS_{ROLE}_MODEL 等）仍由 roles.ts getRoleConfig 直读（非经端口，§8.17
  * D18 语义不变）。
  */
-import { getInitialSettings } from '../../engine'
+import { getInitialSettings, getSettingsForSource } from '../../engine'
 import type { EndpointConfigSource, ModelRole } from '../../modelprovider'
 
 /** settings 面 + env 静态键车道 → modelprovider EndpointConfigSource 适配器。 */
@@ -33,5 +33,17 @@ export function createEndpointConfigSource(): EndpointConfigSource {
     // 旧仓 keychain 面残留守（见头注）。
     getGlobalApiKey: () =>
       process.env.OPENAI_AUTH_TOKEN ?? process.env.OPENAI_API_KEY,
+    // ── W-MODELCFG-1（0.1.148 候）additive 可选方法 ────────────────────
+    // provenance 数据面：per-source loader 层直读（getSettingsForSource
+    // 缓存读），禁文件存在性推断（契约红线，端口头注同钉）。policy 层 =
+    // policySettings（managed-settings 单文件支），user 层 = userSettings。
+    getRoleSettingForLayer: (layer: 'user' | 'policy', role: ModelRole) =>
+      getSettingsForSource(layer === 'policy' ? 'policySettings' : 'userSettings')
+        ?.modelRoles?.[role] ?? {},
+    // 披露 allowlist 原样（合并级联读——availableModels 在级联任一层生效；
+    // 未设 = undefined = 全放行）。
+    getAvailableModels: () => getInitialSettings().availableModels,
+    // defaultRole 原样（resolveDefaultRole 校验归一）。
+    getDefaultRole: () => getInitialSettings().defaultRole,
   }
 }

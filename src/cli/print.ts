@@ -147,6 +147,9 @@ import {
   // TodoWrite 活载体；经 engine 根门面 re-export）
   type TodoWriteTodosPort,
   type TodoList,
+  // W-MODELCFG-1（0.1.148 候）：主 loop fallback 对外信号（modelMetadata
+  // .fallback 数据源；undefined = loop 未武装 → 'unknown'）
+  getLastLoopFallback,
 } from '../engine'
 // 0.1.93 W-D-A f4 gate 打回修复②：headless 终态 teammate graceful drain
 //（cli→swarm 直 import 先例 = cli/setup.ts）
@@ -168,12 +171,15 @@ import {
 } from '../mcp'
 import {
   getRoleModel,
+  getRoleModels,
+  resolveModel,
   getProviderContextWindow,
   getModelProvider,
   modelToRole,
   resolveDefaultRole,
   resolveModelRefStrict,
   toResponseFormat,
+  type ModelExecutionMetadata,
   type ModelProvider,
   type ModelRole,
   type ModelRefStrictResolution,
@@ -284,6 +290,11 @@ export interface HeadlessOptions {
   // W-ISS-C C2 格 6（#15，0.1.136）：--agents JSON 定义（print.ts 内联解析，
   // fail-loud；flag 缺席 = undefined = 原行为零变）。
   agents?: string
+  // W-MODELCFG-1（0.1.148 候）：--model-metadata-version 1 opt-in——terminal
+  // result 加 modelMetadata 字段（契约 ModelExecutionMetadata）。仅
+  // stream-json 输出合法；版本 ≠1 或缺 stream-json = 启动期 exit 2（runHeadless
+  // 选项校验段）。flag 缺席 = undefined = 零行为变更（legacy 严格解码面不动）。
+  modelMetadataVersion?: number
 }
 
 // 本地窄型（result wire 消息读面；writer 支类型自明，避免与 sdkTypes 循环）
@@ -1276,6 +1287,24 @@ export async function runHeadless(
   // （幂等；用户 HOME 有 hooks 配置时 runHooks 不再 fail-fast）
   wireCliHooksDeps()
   // ── 选项校验（旧仓 L495-735 逐字 5 支）──
+  // W-MODELCFG-1（0.1.148 候）：--model-metadata-version 启动期校验（契约
+  // 「Unrecognized versions fail before the task starts. The flag requires
+  // stream-json output」）——版本 ≠1 或缺 stream-json = exit 2（fail before
+  // task；stderr 单行，stdout 零字节）。
+  if (options.modelMetadataVersion !== undefined) {
+    if (options.modelMetadataVersion !== 1) {
+      process.stderr.write(
+        `Error: unsupported --model-metadata-version '${options.modelMetadataVersion}' (supported: 1)\n`,
+      )
+      process.exit(2)
+    }
+    if (options.outputFormat !== 'stream-json') {
+      process.stderr.write(
+        `Error: --model-metadata-version requires --output-format stream-json\n`,
+      )
+      process.exit(2)
+    }
+  }
   if (options.resumeSessionAt && !options.resume) {
     process.stderr.write(`Error: --resume-session-at requires --resume\n`)
     process.exit(1)
@@ -1812,6 +1841,44 @@ export async function runHeadless(
     }
   }
 
+  // ── W-MODELCFG-1（0.1.148 候）：modelMetadata 构造（--model-metadata-version
+  // 1 opt-in 门面；三 result 站点共用）。observedRefs = assistant 消息 .model
+  // （网关实发 modelId）→ 角色池 canonical ref 映射，未命中用 raw——契约红线
+  // 「Never infer an observed model from the configured default or the argument
+  // alone」：只映射实际出现在 assistant 消息上的值。first-observed 序去重。
+  // fallback 三态 = loopFallbackStore 读（undefined = loop 未武装 → 'unknown'）。
+  const buildModelExecutionMetadata = (
+    conversationMessages: Message[],
+  ): ModelExecutionMetadata => {
+    const observedRefs: string[] = []
+    for (const m of conversationMessages) {
+      if (m.role !== 'assistant') continue
+      const model =
+        (m as unknown as { message?: { model?: unknown } }).message?.model ??
+        (m as unknown as { model?: unknown }).model
+      if (typeof model !== 'string' || model.length === 0) continue
+      let ref: string | undefined
+      for (const role of ['premium', 'fast', 'small'] as const) {
+        for (const r of getRoleModels(role)) {
+          const resolved = resolveModel(r)
+          if (resolved && resolved.modelId === model) {
+            ref = resolved.modelRef
+            break
+          }
+        }
+        if (ref) break
+      }
+      const canonical = ref ?? model
+      if (!observedRefs.includes(canonical)) observedRefs.push(canonical)
+    }
+    return {
+      schemaVersion: 1,
+      requestedRef: options.model ?? null,
+      observedRefs,
+      fallback: getLastLoopFallback() ?? 'unknown',
+    }
+  }
+
   const buildResultMessage = (
     loopResult: AgentLoopResult,
     isError: boolean,
@@ -1851,6 +1918,11 @@ export async function runHeadless(
         ? { total_cost_usd: aggregated.totalCostUsd }
         : {}),
       ...(loopResult.terminated ? {} : { errors: [] }),
+      // W-MODELCFG-1（0.1.148 候）：modelMetadata opt-in additive（flag 缺席 =
+      // 字段不出现，legacy 严格解码面零触碰）。
+      ...(options.modelMetadataVersion === 1
+        ? { modelMetadata: buildModelExecutionMetadata(loopResult.messages) }
+        : {}),
       uuid: randomUUID(),
     } as SDKMessage
   }
@@ -1948,6 +2020,11 @@ export async function runHeadless(
       modelUsage: aggregatedDeferred.modelUsage,
       ...(aggregatedDeferred.totalCostUsd !== undefined
         ? { total_cost_usd: aggregatedDeferred.totalCostUsd }
+        : {}),
+      // W-MODELCFG-1（0.1.148 候）：deferred 站点同形 opt-in additive（含失败
+      // result 路径条款覆盖——deferred result 亦为 terminal result 形）。
+      ...(options.modelMetadataVersion === 1
+        ? { modelMetadata: buildModelExecutionMetadata(conversationMessages) }
         : {}),
       uuid: randomUUID(),
     } as SDKMessage
@@ -2257,6 +2334,13 @@ export async function runHeadless(
         session_id: sessionId,
         uuid: randomUUID(),
         errors: [String(error)],
+        // W-MODELCFG-1（0.1.148 候）：error_during_execution 站点同形 opt-in
+        // additive（契约「including execution failure results that reach the
+        // terminal result path」；无 assistant 消息 → observedRefs []，
+        // fallback = store 未武装 'unknown'）。
+        ...(options.modelMetadataVersion === 1
+          ? { modelMetadata: buildModelExecutionMetadata([]) }
+          : {}),
       } as unknown as StdoutMessage)
     } catch {
       // 错误 result 也写不出 → 继续关断

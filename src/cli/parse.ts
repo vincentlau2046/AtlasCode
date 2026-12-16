@@ -290,6 +290,10 @@ export function buildHeadlessOptions(
     forkSession: options.forkSession === true ? true : undefined,
     // W-ISS-C C2 格 6（#15）：--agents JSON 原串透传（print.ts 内联解析 fail-loud）
     agents: options.agents as HeadlessOptions['agents'],
+    // W-MODELCFG-1（0.1.148 候）：--model-metadata-version 透传（Number 折转；
+    // 版本/stream-json 组合校验在 runHeadless 启动期）
+    modelMetadataVersion: options.modelMetadataVersion as
+      HeadlessOptions['modelMetadataVersion'],
     disablePersistence:
       options.sessionPersistence === false ? true : undefined,
     // ── D-5b（S-4，§8.73.2）：headless 5 高频选项 + --effort 真消费映射 ──
@@ -618,6 +622,14 @@ export function buildProgram(): CommanderCommand {
       '--replay-user-messages',
       'Re-emit user messages from stdin back on stdout for acknowledgment (only works with --input-format=stream-json and --output-format=stream-json)',
       () => true,
+    )
+    // W-MODELCFG-1（0.1.148 候）：执行元数据 opt-in（AtlasWeb contract v1）。
+    // 版本 ≠1 或缺 stream-json = 启动期 exit 2（print.ts runHeadless 校验段
+    // fail before task）。flag 缺席 = 零行为变更。
+    .option(
+      '--model-metadata-version <version>',
+      'Add modelMetadata to the terminal result (only works with --output-format=stream-json)',
+      Number,
     )
     .addOption(
       new Option('--enable-auth-status', 'Enable auth status messages in SDK mode')
@@ -955,6 +967,26 @@ export function buildProgram(): CommanderCommand {
  * 解析支）。
  */
 export function registerInDomainSubcommands(program: CommanderCommand): void {
+  // W-MODELCFG-1（0.1.148 候）：`models resolve`（AtlasWeb contract v1 读查询；
+  // binMain 已对 argv[0]==='models' && argv[1]==='resolve' 早拦截（零 bootstrap
+  // 副作用），本注册 = 直达 runCli 的承接路径 + `atlas models --help` 显文）。
+  // handler 惰性加载（对齐 update/mcp 族模式）。
+  const models = program
+    .command('models')
+    .description('Query the effective model configuration (read-only)')
+  models
+    .command('resolve')
+    .description(
+      'Resolve the effective model configuration as contract v1 JSON (for AtlasWeb)',
+    )
+    .option('--json', 'Emit contract v1 JSON (required)', () => true)
+    .option('--schema-version <version>', 'Contract schema version (must be 1)', String)
+    .option('--ref <model-ref>', 'Resolve an explicit model reference', String)
+    .action(async (options: { json?: boolean; schemaVersion?: string; ref?: string }) => {
+      const { runModelsResolve } = await import('./handlers/modelsResolve')
+      runModelsResolve(options)
+    })
+
   // atlascode update（R0 发布工具链 #177：远端升级车道；tag/release 归 W5）
   // 双通道（§8.74.23）：git 安装根 → pull+install+build；npm 全局安装 →
   // install -g <pkg>@latest。--check 仅报版本不拉取（H6 前向接缝核销）。

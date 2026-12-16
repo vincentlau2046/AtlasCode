@@ -77,6 +77,25 @@ async function binMain(): Promise<void> {
     'install',
   ])
   const hasPrintFlag = argv.includes('-p') || argv.includes('--print')
+  // W-MODELCFG-1（0.1.148 候）：`models resolve` 早拦截（先于 TUI 前向与
+  // getCoreDependencies——零 bootstrap 副作用：契约红线「must not initiate
+  // inference, probe credentials over the network, start tools, run hooks,
+  // solicit trust or modify configuration」；registerGlobalCrashBackstop/
+  // hooks bootstrap 等 8 域装配一律不触）。自注入 EndpointConfigSource
+  // （atlascode 适配器，settings 面 + env 车道）后进 cli handler。其余
+  // `models` 形（--help / 裸词）维持现状（parse.ts/main.tsx 注册面承接）。
+  if (argv[0] === 'models' && argv[1] === 'resolve') {
+    const { setEndpointConfigSource } = await import('../modelprovider')
+    const { createEndpointConfigSource } = await import(
+      './adapters/endpointConfigSourceAdapter.js'
+    )
+    setEndpointConfigSource(createEndpointConfigSource())
+    const { parseModelsResolveArgv, runModelsResolve } = await import(
+      '../cli/handlers/modelsResolve.js'
+    )
+    runModelsResolve(parseModelsResolveArgv(argv.slice(2)))
+    return
+  }
   const isTuiInvocation =
     argv.length === 0 ||
     argv[0] === 'code' ||
