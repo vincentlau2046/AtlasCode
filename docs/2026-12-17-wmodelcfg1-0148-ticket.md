@@ -1,5 +1,16 @@
 # W-MODELCFG-1 @0.1.148 工单——AtlasWeb 生效模型配置契约实施波 v1
 
+> **v1.2 折入账（2026-12-17）**：审计方向 PASS + 必改 2 + 折入点 4 + 建议 2 全折入——
+> **必改 1** = 契约锚快照落仓 `docs/contracts/atlasweb-model-config-contract-v1-snapshot.md`
+> （PR #41 @e5f6e24a 逐字快照 + provenance 头注；审计 lane 三通道不可达系其查
+> AtlasWeb 仓，PR #41 实在 AtlasCode 仓——快照落仓双保险，合并后转历史参照）；
+> **必改 2** = §0 两处勘正（availableModels = aliases.ts:18-25 模型 ID/家族别名
+> **allowlist** 实况——f4 一手复验；providers models[].name = 未类型化 passthrough
+> best-effort 读，非类型化 schema 背书）；**折入点 4** = §2 补腿 5 条（失败 result
+> 两形 / flag 约束 / consumer fixture / scenario×leg 矩阵 / null decision table
+> 显文）；**建议 2** = M1 bootstrap scope 预声明 + §6 跨仓通知增两项。折入核对 =
+> Atlas-reveiw（按快照逐条核引用保真度方闭）。
+
 > 性质：跨仓契约实施波（PR #41 `docs/atlasweb-model-config-contract.md` 契约 v1
 > @e5f6e24a 为需求锚；head 分支 codex/web-model-config-contract）。
 > 授权面：0.1.148 ∈ pre-0150 带状授权（0.1.141–0.1.149，Main 直接执行）。
@@ -50,10 +61,18 @@
 - **result 面**：现 stream-json terminal result 无 observed/actual model 字段——
   observedRefs 埋点新建（契约 :「Never infer from configured default or argument
   alone」——须执行路径 runtime 确认点，如 response 的 model 回报）。
-- **availableModels ≠ choices 集合**：settings.availableModels 现语义 = 角色别名
-  数组（modelSetup 写 ['small','premium','fast']），非模型 ref 集——契约
-  「selectable stable references」集合来源须实施定形。
-- **displayName**：providers 表 `models[].name`（schema :71 已有）缺省回落 ref。
+- **availableModels ≠ choices 集合**（v1.2 勘正，审计 A + f4 一手复验
+  aliases.ts:14-25）：settings.availableModels 实况 = **模型 ID/家族别名
+  allowlist**——'premium' 等三家族别名（MODEL_FAMILY_ALIASES）在列 = 该池整池
+  放行 wildcard；具体 model ID 条目 = 精确放行；schema `z.any()` 未定型
+  （kernel/settings/types.ts + engine/config/types.ts 双处）。排除它作 choices
+  来源仍成立（allowlist 放行语义与「可选集」不同构 + 未定型 + 家族别名非
+  canonical ref），但它**部分可用**（经 aliases 展开可得候选池）——实施面若以之
+  为来源须先过 allowlist→池展开→canonical 三步，语义不合直接弃用为宜。
+- **displayName**（v1.2 勘正，审计 B）：providers 表 `models[].name` 为**未类型化
+  passthrough 字段**（providers = `z.record(z.string(), z.any())`，全仓无
+  models[].name 类型化 schema）——`name ?? ref` = best-effort 读，M6 须如实标注
+  取值面（或收进 M2/M6 定义读法），禁以「schema 已有」背书。
 - **载体 Δ 预估**：新 subcommand（cli.js 增）+ result additive 字段（execution/
   runtime bundle Δ）→ 载体面 Δ 预注册 + SRI 对账。
 
@@ -61,12 +80,12 @@
 
 | # | 项 | 落点（预估） |
 |---|---|---|
-| M1 | `atlas models resolve` 子命令（--json/--schema-version/--ref；stdout JSON；exit 0/1/2） | src/cli/parse.ts + src/tui/main.tsx 双 parser + handler + cli.ts 路由勘定 |
+| M1 | `atlas models resolve` 子命令（--json/--schema-version/--ref；stdout JSON；exit 0/1/2）。**设计注记（v1.2）**：查询路径须预声明 bootstrap scope 绕过/门控——正常 CLI 启动含 SessionStart hooks/ATLAS.md 发现/profile 写，resolve 只读路径不得触发（leg 5 判别 + 修形方向预注册） | src/cli/parse.ts + src/tui/main.tsx 双 parser + handler + cli.ts 路由勘定 |
 | M2 | resolver provenance 扩展（Source 层标记随解析返回；禁文件存在性推断） | src/modelprovider/roles.ts + modelprovider.ts |
 | M3 | credentialStatus（**v1.1 已裁最小形**：仅产 unverified/missing；missing 确定证据边界见 §5） | src/modelprovider/ |
 | M4 | 执行元数据：--model-metadata-version 1 + result.modelMetadata + observedRefs 埋点 + fallback 三值 | src/cli/print.ts + engine 执行路径 |
 | M5 | 脱敏层：查询输出仅契约声明字段（零凭证/配置文档/raw env/file path/raw 诊断） | M1 handler 内 |
-| M6 | 公开 schema 预注册文档（QueryResponse/ModelMetadata 全形 + 枚举表冻结 + 版本协商条款） | docs/model-config-schema-v1.md（新）+ PR #41 契约互引 |
+| M6 | 公开 schema 预注册文档（QueryResponse/ModelMetadata 全形 + 枚举表冻结 + 版本协商条款）+ **v1.2 增补四显文**：① null decision table（每字段 null/缺省/空三元语义表——reasonCode null = 通过检查已钉；requestedRef null = 无显式参数已钉；observedRefs [] = 零确认已钉；其余字段逐一定形）② policy 过滤形 = **不列出**（非「列出+denied」）③ choices 与 resolve 路径一致性边界（env 覆盖 providers 表外 ref 形）④ displayName best-effort 读法。**契约锚 = 快照 `docs/contracts/atlasweb-model-config-contract-v1-snapshot.md`（@e5f6e24a 逐字）互引** | docs/model-config-schema-v1.md（新）+ PR #41 契约互引 |
 | M7 | 文档面：README/AGENT 补 `atlas models resolve`（含对外呈现 @atlaswork 形） | README.md + AGENT.md |
 
 ## §2 判据面预注册
@@ -91,6 +110,17 @@
 7. **trust 判别**：不可信 workspace（untrusted project config 场景）→
    `workspace_untrusted`；与执行路径同判（同 fixture 两面对拍）。
 8. **legacy 回归**：现有 stream-json 严格消费者 + result fixtures 无 flag 全绿。
+9. **失败 result 路径（v1.2 补腿 a）**：task 失败/取消达 terminal result 的两形——
+   无 flag 字节不含 modelMetadata、有 flag 含（契约「including execution failure
+   results」直译）。
+10. **flag 约束腿（v1.2 补腿 b）**：`--model-metadata-version 1` 缺 stream-json →
+    task 前失败 + 未知版本号 task 前失败（exit 形两腿，契约两钉）。
+11. **consumer fixture 腿（v1.2 补腿 c）**：npm 试装消费 fixture 对 M6 schema 校验
+    （契约「CLI consumer fixture」直译）。
+12. **scenario×leg 矩阵显式化（v1.2 补腿 d）**：契约验收场景清单（user/project
+    优先、env 覆盖、别名、policy 拒绝、trust、无效配置、缺省、known/unverified
+    凭证、opt-in 成败、fallback、legacy 严格解码、脱敏）逐格映射到腿号，零孤儿
+    场景（legs 6/7 现覆盖部分，余格显式落位）。
 
 ## §3 确定账预注册
 
@@ -137,12 +167,16 @@ registry 可读性经仓库）。
 
 0.1.148 ∈ pre-0150 带内 Main 直接执行：bump → 双 org publish（--registry 官方源
 ./ 前缀）→ tag v0.1.148 双远端 → SRI docs/sri/v0.1.148.md → round-trip 归 f4 →
-跨仓通知 AtlasWeb（契约发布版本 + schema 文档落点）。
+跨仓通知 AtlasWeb（契约发布版本 + schema 文档落点 + **契约快照落点
+docs/contracts/atlasweb-model-config-contract-v1-snapshot.md + M6 schema 文档路径**
+——v1.2 增两项）。
 
 ## §7 备登记
 
 - a. `atlas models` 后续子命令族（list/get/set 等管理面）——本波仅 resolve 只读。
-- b. credential 状态持久化面（settings 或独立状态文件）——候 M3 报裁结果。
+- b. credential 状态持久化面（settings 或独立状态文件）——v1.1 已裁最小形后置；
+  届时一并定状态有效期 + 凭据轮换/端点变更失效规则；**启用 verifyKey 全形时 §2
+  leg 5 零网络腿须同步改形**（v1.2 注记）。
 - c. AtlasWeb 侧 settings/composer 消费波——跨仓对端，归 AtlasWeb lane。
 - d. `--model-metadata-version` 未来版本协商机制（v1 仅支持 1，未知版本 task 前
   失败已钉）。
