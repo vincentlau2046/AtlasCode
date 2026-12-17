@@ -280,3 +280,78 @@ export function filterMcpServersByPolicy(
   }
   return { allowed, blocked }
 }
+
+// ── 策略投影（W-MCPPANEL-1 0.1.151 候，SDD §5.3：revision 相关策略输入
+// 复用同一归一化与匹配逻辑，返回本目标适用的条目投影 + 拒绝决定；规则
+// 按集合去重排序——无关 name 新增不改投影，触发命令/URL 优先模式的规则
+// 新增改变投影）─────────────────────────────────────────────────────
+
+/** 条目规范字符串：`name:<v>` / `command:<a,b,c>` / `url:<p>`。 */
+function canonicalPolicyEntry(entry: PolicyEntry): string {
+  switch (entry.kind) {
+    case 'name':
+      return `name:${entry.value}`
+    case 'command':
+      return `command:${entry.value.join(',')}`
+    case 'url':
+      return `url:${entry.value}`
+  }
+}
+
+function dedupeSorted(values: string[]): string[] {
+  return [...new Set(values)].sort()
+}
+
+/** 本目标实际匹配基准（stdio → command；remote → url；未知型 → name）。 */
+function matchBasisFor(config: ScopedMcpServerConfig): 'command' | 'url' | 'name' {
+  if (getServerCommandArray(config)) return 'command'
+  if (getServerUrl(config)) return 'url'
+  return 'name'
+}
+
+export interface McpPolicyProjection {
+  /** 拒绝决定（与 checkMcpServerPolicy.blocked 同核同值）。 */
+  blocked: boolean
+  /** allowlist 是否配置（undefined/非数组 = 未配置全放行）。 */
+  allowlistConfigured: boolean
+  /** denylist 条目投影（去重排序；零泄露面——条目本身即用户侧策略配置）。 */
+  deniedEntries: string[]
+  /** allowlist 条目投影（去重排序；未配置 = []）。 */
+  allowedEntries: string[]
+  /** 本目标实际匹配基准。 */
+  matchBasis: 'command' | 'url' | 'name'
+}
+
+/**
+ * 单目标策略投影（inventory/probe revision 摘要输入 + probe 前置判定
+ * 复用面；blocked 判定与 checkMcpServerPolicy 同核——本函数不替代判定
+ * 调用点，仅供投影与同核复核）。
+ */
+export function projectMcpPolicyForServer(
+  serverName: string,
+  config: ScopedMcpServerConfig,
+  policy?: McpPolicyInput | null,
+): McpPolicyProjection {
+  const p = policy ?? getMcpPolicyInput() ?? {}
+  const deniedEntries = normalizePolicyEntries(p.deniedMcpServers)
+  const blocked =
+    isDeniedByEntries(serverName, config, deniedEntries) ||
+    (Array.isArray(p.allowedMcpServers) &&
+      (p.allowedMcpServers.length === 0 ||
+        !isAllowedByEntries(
+          serverName,
+          config,
+          normalizePolicyEntries(p.allowedMcpServers),
+        )))
+  return {
+    blocked,
+    allowlistConfigured: Array.isArray(p.allowedMcpServers),
+    deniedEntries: dedupeSorted(deniedEntries.map(canonicalPolicyEntry)),
+    allowedEntries: Array.isArray(p.allowedMcpServers)
+      ? dedupeSorted(
+          normalizePolicyEntries(p.allowedMcpServers).map(canonicalPolicyEntry),
+        )
+      : [],
+    matchBasis: matchBasisFor(config),
+  }
+}
