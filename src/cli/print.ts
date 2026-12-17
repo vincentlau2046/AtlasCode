@@ -1358,6 +1358,13 @@ export async function runHeadless(
   // 解析后 modelId 集（含 ATLAS_<ROLE>_MODEL 环境臂当时值）；判定输入后续不逐
   // 请求重读。availableModels 未设 = undefined（全链零门 = 0.1.149 行为逐字）。
   const modelPolicyGate: ModelPolicyGate | undefined = createModelPolicyGate()
+  // W-ALLOWLIST-1（安全审查 6 findings 修形）：实例门挂载——args 门之外的
+  // 全部辅助推理通道（compact summarize / reactiveCompact / WebFetch / goal
+  // 评估器 / 子代理 / swarm inProcessRunner）经同一 provider 单例发请求，
+  // 实例门统一封堵。TUI 进程恒不挂载；出口（try/catch 公共尾）卸载。
+  if (modelPolicyGate) {
+    getModelProvider().setModelPolicyGate(modelPolicyGate)
+  }
   const strictModelRef: ModelRefStrictResolution | undefined = options.model
     ? resolveModelRefStrict(options.model)
     : undefined
@@ -2413,6 +2420,11 @@ export async function runHeadless(
     // 全 reason 覆盖的对齐；fail-open 不改写 exitCode）
     await runHeadlessSessionEndHooks('other')
     process.exitCode = 1
+  }
+  // W-ALLOWLIST-1：实例门出口卸载（try/catch 两支公共尾；挂载点见快照点位
+  // 注释。此后进程继续走 MCP 终结/debug sink——无推理通道，卸载安全）。
+  if (modelPolicyGate) {
+    getModelProvider().setModelPolicyGate(undefined)
   }
   // N9-debug：debug 面异步写队列等齐（防进程退出丢尾行；成功/错误支后位）
   // 0.1.93 W-D-A f4 RED #3：兜底退出旗标先记日志再落盘（flushDebugSink 前）。

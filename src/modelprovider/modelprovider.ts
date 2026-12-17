@@ -456,6 +456,12 @@ export interface ModelProvider {
 
   /** #260：当前生效请求超时读面（实现 = OpenAIProvider.timeoutMs）。 */
   getTimeoutMs(): number
+  /**
+   * W-ALLOWLIST-1：provider 实例级策略门挂载/卸载（headless runHeadless
+   * 快照点位挂、出口卸；覆盖 args 门不可达的辅助推理通道；TUI 恒不挂 =
+   * 零行为变更）。实现 = OpenAIProvider.instancePolicyGate。
+   */
+  setModelPolicyGate?(gate: import('./modelPolicyGate').ModelPolicyGate | undefined): void
   chat(args: {
     messages?: Message[]
     systemPrompt?: SystemPrompt
@@ -547,6 +553,19 @@ function startLlmWaitHeartbeat(
 }
 
 export class OpenAIProvider implements ModelProvider {
+  /**
+   * W-ALLOWLIST-1（安全审查 6 findings 修形）：provider 实例级策略门——
+   * headless runHeadless 在快照点位挂载、出口卸载；覆盖 args 门不可达的
+   * 辅助推理通道（compact summarize / reactiveCompact / WebFetch 处理 /
+   * goal 评估器 / 子代理 runAgent / swarm inProcessRunner——全部经本单例
+   * 发请求）。解析序 args.modelPolicyGate 优先，实例门兜底。TUI 进程恒不
+   * 挂载 = undefined = 0.1.149 行为逐字（工单 §2-4/⑤：无模块级全局开关，
+   * 上下文区分 = 进程边界 + 显式挂载点）。
+   */
+  private instancePolicyGate?: ModelPolicyGate
+  setModelPolicyGate(gate: ModelPolicyGate | undefined): void {
+    this.instancePolicyGate = gate
+  }
   private readonly maxRetriesPerModel: number
   private readonly timeoutMs: number
   /**
@@ -640,7 +659,8 @@ export class OpenAIProvider implements ModelProvider {
       // 记账推进（合法重试路径内的备用跳过语义，§2-2；不发起推理零请求）。
       // 混合失败归因：真实 provider 故障类保持原记账，policy_denied 仅表该
       // 候选被跳过（不写任务主因；文案零白名单/候选池/凭据泄漏）。
-      if (args.modelPolicyGate && !args.modelPolicyGate.isAllowed(entry)) {
+      const policyGate = args.modelPolicyGate ?? this.instancePolicyGate
+      if (policyGate && !policyGate.isAllowed(entry)) {
         failures.push({ ref, code: 'policy_denied', raw: 'model not permitted by availableModels policy' })
         continue
       }
@@ -811,7 +831,8 @@ export class OpenAIProvider implements ModelProvider {
       // 记账推进（合法重试路径内的备用跳过语义，§2-2；不发起推理零请求）。
       // 混合失败归因：真实 provider 故障类保持原记账，policy_denied 仅表该
       // 候选被跳过（不写任务主因；文案零白名单/候选池/凭据泄漏）。
-      if (args.modelPolicyGate && !args.modelPolicyGate.isAllowed(entry)) {
+      const policyGate = args.modelPolicyGate ?? this.instancePolicyGate
+      if (policyGate && !policyGate.isAllowed(entry)) {
         failures.push({ ref, code: 'policy_denied', raw: 'model not permitted by availableModels policy' })
         continue
       }
@@ -942,7 +963,8 @@ export class OpenAIProvider implements ModelProvider {
       }
       // W-ALLOWLIST-1：策略门命中（同 chat/chatWithDelta 跳过语义；本面无
       // failures 记账 → lastErr 承载安全文案，尾 error 事件原形产出）。
-      if (args.modelPolicyGate && !args.modelPolicyGate.isAllowed(entry)) {
+      const policyGate = args.modelPolicyGate ?? this.instancePolicyGate
+      if (policyGate && !policyGate.isAllowed(entry)) {
         lastErr = new ModelPolicyDeniedError()
         continue
       }
