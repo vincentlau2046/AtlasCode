@@ -25,6 +25,7 @@ import {
   spawnMcpStdioClient,
   type McpJsonRpcClient,
 } from './mcpJsonRpc'
+import { runProbeRemote } from './mcpProbeRemote'
 
 /** probe 总预算（SDD §6.3 建议 15s；宿主外层 20s）。 */
 export const MCP_PROBE_TOTAL_BUDGET_MS = 15_000
@@ -386,9 +387,16 @@ export async function runProbeAgainstSnapshot(
     case 'stdio':
       return runProbeStdio(plan, opts)
     case 'http':
-    case 'sse':
-      // W5 接线缝（远程隔离协议适配器；当前 = failed 明示能力面）
-      return { status: 'failed' }
+    case 'sse': {
+      // W5：远程隔离协议适配器（Streamable HTTP / 传统 SSE；redirect 禁
+      // 跟随 + 跨源 endpoint 拒绝 + auth 挑战映射）
+      const budgetMs = opts.totalBudgetMs ?? MCP_PROBE_TOTAL_BUDGET_MS
+      const deadlineAt = performance.now() + budgetMs
+      const remote = await runProbeRemote(plan, deadlineAt)
+      return remote.status === 'connected'
+        ? { status: 'connected', tools: remote.tools }
+        : { status: remote.status }
+    }
     case 'other':
       return { status: 'failed' }
   }
