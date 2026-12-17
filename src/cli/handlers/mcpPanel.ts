@@ -38,6 +38,11 @@ import {
   getMcpPolicyInput,
   type McpPolicyInput,
   type ScopedMcpServerConfig,
+  // W-MCPPANEL-1 W2：清单领域面（buildInventoryIndex/投影/上限）
+  buildInventoryIndex,
+  projectInventoryRows,
+  projectInventoryResponse,
+  MCP_INVENTORY_MAX_RESPONSE_BYTES,
 } from '../../mcp'
 import { getSettingsWithErrors } from '../../engine'
 import {
@@ -234,16 +239,30 @@ export async function dispatchMcpPanel(argvTail: string[]): Promise<void> {
   }
 
   try {
-    // ── 输入快照（fail-closed：读取失败 exit 1，零连接；快照本体由
-    // W2/W4 领域面消费——W1 骨架期先读一次证 fail-closed 面）──────────
+    // ── 输入快照（fail-closed：读取失败 exit 1，零连接）──────────────
+    let inputs: McpPanelInputs
     try {
-      await readMcpPanelInputs()
+      inputs = await readMcpPanelInputs()
     } catch {
       panelInternalExit('configuration read failed')
     }
     if (parsed.kind === 'inventory') {
-      // W2 接线（mcpInventory.projectInventoryResponse）
-      panelInternalExit('inventory domain not wired')
+      // W2：纯配置面枚举（零连接零 spawn 零 hook；只读快照）。
+      // 索引构建（上限/ID 碰撞）失败 = 内部失败 exit 1。
+      const index = buildInventoryIndex(
+        inputs.configs,
+        inputs.policy,
+        inputs.workspace,
+        key,
+      )
+      const response = projectInventoryResponse(projectInventoryRows(index))
+      const json = JSON.stringify(response) + '\n'
+      // 写前 UTF-8 字节检查（含换行；超限内部失败不静默截断）
+      if (Buffer.byteLength(json, 'utf8') > MCP_INVENTORY_MAX_RESPONSE_BYTES) {
+        panelInternalExit('inventory response exceeds output limit')
+      }
+      process.stdout.write(json)
+      process.exit(0)
     }
     // probe 前置判定 + runOne（W3/W4 接线：mcpProbe.resolveProbeDecision /
     // runProbeAgainstSnapshot）

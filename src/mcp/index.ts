@@ -94,7 +94,7 @@ export {
 } from './mcpFetch'
 
 // ── 企业策略过滤（mcpPolicy.ts；0.1.81 V3-2 K2 #6/#7 策略先行）──────
-export type { McpPolicyInput } from './mcpPolicy'
+export type { McpPolicyInput, McpPolicyProjection } from './mcpPolicy'
 export {
   getMcpPolicyFromSettings,
   // 策略输入注入窗（setMcpDiscoveryInput 先例同型；测试 fake 注入面）
@@ -104,4 +104,32 @@ export {
   // 判定面（车道消费：checkMcpServerHealth 单查 / compose·print 批量过滤）
   checkMcpServerPolicy,
   filterMcpServersByPolicy,
+  // W-MCPPANEL-1（0.1.151 候）：单目标策略投影（revision 摘要 + probe 前置同核）
+  projectMcpPolicyForServer,
 } from './mcpPolicy'
+
+// ── 面板清单面（mcpInventory.ts；W-MCPPANEL-1 0.1.151 候 W2）────────
+export type {
+  McpWireScope,
+  McpWireTransport,
+  McpRevisionFields,
+  McpInventoryEntryInput,
+  McpInventoryEntry,
+  McpInventoryRow,
+} from './mcpInventory'
+export {
+  canonicalize,
+  computeServerId,
+  computeRevision,
+  sameRevision,
+  mapWireScope,
+  mapWireTransport,
+  projectTransportForDigest,
+  buildInventoryEntry,
+  buildInventoryIndex,
+  projectInventoryRows,
+  projectInventoryResponse,
+  MCP_INVENTORY_MAX_SERVERS,
+  MCP_INVENTORY_MAX_NAME_CHARS,
+  MCP_INVENTORY_MAX_RESPONSE_BYTES,
+} from './mcpInventory'
