@@ -95,6 +95,17 @@ async function binMain(): Promise<void> {
     runModelsResolve(parseModelsResolveArgv(argv.slice(2)))
     return
   }
+  // W-MCPPANEL-1（0.1.151 候）：`mcp inventory` / `mcp probe` 早拦截
+  // （models resolve 同形：先于 TUI 前向与 getCoreDependencies——契约红线
+  // 「inventory 不连接/spawn/枚活工具/触发 hook/写配置；probe 四前置拒绝
+  // 零进程零连接」；密钥经专用管道 fd 3，宿主 spawn stdio[3] 供钥）。其余
+  // `mcp` 形（list/get/add/remove/serve/...）维持现状（parse.ts/main.tsx
+  // 注册面承接，语义不变——契约显文 + §6a-3 headless-only 落钉）。
+  if (argv[0] === 'mcp' && (argv[1] === 'inventory' || argv[1] === 'probe')) {
+    const { dispatchMcpPanel } = await import('../cli/handlers/mcpPanel.js')
+    await dispatchMcpPanel(argv.slice(1))
+    return
+  }
   const isTuiInvocation =
     argv.length === 0 ||
     argv[0] === 'code' ||
