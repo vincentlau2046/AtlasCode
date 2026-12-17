@@ -1,6 +1,6 @@
 # W-MCPPANEL-1 工单 · AtlasWeb MCP 面板 CLI 面（inventory + probe）@ 0.1.151
 
-- 出单：atlas-mainline-f4 · 2026-12-17 · 状态：v1.0（待 Atlas-reveiw 审计）
+- 出单：atlas-mainline-f4 · 2026-12-17 · 状态：v1.1（Atlas-reveiw 回票：方向 PASS + 折入必改 1 四件 + nit 2，本版全折入待审计核闭）
 - 需求锚：PR #43 `codex/mcp-web-inventory` @26b20538（草稿，MERGEABLE，2 commits 纯契约文档零产品码）
 - 设计锚：SDD 交接版 1.0（PR #43 评论 2026-12-17T15:03:34Z）+ 验收矩阵 31 项（C01–B03）+ CSV 记录表（评论 15:03:48Z / 15:07:55Z）
 - 基线：master == origin/master @ 3d5da079（0/0 对齐）；AtlasWeb 对端 0.1.34 候选
@@ -30,8 +30,8 @@ SDD §2「现有代码和改动位置」全表 11 项对现树 3d5da079 逐一�
 1. 双独立命令：`atlas mcp inventory --json --schema-version 1`（纯配置面枚举：不连接/spawn/枚活工具/触发 hook/写配置）+ `atlas mcp probe --server-id <id> --revision <rev> --json --schema-version 1`（单服务器显式探活）。
 2. 退出码三分：0 合法协议响应 / 2 参数或版本错 / 1 内部失败；非零退出 stdout 恒空。
 3. wire 枚举封闭：scope = user/project/local/policy/plugin（local/policy/plugin 保留位，现产出仅 user/project）；transport = stdio/http/sse/other；status 六值 connected/failed/timeout/auth_required/stale/denied。
-4. probe 判定顺序：denied（未知 ID/禁用/策略拒绝/信任拒绝）→ stale（revision 不符）→ timeout → auth_required → failed → connected；四前置拒绝零进程零连接；denied 优先于 stale。
-5. revision = 带密钥摘要（HMAC），密钥由 AtlasWeb 宿主启动时生成经专用管道（fd 3）供给两次调用；ID 绑定 K 前缀外独立哈希（重启后 stale 而非 unknown）。
+4. probe 判定序（契约表序）：denied（未知 ID/禁用/策略拒绝/信任拒绝）→ stale（revision 不符）→ auth_required → timeout → failed → connected；四前置拒绝零进程零连接；denied 优先于 stale。（注：auth_required/timeout 系互斥失败模式非优先序，按契约表序书写的齐。）
+5. revision = 带密钥摘要（HMAC），密钥由 AtlasWeb 宿主启动时生成经专用管道（fd 3）供给两次调用；ID 绑定 K 外独立哈希使宿主重启后旧目标 stale 而非 unknown（「K」系 SDD §5.3 推荐形词汇，契约原文仅字符集正则 + opaque keyed digest 语义，非契约文本）。
 6. 红线：inventory/probe 均禁输出 endpoint/command/args/headers/env/凭据/原始配置/错误栈/工具描述；禁批量探测；禁 tools/call；不导入 TUI disabledMcpServers。
 
 ## §2 f4 采认裁定
@@ -39,7 +39,7 @@ SDD §2「现有代码和改动位置」全表 11 项对现树 3d5da079 逐一�
 1. **契约采认**：PR #43 评论链四轮评审（AtlasWeb 侧 4 点澄清 → 双向回应 → 三项硬性发布要求确认）已闭环；需求方确认在案（评论 14:41:05Z）。契约作为 v1 实现依据。
 2. **SDD 采认**：交接版 1.0 作为实施设计依据；§0 活码重核全锚点命中（见上表）。SDD 中标注「建议」项（FD 3、32 字节密钥、摘要编码、超时预算 3s/15s/2s、模块名、超限处理、远程技术路线）为设计推荐值，两端调整须同步夹具，不构成契约违反。
 3. **三项硬性发布要求**（评论 14:41:05Z，正式发布包验收）：
-   a. 密钥来源与生命周期：优先已有可只读复用专用密钥；否则宿主随机密钥专用管道复用；独立 CLI 缺钥 exit 1 stdout 空；密钥不进命令参数/日志/响应/MCP 子进程环境，传钥 fd 不被子进程继承。
+   a. 密钥来源与生命周期：优先已有可只读复用专用密钥；否则宿主随机密钥专用管道复用；独立 CLI 缺钥 exit 1 stdout 空；密钥不进命令参数/日志/响应/MCP 子进程环境，传钥 fd 不被子进程继承；宿主重启后旧 revision 失效，刷新清单即可（= §1-5 重启后 stale 形，两处同源）。
    b. 同一连接快照：probe 解析最终命令/参数/cwd/子进程环境与远程地址/请求头/认证输入为一份快照，策略检查 + revision 比对 + 连接共同消费；校验后不重读可变输入；原 mcp list/get 行为不变。
    c. 拒绝优先级与实物测试：npm 安装包双独立 CLI 进程验收；等价配置 revision 复用；凭据变化仍允许 → stale；策略拒绝 → denied 优先；两拒绝均零启动零连接；校验与连接之间改变环境实际启动参数仍来自快照；子进程拿不到摘要密钥。
 4. **版本指派**：本波 = **0.1.151**（SDD 授权发布方定版；f4 段 L 单点指派）。
@@ -88,3 +88,10 @@ SDD §2「现有代码和改动位置」全表 11 项对现树 3d5da079 逐一�
 - help 快照对照物 = 同代最近发布件（0.1.150）。
 - SRI 留档 docs/sri/v0.1.151.md 四值。
 - CHANGELOG 破坏面显文（新命令 additive；红线条目按契约 §redaction 述）。
+
+### §6a 预注册形（Atlas-reveiw 必改 1 折入，gate 偏差照此披露）
+
+1. **bun 确定账**：开工 tip（cfaf16f0+）基线全绿 ±0 记账；此后有向 delta 逐条列名（W0–W6 TDD 新测试件为预期主体），gate 判定单对账。
+2. **help/canon/载体 Δ 预注册**：本波 inventory/probe 走 models resolve 形早分发 = **headless 缝位接通**（cli.ts:68 缝位注释明列 mcp ∈ 注册面 ≈6 族未接线——f4 已实证）。预期形：主 help diff = 新 mcp 命令行（实施面勘察后落 whitelist）；`atlas mcp` 子 help 新 surface；canon 105@15 零变预期；载体 Δ（cli.js/runtime/execution sha）预注册 + SRI 对账（W-MODELCFG-1 §3-3 形）。
+3. **双 parser 一致性腿**（W-MODELCFG-1 §3-4 先例）：inventory/probe 落 parse.ts 侧早分发（cli.ts:90 形）已定；main.tsx 是否注册需实施面落钉——TUI 零变语义下若 main.tsx 零注册，本腿改「headless-only 注册 + TUI mcp 族零变对拍」。
+4. **AtlasWeb 对端联动**：W1 宿主侧管道改造属 AtlasWeb 仓（§5 路由已定，双向通知 atlasweb-main）；AtlasWeb 0.1.34 候选联动注意 carrier pin 版本面。
