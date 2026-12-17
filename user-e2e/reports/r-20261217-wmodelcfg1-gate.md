@@ -80,3 +80,4 @@
 - 修复路径（f4 裁定，0.1.149 ∈ 带内末版）：master 重 build → **发布件直验腿固化为段 L 门禁**（dist 特征字面 spot-check〔存活字面集：resolveModelConfigQuery / model-metadata-version——打包内联常量不作判据〕+ `models resolve` 实跑 rc=0 + `--version` 对拍 + `models --help` 子命令节）→ 双 org publish → round-trip + 直验全复验。0.1.148 双 org deprecate（不 unpublish，禁追溯纪律）。
 - **verification-instrument-traps ㉕（本 P0 教训入档）**：round-trip 恒等 ≠ 内容含落码；打包面必须 spot-check 特征字面 + 实跑腿——恒等类仪器只证自洽，不证内容。
 - 0.1.149 重发账：dist 18,283,309B / sha256 a53d8b41…（含字面 resolveModelConfigQuery ×2 + model-metadata-version ×4）；tgz bd286c7c…（内 cli.js = dist 本地恒等）；直验六腿全绿（rc=0 契约响应 / rc=2 坏版本 / help 子命令节 / M4 约束 rc=2 / --version 0.1.149）。
+- **0.1.149 发布完成（用户 2026-12-17 亲批「同意，尽快发布」后执行）**：双 org publish + 双 org deprecate 0.1.148；round-trip 全恒等 + 三层形直验全绿（tip 现建 cmp 逐字节 / 公开面实跑 rc=0 / build 时点声明）。四值留档 `docs/sri/v0.1.149.md`。主 SRI sha512-5bi3+g+K…；镜像 SRI sha512-DMitII/d…；cli.js 双 org 恒等 18,283,309B / a53d8b41…。
