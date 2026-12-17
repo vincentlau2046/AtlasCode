@@ -43,6 +43,9 @@ import {
   projectInventoryRows,
   projectInventoryResponse,
   MCP_INVENTORY_MAX_RESPONSE_BYTES,
+  // W-MCPPANEL-1 W3/W4：probe 前置判定 + runOne
+  resolveProbeDecision,
+  runProbeAgainstSnapshot,
 } from '../../mcp'
 import { getSettingsWithErrors } from '../../engine'
 import {
@@ -203,6 +206,13 @@ function panelInternalExit(fixedCode: string): never {
   process.exit(1)
 }
 
+/** probe 契约状态响应（恰一 JSON 对象 + newline；非 connected tools=[]）。 */
+function writeProbeResponse(status: string, tools: string[] = []): never {
+  const json = JSON.stringify({ schemaVersion: 1, status, tools }) + '\n'
+  process.stdout.write(json)
+  process.exit(0)
+}
+
 /**
  * bin 壳早分发入口（cli.ts models resolve 形同位）：argv 尾段 = 子命令 +
  * 选项。结算层级 = 参数错（exit 2）→ 密钥通道（exit 1）→ 输入读面
@@ -264,9 +274,29 @@ export async function dispatchMcpPanel(argvTail: string[]): Promise<void> {
       process.stdout.write(json)
       process.exit(0)
     }
-    // probe 前置判定 + runOne（W3/W4 接线：mcpProbe.resolveProbeDecision /
-    // runProbeAgainstSnapshot）
-    panelInternalExit('probe domain not wired')
+    // probe 前置判定（denied 优先于 stale；四前置拒绝零进程零连接）→
+    // ready 支 runOne（只消费快照 plan）→ 契约状态响应 rc 0
+    const index = buildInventoryIndex(
+      inputs.configs,
+      inputs.policy,
+      inputs.workspace,
+      key,
+    )
+    const entry = index.get(parsed.kind === 'probe' ? parsed.serverId : '')
+    const decision = resolveProbeDecision({
+      entry,
+      key,
+      providedRevision: parsed.kind === 'probe' ? parsed.revision : '',
+      policyInput: inputs.policy,
+    })
+    if (decision.status !== 'ready') {
+      writeProbeResponse(decision.status)
+    }
+    const run = await runProbeAgainstSnapshot(decision.plan)
+    writeProbeResponse(
+      run.status,
+      run.status === 'connected' ? run.tools : [],
+    )
   } finally {
     // 密钥擦除（SDD §4.1：摘要完成后 finally 擦除本地 Buffer；K 不留驻）
     key.fill(0)

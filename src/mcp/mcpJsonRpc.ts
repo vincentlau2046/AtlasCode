@@ -299,11 +299,15 @@ export function createMcpJsonRpcClient(
 }
 
 /** stdio spawn 面（旧 StdioClientTransport 构造面转写：spawn + 3 pipe +
- * client 绑 stdout/stdin；stderr 面返回给消费方挂 64MB cap handler）。 */
+ * client 绑 stdout/stdin；stderr 面返回给消费方挂 64MB cap handler）。
+ * W-MCPPANEL-1（0.1.151 候）W4：opts.cwd 显式 cwd 形——probe 快照支消费
+ * （S02：不重读 process.cwd）；旧调用不传 = undefined = 原语义（继承
+ * 进程 cwd，既有面零回归）。 */
 export function spawnMcpStdioClient(opts: {
   command: string
   args: string[]
   env: NodeJS.ProcessEnv
+  cwd?: string
 }): {
   client: McpJsonRpcClient
   child: ChildProcess
@@ -311,6 +315,7 @@ export function spawnMcpStdioClient(opts: {
 } {
   const child = spawn(opts.command, opts.args, {
     env: opts.env,
+    cwd: opts.cwd,
     stdio: ['pipe', 'pipe', 'pipe'],
   })
   const client = createMcpJsonRpcClient(

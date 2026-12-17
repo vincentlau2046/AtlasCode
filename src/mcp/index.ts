@@ -133,3 +133,30 @@ export {
   MCP_INVENTORY_MAX_NAME_CHARS,
   MCP_INVENTORY_MAX_RESPONSE_BYTES,
 } from './mcpInventory'
+
+// ── 单服务显式探活（mcpProbe.ts；W-MCPPANEL-1 0.1.151 候 W3/W4）──────
+export type {
+  McpProbePlanStdio,
+  McpProbePlanRemote,
+  McpProbePlanOther,
+  McpProbeTransportPlan,
+  McpProbePlan,
+  McpProbeDecision,
+  McpProbeFailureStatus,
+  ListToolsResult,
+  McpProbeRunResult,
+  McpProbeRunOptions,
+} from './mcpProbe'
+export {
+  resolveProbeDecision,
+  buildProbePlan,
+  mapProbeError,
+  listToolsStrict,
+  runProbeStdio,
+  runProbeAgainstSnapshot,
+  MCP_PROBE_TOTAL_BUDGET_MS,
+  MCP_PROBE_CLEANUP_BUDGET_MS,
+  MCP_PROBE_MAX_PAGES,
+  MCP_PROBE_MAX_TOOLS,
+  MCP_PROBE_MAX_TOOL_NAME_CHARS,
+} from './mcpProbe'
