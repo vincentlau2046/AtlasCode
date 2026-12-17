@@ -179,6 +179,10 @@ import {
   resolveDefaultRole,
   resolveModelRefStrict,
   toResponseFormat,
+  // W-ALLOWLIST-1：执行侧 availableModels 策略门（启动快照 + 首选拒绝终态）。
+  createModelPolicyGate,
+  ModelPolicyDeniedError,
+  type ModelPolicyGate,
   type ModelExecutionMetadata,
   type ModelProvider,
   type ModelRole,
@@ -1348,6 +1352,12 @@ export async function runHeadless(
   // modelToRole 别名直映射裁定（工单格 1 Main 采）：--model <alias> → role 直判
   // 该 alias + sessionModel 不 pin 别名字面（见 role 判定处）——免「role 仍判
   // 'small' 而 sessionModel 指不可解析字面」语义分叉。
+  // W-ALLOWLIST-1（工单 §3 配置读取时点，v1.2 精确化）：启动快照点位 = 本处
+  // （--settings/flag 合并已在 cli/entryInit.ts 落定、严格先于下方 strictModelRef
+  // 首次模型解析）。createModelPolicyGate 一次性冻结 availableModels + 三角色池
+  // 解析后 modelId 集（含 ATLAS_<ROLE>_MODEL 环境臂当时值）；判定输入后续不逐
+  // 请求重读。availableModels 未设 = undefined（全链零门 = 0.1.149 行为逐字）。
+  const modelPolicyGate: ModelPolicyGate | undefined = createModelPolicyGate()
   const strictModelRef: ModelRefStrictResolution | undefined = options.model
     ? resolveModelRefStrict(options.model)
     : undefined
@@ -1499,6 +1509,9 @@ export async function runHeadless(
     // 0.1.59 C 簇（CC 2.1.166）：--fallback-models（≤3 ref 有序表）真透传
     // 引擎链（queryAgentLoop 轮内 catch 消费；缺省 = 零行为变更）。
     fallbackModels: options.fallbackModels,
+    // W-ALLOWLIST-1：策略门注入（headless 车道显式；TUI 不经 runHeadless =
+    // 引擎/Provider 全消费点 undefined = 0.1.149 行为逐字，工单 §2-4/⑤）。
+    modelPolicyGate,
   })
   const { toolPermissionContext: initialTpc, tools, warnings } = bundle
   if (warnings.length > 0) {
@@ -2121,6 +2134,27 @@ export async function runHeadless(
   let teammateDrainRequested = 0
 
   try {
+    // W-ALLOWLIST-1（工单 §2-2）：生效主选拒绝不可绕行——显式引用（provider 形
+    // = strictModelRef.model；角色别名 = 该角色 getRoleModels 池头含 env 臂）、
+    // 生效默认（defaultRole 角色池头含 env 臂）被拒 → 首次推理前任务级终态
+    //（throw → catch 站点 errors 恰单元素 ["policy_denied"] + 非零退出），
+    // 即使池中还有允许项也不得偷换。检查点位在主 try 内 = catch 站点可写终态
+    //（strict fail-fast 块在 try 前走 process.exit 形，语义不同域）。
+    // 判定输入 = 启动快照门（上方 modelPolicyGate）；门未生效 = 零检查零行为
+    // 变更。主选不可解析 = 不拒（原 unknown_reference/池空错误路径保留）。
+    {
+      const effectivePrimary =
+        options.model
+          ? strictModelRef?.kind === 'provider'
+            ? strictModelRef.model
+            : strictModelRef?.kind === 'role'
+              ? resolveModel(getRoleModels(strictModelRef.role)[0] ?? '')
+              : undefined
+          : resolveModel(getRoleModels(role)[0] ?? '')
+      if (modelPolicyGate && effectivePrimary && !modelPolicyGate.isAllowed(effectivePrimary)) {
+        throw new ModelPolicyDeniedError()
+      }
+    }
     // ── AD-45 0.1.52 ③：--resume 重评消费支（挂起态 = 显式挂起标记门控）──
     // 正常会话 / 中轮 crash 悬空 tool_use / 已解决标记 = undefined → 零回归
     // （重评仅由本波挂起标记触发，crash 态不触发 = 工单零回归约束 3）。
@@ -2333,7 +2367,11 @@ export async function runHeadless(
         permission_denials: permissionDenials,
         session_id: sessionId,
         uuid: randomUUID(),
-        errors: [String(error)],
+        // W-ALLOWLIST-1（工单 §3 结果协议 v1.2）：策略拒绝 = errors 恰单元素
+        // ["policy_denied"]（禁 errors:[String(error)] 惯性带 raw message）；
+        // 其余错误面逐字不变。文案本体安全（ModelPolicyDeniedError 零白名单/
+        // 候选池/凭据/原始配置泄漏——文本模式安全原因同源）。
+        errors: error instanceof ModelPolicyDeniedError ? ['policy_denied'] : [String(error)],
         // W-MODELCFG-1（0.1.148 候）：error_during_execution 站点同形 opt-in
         // additive（契约「including execution failure results that reach the
         // terminal result path」；无 assistant 消息 → observedRefs []，
