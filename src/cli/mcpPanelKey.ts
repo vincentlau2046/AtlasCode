@@ -75,6 +75,7 @@ export async function readMcpPanelKey(
   // ── 句柄类型确认（SDD：先确认句柄类型再接管）───────────────────────
   let stat: import('node:fs').Stats
   try {
+    // eslint-disable-next-line custom-rules/no-sync-fs -- fd 3 验型须先于任何读面（继承 fd 非磁盘 I/O，无阻塞面；fs/promises 无 fstat 等价面）——W-MCPPANEL-1 段 L 残留正式重提（0.1.151 发布树 lint 4→3 还原，零产品 delta）
     stat = fstatSync(3)
   } catch {
     throw new McpPanelKeyError('channel-unavailable', 'mcp panel key fd 3 unavailable')
