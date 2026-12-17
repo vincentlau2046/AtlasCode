@@ -4,7 +4,18 @@
 启动时抓取本文件缓存展示，见 `src/tui/utils/releaseNotes.ts`）。
 版本纪律：`0.1.x` 内自主递增，跨 `0.2`/`1.0` 需产品裁定。
 
-## v0.1.150（2026-12-17）
+## v0.1.151（2026-12-18）
+
+**AtlasWeb MCP 面板 CLI 面**（W-MCPPANEL-1；契约 PR #43 @26b20538；工单 v1.2 @5d2cf551；判定单 `user-e2e/reports/r-20261218-wmcppanel1-gate.md`；canon 基线 6476/6 → 终账 6562/6，delta +86 恰新测试件，负控对拍 0 新红）。
+
+- **`atlas mcp inventory --json --schema-version 1`**：有效 MCP 声明只读清单（settings + cwd/.mcp.json，project 同名覆盖 user）——不连接、不 spawn、不枚活工具、不写配置；行白名单恰 6 字段（id/name/scope/transport/revision/enabled），禁输出命令/URL/headers/env/凭据。
+- **`atlas mcp probe --server-id <id> --revision <rev> --json --schema-version 1`**：单服务器显式探活（AtlasWeb 面板逐台确认后调用）——快照一次解析（最终命令/参数/cwd/env/远程地址/请求头/认证输入冻结），策略检查 + revision 比对 + 连接共同消费同一快照；status 六值 connected/failed/timeout/auth_required/stale/denied，四前置拒绝零进程零连接，denied 优先 stale；严格工具列举（分页/循环游标检测/严格数组校验），stdio 子进程 stdio 三专用流 + 显式 cwd + 幂等回收；远程 Streamable HTTP + 传统 SSE 手研隔离适配器（拒绝跨源重定向/凭据不转发）。
+- **密钥管线**：revision = 带密钥 HMAC 摘要；密钥经专用管道（fd 3）由 AtlasWeb 宿主提供、两次调用只读复用、用后擦除；独立 CLI 缺钥/协议不符 exit 1 stdout 恒空；密钥不进命令参数/日志/响应/MCP 子进程环境。
+- **接入形**：bin 壳早分发（models resolve 同形缝位），headless-only 注册——help 面零变化、TUI 零变、`mcp list/get` 语义零变、wire 枚举封闭。
+
+**破坏性变化（升级须知）**：无既有行为变化（新命令 additive）。但两条新命令**依赖 AtlasWeb 宿主密钥管道**：独立/人工直接调用将因缺专用管道密钥以 exit 1 退出（stdout 恒空）——这是设计内 fail-closed，非故障；面板场景由 AtlasWeb 0.1.34+ 宿主发起。
+
+
 
 **headless 白名单一致性波**（W-ALLOWLIST-1；工单 v1.2 @1d971166；判定单 `user-e2e/reports/r-20261217-wallowlist1-gate.md`；canon 基线 6454/6 → 终账 6470/6，delta 恰新单测件）。
 
