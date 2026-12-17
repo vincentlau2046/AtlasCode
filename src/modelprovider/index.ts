@@ -282,3 +282,11 @@ export {
   type ModelExecutionMetadata,
 } from './modelConfigEnums'
 export { resolveModelConfigQuery, isRefDisclosable } from './modelConfigQuery'
+export {
+  createModelPolicyGate,
+  collectPolicyRoleViews,
+  isAllowedByPolicyList,
+  ModelPolicyDeniedError,
+  type ModelPolicyGate,
+  type PolicyCheckEntry,
+} from './modelPolicyGate'

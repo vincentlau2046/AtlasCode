@@ -35,7 +35,6 @@
 import {
   MODEL_ROLES,
   getRoleConfig,
-  getRoleModel,
   getRoleModels,
   normalizeModelRefWithProviders,
   resolveDefaultRole,
@@ -45,6 +44,9 @@ import {
   type ResolvedModel,
 } from './roles'
 import { getEndpointConfigSource } from './roles'
+// W-ALLOWLIST-1：availableModels 判定核心单源（查询 isRefDisclosable 与执行
+// 侧 headless gate 同源；工单 §3「提取共享判定」条款）。
+import { collectPolicyRoleViews, isAllowedByPolicyList } from './modelPolicyGate'
 import type {
   ModelConfigChoice,
   ModelConfigCredentialStatus,
@@ -104,29 +106,23 @@ function layerOfSelection(
  * 未设 = 全放行；空数组 = 全禁；直配（modelId 或 canonical ref 小写直中）；
  * 角色别名通配（表内角色名放行该角色池任一成员）；入表别名展开命中
  * （表内角色别名解析出的池首 = 判定对象）。
+ *
+ * W-ALLOWLIST-1 重锚：匹配核心单源 = modelPolicyGate.isAllowedByPolicyList
+ * （执行侧 headless gate 同源；工单 §3「提取共享判定」条款）。本面保持
+ * 活读（每 CLI 调用一次 = 该进程启动视图）；行为逐字零变（单测
+ * modelConfigQuery.test.ts 全族为恒等锚）。
  */
 export function isRefDisclosable(resolved: ResolvedModel): boolean {
   const source = getEndpointConfigSource()
   const available = source.getAvailableModels?.()
   if (available === undefined) return true
-  if (available.length === 0) return false
-  const list = available.map(m => String(m).trim().toLowerCase())
-  const canonical = resolved.modelRef.trim().toLowerCase()
-  const modelId = resolved.modelId.trim().toLowerCase()
-  if (list.includes(canonical) || list.includes(modelId)) return true
-  for (const entry of list) {
-    if (!(MODEL_ROLES as readonly string[]).includes(entry)) continue
-    const role = entry as ModelRole
-    // 角色别名通配：判定对象 ∈ 该角色池（modelId 比对，tui 支②同形）
-    for (const ref of getRoleModels(role)) {
-      const r = resolveModel(ref)
-      if (r && r.modelId.trim().toLowerCase() === modelId) return true
-    }
-    // 入表别名展开（tui 支③b）：别名解析出的池首 = 判定对象
-    const head = getRoleModel(role)
-    if (head !== undefined && head.trim().toLowerCase() === modelId) return true
-  }
-  return false
+  const views = collectPolicyRoleViews()
+  return isAllowedByPolicyList(
+    { modelRef: resolved.modelRef, modelId: resolved.modelId },
+    available,
+    views.rolePoolModelIds,
+    views.rolePoolHeads,
+  )
 }
 
 /**

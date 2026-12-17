@@ -27,6 +27,8 @@ import { buildOpenAIParams } from './params'
 import { APIConnectionTimeoutError } from './types'
 import { LLM_TIMEOUT_CAP_MS, LLM_TIMEOUT_UNIT_WARN_THRESHOLD_MS } from './constants'
 import { isQuotaExhaustedMessage, parseToolSchemaRejectionError } from './modelErrors'
+import type { ModelPolicyGate } from './modelPolicyGate'
+import { ModelPolicyDeniedError } from './modelPolicyGate'
 
 export type ModelUsage = {
   input_tokens: number
@@ -472,6 +474,10 @@ export interface ModelProvider {
     thinkingConfig?: ThinkingConfig
     responseFormat?: unknown
     fallbackModel?: string
+    // W-ALLOWLIST-1：执行侧 availableModels 策略门（启动快照；headless 显式
+    // 注入，TUI 不传 = undefined = 0.1.149 行为逐字）。解析后、创建客户端和
+    // 推理前逐候选检查（工单 §3 modelprovider 行）。
+    modelPolicyGate?: ModelPolicyGate
     // 0.1.70 G-1（composing token 回归修，D-2a 切端断 per-token 事件流根修；
     // 逆转 §8.74.2「streaming chatStream 不入引擎面」裁定——per-token 事件现入
     // 引擎面，React-free 红线不破：纯数据回调不引 React）。per-token delta
@@ -596,6 +602,10 @@ export class OpenAIProvider implements ModelProvider {
     thinkingConfig?: ThinkingConfig
     responseFormat?: unknown
     fallbackModel?: string
+    // W-ALLOWLIST-1：执行侧 availableModels 策略门（启动快照；headless 显式
+    // 注入，TUI 不传 = undefined = 0.1.149 行为逐字）。解析后、创建客户端和
+    // 推理前逐候选检查（工单 §3 modelprovider 行）。
+    modelPolicyGate?: ModelPolicyGate
     onStreamDelta?: (delta: StreamDelta) => void
   }) {
     // 0.1.70 G-1：onStreamDelta 传入面 = 流式路径（per-token delta 转发，
@@ -603,8 +613,7 @@ export class OpenAIProvider implements ModelProvider {
     // （headless / 测试 fixture / 非 TUI 调用方恒等锚，零行为变更）。
     if (args.onStreamDelta) {
       return await this.chatWithDelta(args)
-    }
-    // 0.1.70 H-2（de-ant 核验守卫，零行为变更）：attemptRefs = settings 模型池
+    }    // 0.1.70 H-2（de-ant 核验守卫，零行为变更）：attemptRefs = settings 模型池
     // 水平轮询单一事实源（getRoleModels = modelRoles.<role>.models 池 + providers
     // 表 normalizeRef，零 anthropic 硬编码 ref 注入；fallbackModel 参数 = 用户显式
     // --fallback-model CLI 透传，非硬编码）。chatWithDelta（G-1）/ chatStream 同面。
@@ -625,6 +634,14 @@ export class OpenAIProvider implements ModelProvider {
       const entry = resolveModel(ref)
       if (!entry) {
         failures.push({ ref, code: 'unknown_reference', raw: `unknown provider/model reference: ${ref}` })
+        continue
+      }
+      // W-ALLOWLIST-1：策略门命中（白名单生效中且该候选被拒）→ 跳过该候选
+      // 记账推进（合法重试路径内的备用跳过语义，§2-2；不发起推理零请求）。
+      // 混合失败归因：真实 provider 故障类保持原记账，policy_denied 仅表该
+      // 候选被跳过（不写任务主因；文案零白名单/候选池/凭据泄漏）。
+      if (args.modelPolicyGate && !args.modelPolicyGate.isAllowed(entry)) {
+        failures.push({ ref, code: 'policy_denied', raw: 'model not permitted by availableModels policy' })
         continue
       }
       const client = getClientForEntry(entry)
@@ -764,6 +781,10 @@ export class OpenAIProvider implements ModelProvider {
     thinkingConfig?: ThinkingConfig
     responseFormat?: unknown
     fallbackModel?: string
+    // W-ALLOWLIST-1：执行侧 availableModels 策略门（启动快照；headless 显式
+    // 注入，TUI 不传 = undefined = 0.1.149 行为逐字）。解析后、创建客户端和
+    // 推理前逐候选检查（工单 §3 modelprovider 行）。
+    modelPolicyGate?: ModelPolicyGate
     onStreamDelta?: (delta: StreamDelta) => void
   }) {
     const refs = getRoleModels(args.role, args.sessionModel, args.fallbackModel)
@@ -784,6 +805,14 @@ export class OpenAIProvider implements ModelProvider {
       const entry = resolveModel(ref)
       if (!entry) {
         failures.push({ ref, code: 'unknown_reference', raw: `unknown provider/model reference: ${ref}` })
+        continue
+      }
+      // W-ALLOWLIST-1：策略门命中（白名单生效中且该候选被拒）→ 跳过该候选
+      // 记账推进（合法重试路径内的备用跳过语义，§2-2；不发起推理零请求）。
+      // 混合失败归因：真实 provider 故障类保持原记账，policy_denied 仅表该
+      // 候选被跳过（不写任务主因；文案零白名单/候选池/凭据泄漏）。
+      if (args.modelPolicyGate && !args.modelPolicyGate.isAllowed(entry)) {
+        failures.push({ ref, code: 'policy_denied', raw: 'model not permitted by availableModels policy' })
         continue
       }
       const client = getClientForEntry(entry)
@@ -887,6 +916,9 @@ export class OpenAIProvider implements ModelProvider {
     signal?: AbortSignal
     toolChoice?: any
     reasoningEffort?: string
+    // W-ALLOWLIST-1：执行侧策略门（同 chat/chatWithDelta；本面调用方缺省
+    // 不传 = undefined = 0.1.149 行为逐字）。
+    modelPolicyGate?: ModelPolicyGate
   }): AsyncGenerator<StreamEvent | Record<string, unknown>, void> {
     const refs = getRoleModels(args.role, args.sessionModel)
     if (refs.length === 0) {
@@ -906,6 +938,12 @@ export class OpenAIProvider implements ModelProvider {
       const entry = resolveModel(ref)
       if (!entry) {
         lastErr = new Error(`unknown provider/model reference: ${ref}`)
+        continue
+      }
+      // W-ALLOWLIST-1：策略门命中（同 chat/chatWithDelta 跳过语义；本面无
+      // failures 记账 → lastErr 承载安全文案，尾 error 事件原形产出）。
+      if (args.modelPolicyGate && !args.modelPolicyGate.isAllowed(entry)) {
+        lastErr = new ModelPolicyDeniedError()
         continue
       }
       const client = getClientForEntry(entry)
