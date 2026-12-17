@@ -4,6 +4,17 @@
 启动时抓取本文件缓存展示，见 `src/tui/utils/releaseNotes.ts`）。
 版本纪律：`0.1.x` 内自主递增，跨 `0.2`/`1.0` 需产品裁定。
 
+## v0.1.150（2026-12-17）
+
+**headless 白名单一致性波**（W-ALLOWLIST-1；工单 v1.2 @1d971166；判定单 `user-e2e/reports/r-20261217-wallowlist1-gate.md`；canon 基线 6454/6 → 终账 6470/6，delta 恰新单测件）。
+
+- **执行侧 availableModels 策略门**（查询/执行共享判定单源 `modelPolicyGate.ts`；启动快照——`--settings`/flag 合并后、首次模型解析前一次冻结）：headless 生效主选（显式 provider ref / 角色别名池头含 env 臂 / 默认角色池头含 env 臂）被拒 = 首次推理前任务级终态，`result.errors` 恰单元素 `["policy_denied"]` + 非零退出（rc 1），零推理请求。
+- **候选跳过语义**：请求内角色池与回合级 `--fallback-models` 的被拒候选跳过（推进游标防重复重试、零请求、不标 fallback used）；混合失败归因保留真实故障类（策略跳过不写成任务主因）。策略门独立于权限模式（bypass 两写法同判）。
+- **辅助推理通道同门**（provider 实例门）：compact/reactiveCompact/WebFetch 处理/goal 评估器/子代理/swarm inProcessRunner 六通道经 provider 单例统一过门（args 门优先 + 实例门兜底；TUI 进程恒不挂载 = 零行为变更）。
+- **TUI 全链零变**（裁决 4）；未配置 availableModels = 执行侧零门（0.1.149 行为逐字）。
+
+**破坏性变化（升级须知）**：已配置 `availableModels` 白名单的用户，headless 使用名单外模型的行为收紧——首选被拒直接失败（即使角色池中还有允许项也不偷换）；备用候选被拒减少可用重试；空表 `[]` 阻断全部 headless 推理。迁移：以 `atlas models resolve` 验证实际生效的默认/环境覆盖/角色池/备用引用后改选允许项；确需放行由配置管理者按权限调整，不自动扩表。详见 `docs/model-config-schema-v1.md` 边界 2。
+
 ## v0.1.149（2026-12-17）
 
 **0.1.148 重发布修复**（f4 实物核 P0 定谳：0.1.148 发布件为陈旧 dist——cherry-pick 后 master checkout 未重跑 build，`npm pack` 打包落码前 dist；判定单十二腿实跑形在发布件上全部不成立，dist 零本波字面）。
