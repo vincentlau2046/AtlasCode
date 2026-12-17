@@ -52,7 +52,7 @@ type ModelMetadata = {       // --model-metadata-version 1 opt-in，仅 stream-j
 | `Source=policy` | **产** | managed-settings（policySettings）供应 |
 | `ReasonCode=model_not_configured` | **产** | 角色无直配且池空 |
 | `ReasonCode=unknown_model` | **产** | 显式 ref / env 覆盖不可解析 |
-| `ReasonCode=policy_denied` | **产** | `availableModels` 披露门拒绝（显式选择策略面裁定，工单 §5；headless `--model` 无此门 = 已知差异，回票报备） |
+| `ReasonCode=policy_denied` | **产** | `availableModels` 披露门拒绝（显式选择策略面裁定，工单 §5；W-ALLOWLIST-1 @0.1.150 起 headless 执行侧同门：主选拒绝 = `result.errors` 恰单元素 `["policy_denied"]` + 非零退出，见下 §边界 2） |
 | `ReasonCode=workspace_untrusted` | 不产 | 现树无 workspace trust 机制（grep 零命中）；trust 落地后按契约接入 |
 | `ReasonCode=configuration_invalid` | 不产 | settings 解析错误不阻断（passthrough 透传面）；strict 校验落地后接入 |
 | `CredentialStatus=unverified` | **产** | 适用凭据存在且未验证（最小形裁定，2026-12-17） |
@@ -72,6 +72,6 @@ type ModelMetadata = {       // --model-metadata-version 1 opt-in，仅 stream-j
 ## 边界显文（回票报备项）
 
 1. **env 覆盖收窄池臂**：`ATLAS_<ROLE>_MODEL` 在场时该角色解析臂 = env ref 单臂（resolver 既有语义），choices 相应收窄。
-2. **availableModels 门 vs headless**：查询面按门过滤披露/拒绝 requested；headless `--model` 执行路径无此门（既有行为零变）。
+2. **availableModels 门 vs headless（W-ALLOWLIST-1 @0.1.150 修订）**：查询面按门过滤披露/拒绝 requested（0.1.148 起）；0.1.150 起 headless 执行侧同门——生效主选（显式 provider ref / 角色别名池头含 env 臂 / 默认角色池头含 env 臂）被拒 = 首次推理前任务级终态：stream-json `result` `subtype=error_during_execution`、`errors` 恰单元素 `["policy_denied"]`、进程非零退出（rc 1）；请求内角色池与回合级 fallback 的被拒候选跳过（推进游标、零请求、不标 fallback used）。TUI 全链零变（§2-4 裁决）；未配 availableModels = 执行侧零门（0.1.149 行为逐字）。
 3. **provider-only ref source**：不在任何角色池/直配位的 providers 表 ref，source 归 `user`（providers 表分层读端口缺席，保守归属；M6 登记）。
 4. **choices 直配臂**：直配 model 与池条目并集去重（直配角色可选）。
