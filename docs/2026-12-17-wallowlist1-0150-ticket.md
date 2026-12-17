@@ -1,8 +1,10 @@
 # W-ALLOWLIST-1 @0.1.150 | 模型查询与 headless 执行的白名单一致性
 
-2026-12-17 · v1.1 · **待 Atlas-reveiw 审计，未放行实施**
+2026-12-17 · v1.2 · **审计方向 PASS，候折入核对，未放行实施**
 
 v1.1（基于 v1.0 @83cbf28d）补充权限模式、配置时点、角色通配边界、验收和 PR 处置建议，供审计复核。
+
+**v1.2 折入账（2026-12-17，f4 按审计回票折入）**：审计方向 PASS + 折入必改 2 + 精确化 2 + 建议 2——① 必改 1 = 新增 §3a「确定账」（基线 ±0 + 有向 delta 通道逐条列名 + help 快照零 diff 预注册）；② 必改 2 = 场景 5 增补**表内家族别名执行腿**（availableModels=['premium'] 通配语义执行侧与查询同判）；③ 精确化 = 配置时点钉启动序具体位（--settings/flag 合并后、print.ts:1352 首次解析前）+ 缓存重置调用点名（resetSettingsCache）入判定单；④ 建议 = errors **恰单元素** `["policy_denied"]` 断言（防 errors:[String(error)] 惯性带 raw）+ 非零退出码逐场景显判 + 判定单披露各请求路径可达性表；⑤ 场景 2 池走预设注记（若 RED 实测 0.1.149 无角色池走行为则此腿改格「本波不引入池走（另案）」禁预填）。折入核对 = Atlas-reveiw。
 
 用户已裁决范围与错误格式。f4 负责工单、证据复核，Atlas-reveiw 先审计，Main 待审计通过后实施，e2e 跑全 gate。0.1.150 超出 pre-0150 授权范围，段 L 须用户重新亲署。工单不授权发布或对外通知。
 
@@ -36,11 +38,18 @@ v1.1（基于 v1.0 @83cbf28d）补充权限模式、配置时点、角色通配�
 | `src/engine/query/loop.ts`、`loopFallbackStore.ts` | 复数 `--fallback-models` 是回合级重试。候选先判定，再确认切换并记账。跳过拒绝项须推进游标，防止重复重试。store 只记录状态。 |
 | `src/tui/commands/model/model.tsx:122`、`src/tui/utils/model/` | 共享引擎显式区分 headless 调用上下文，避免进程全局开关污染 TUI。保留已有菜单过滤、手动拒绝及恢复回退逻辑。 |
 
-### 配置读取时点（v1.1 审计项）
+### 配置读取时点（v1.1 审计项；v1.2 精确化）
 
-采用每次 CLI 调用的启动快照。在工作区、信任、配置来源及环境覆盖生效后，首次模型选择前，固定该次判定所需的白名单、默认角色、角色映射、Provider 模型映射及相关环境值。查询的 choices、effectiveDefault、requested 共用本次视图。headless 主选与两类重试均按其自身启动视图解析并逐候选判定，不逐请求重读或混用不同版本。只限定模型选择相关输入，不修改全局缓存或 TUI 刷新语义。
+采用每次 CLI 调用的启动快照。快照时点 = **启动序中 `--settings`/flag 合并完成之后、`print.ts:1352` 首次模型解析之前**（判定单记 instrumentation 点）。在该点固定该次判定所需的白名单、默认角色、角色映射、Provider 模型映射及相关环境值。查询的 choices、effectiveDefault、requested 共用本次视图。headless 主选与两类重试均按其自身启动视图解析并逐候选判定，不逐请求重读或混用不同版本。只限定模型选择相关输入，不修改全局缓存或 TUI 刷新语义。
 
-查询与执行是独立进程。相同有效输入必须同判，执行启动时必须重新读取当时生效的配置，禁止沿用上次查询的放行结果。运行中改变白名单（包括撤销许可）在下一次调用生效，不承诺即时撤销。审计须核对 `src/engine/config/settings.ts:getInitialSettings` 的缓存重置与 `src/modelprovider/roles.ts` 直读环境变量路径，避免只固定白名单而角色池发生漂移。
+查询与执行是独立进程。相同有效输入必须同判，执行启动时必须重新读取当时生效的配置，禁止沿用上次查询的放行结果。运行中改变白名单（包括撤销许可）在下一次调用生效，不承诺即时撤销。审计须核对 `src/engine/config/settings.ts:getInitialSettings` 的缓存重置（**`resetSettingsCache` 调用点与时机入判定单**）与 `src/modelprovider/roles.ts` 直读环境变量路径，避免只固定白名单而角色池发生漂移。
+
+### §3a 确定账（v1.2 折入，照 W-DOC-1/W-MODELCFG-1 先例）
+
+- **基线**：开工时 master tip `bun run test` 全量先测后改，基线账（pass/fail/expect/tests·files）落判定单；终账 = 基线 ±0。
+- **有向 delta 通道**：新增共享判定单测、loopFallbackStore 跳过腿、print.ts 终态写腿、家族别名执行腿等新测试件——逐条列名报备，禁止无账 delta。
+- **help 快照预期**：本波零新 flag/零新子命令 → 主 help 与 0.1.149 发布件 **diff = 0** 预注册（仪器㉕教训：发布件直验腿照 §5-4 三层形）。
+- tsc / lint 既有账照先例。
 
 ### 混合失败归因提案（待审计确认）
 
@@ -48,7 +57,7 @@ A 已发请求并发生可重试的 Provider 故障，剩余 B 全被拒时，�
 
 ### 结果协议预注册
 
-策略拒绝的结构化终态恰一条，进程非零退出。以下仅展示关键字段，完整必填字段按现有 SDK schema 输出。
+策略拒绝的结构化终态恰一条，进程非零退出（**v1.2：退出码非零逐场景显判入腿断言**；`errors` **恰单元素** `["policy_denied"]`——防既有 `errors:[String(error)]` 惯性携带 raw message，断言锁形）。以下仅展示关键字段，完整必填字段按现有 SDK schema 输出。
 
 ```json
 {"type":"result","subtype":"error_during_execution","is_error":true,"errors":["policy_denied"]}
@@ -77,7 +86,8 @@ atlas -p ping --model provider/A --output-format stream-json --verbose
 | 2. 备用被拒 | 强制 A 可重试失败，B 禁止，C 允许。角色池及复数参数分别验证 A→C，B 零请求。单数参数另测 A→B 仅 A 实发。补全剩余全拒、不可重试、重复项及中断，核对 §3 归因和三态。 |
 | 3. 缺席 | 删除该键，与基线比对默认、显式、角色及两类重试路径的结果和请求序列。 |
 | 4. 空表 | 默认、显式、别名均拒绝，所有端点零请求。主选被拒而备用获准的对照见场景 1。 |
-| 5. 别名 | 角色映射到 A，分别通过角色名、裸 ID、规范引用验证允许和拒绝。覆盖角色池非首成员、同 ID 跨 provider、环境覆盖与可信/不可信项目配置。 |
+| 5. 别名 | 角色映射到 A，分别通过角色名、裸 ID、规范引用验证允许和拒绝。覆盖角色池非首成员、同 ID 跨 provider、环境覆盖与可信/不可信项目配置。**（v1.2）表内家族别名执行腿**：`availableModels: ['premium']` 形态下 premium 池成员放行、他池成员拒绝——执行侧通配语义与查询同判（aliases.ts:18-25 核心语义的执行面直证）。 |
+| 6. 场景 2 池走注记（v1.2） | 场景 2「角色池 A→C」预设 0.1.149 存在角色池失败重试走池行为——若 RED 阶段实测该走池不存在，此腿改格为「本波不引入池走（另案）」**禁预填**；RED/GREEN 自然暴露，判定单如实记。 |
 
 **查询与执行计数对照**　对每个可解析主选独立查询 requested 或 effectiveDefault，再以相同输入执行。查询阶段推理与 hooks 计数均为零。在健康端点上，查询策略拒绝集合 = 执行策略拒绝集合 = 零请求的主选集合，允许项须命中预期端点和模型。备用项仅统计由故障注入证明已走到的候选，逐项对照查询和请求轨迹，禁止把未走到的候选当作拒绝。不可解析项另测原错误。不能仅凭 choices 缺席或 observedRefs 为空判定。
 
@@ -96,7 +106,7 @@ atlas -p ping --model provider/A --output-format stream-json --verbose
 
 1. **Atlas-reveiw 先审**。逐条核对附录与 §2–4，重点查 §4 补充对照、撤销生效时点、两类重试覆盖、首选拒绝不可绕行、混合失败归因、TUI 隔离、结构化终态、脱敏和计数证据。回填审计人、日期、工单版本、结论、必改项及复核证据。必改项折入并复核通过后方可由 Main 落码。
 2. **Main 与 e2e**。先核对环境、脚本、基线产物和模拟端健康，再复现 RED、实施、跑全 gate。包含 Bun 全仓、tsc、lint 基线、help 快照、§4 全项、打包试装与 CLI、runtime/execution bundle 差异对账。监控真实报告和进程终态，停滞或缺件报警。
-3. **f4 复核**。判定单落 `user-e2e/reports/`，记录版本与散列、命令、脱敏配置、RED→GREEN 输出、逐模型计数、TUI 对照、全 gate 和实际产物复核。CHANGELOG、判定单及 `docs/sri/v0.1.150.md` 均显文破坏面与迁移方法。
+3. **f4 复核**。判定单落 `user-e2e/reports/`，记录版本与散列、命令、脱敏配置、RED→GREEN 输出、逐模型计数、TUI 对照、全 gate 和实际产物复核；**（v1.2）披露各请求路径可达性表**（§3 modelprovider 三点 + 其他发请求点排查结论——审计重点项）。CHANGELOG、判定单及 `docs/sri/v0.1.150.md` 均显文破坏面与迁移方法。
 4. **段 L**。全绿后单独报请用户亲署。获准发布后从官方 registry 分别拉取双组织指定版本，核对 SRI、包内 CLI 与运行时产物，干净安装后实跑 §4 核心查询、拒绝、允许、重试及协议对照，证据回填判定单。发布件直验通过后方可按授权通知 AtlasWeb。
 
 ### PR #41 / #42 处置建议
