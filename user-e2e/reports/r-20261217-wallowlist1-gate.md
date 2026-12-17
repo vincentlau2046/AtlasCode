@@ -51,9 +51,15 @@ mock provider：OpenAI 协议本地端，请求体 model 逐请求计数（JSON 
 
 RED 阶段实测：0.1.149 存在请求内角色池水平走（provider 循环）。**回合级 `--fallback-models` 表在 provider 池耗尽错误上不可达**（`isRetryableError` 不分类 `ModelPoolExhaustedError` 为可重试 → loop 轮内 catch 不触发 fallback 选择）——这是 0.1.149 既有可达性形状，非本波引入。按工单场景 6 条款：**本波不改变该触发条件（恒等保持）；回合级表的门语义已落（pickNextAllowedFallbackRef 先判定后切换），其触发面缺口属既有行为，另案登记**（f4 域裁定是否补触发条件——本波未授权改变重试语义）。
 
+**f4 裁定（2026-12-17 回票）**：采认如实记；**池耗尽不触发回合级 fallback 表 = 既有可达性形状，本波零改**。角色池内重试走池腿（a×3→b 跳过→c 命中）实测可达 ✓ 门语义在该面已直证。
+
+### §7-b 备登记（f4 裁定 ②）
+
+`isRetryableError` 对 `ModelPoolExhaustedError` 的分类属独立重试语义问题（与 allowlist 门正交）——回合级 `--fallback-models` 表的触发面缺口候维护波评估（本波授权面 = 门语义，非重试语义）。
+
 ### 辅助推理通道可达性表（工单 §3 + 自动安全审查 6 findings 处置）
 
-自动安全审查（commit 后台扫描）flag 6 项 ungated inference channel：runAgent 子代理链 / reactiveCompact summarize / print.ts compactDeps summarize / webFetchUtils 处理 / goalState 评估器 / swarm inProcessRunner。**处置 = provider 实例门**（a492e6fd）：`OpenAIProvider.instancePolicyGate` + `setModelPolicyGate`（接口可选槽），headless runHeadless 快照点位挂载、try/catch 公共尾卸载；上述全部通道经同一 provider 单例发请求 → 实例门统一封堵（args 门优先、实例门兜底）。TUI 进程恒不挂载 = 零行为变更；无模块级全局开关（工单 ⑤ 合规——上下文区分 = 进程边界 + 显式挂载点）。
+自动安全审查（commit 后台扫描）flag 6 项 ungated inference channel：runAgent 子代理链 / reactiveCompact summarize / print.ts compactDeps summarize / webFetchUtils 处理 / goalState 评估器 / swarm inProcessRunner。**处置 = provider 实例门**（a492e6fd）：`OpenAIProvider.instancePolicyGate` + `setModelPolicyGate`（接口可选槽），headless runHeadless 快照点位挂载、try/catch 公共尾卸载；上述全部通道经同一 provider 单例发请求 → 实例门统一封堵（args 门优先、实例门兜底）。TUI 进程恒不挂载 = 零行为变更；无模块级全局开关（工单 ⑤ 合规——上下文区分 = 进程边界 + 显式挂载点）。**挂载条件 = headless 进程判定形**：挂载点仅 runHeadless 快照点位（headless 车道独占入口），卸载点 try/catch 公共尾；TUI/查询进程全生命周期零挂载。**f4 裁定（2026-12-17 回票）**：采认第三形（provider 单例 attach）——六通道单点封堵 vs 逐调用点 thread 漏点风险（陷阱㉔同族：判据对象漏层）；args 门优先 + 实例门兜底 = 深度防御；裁决 4 隔离实测保持。
 
 ## 5. 判定单披露（工单 §3 精确化条款）
 
