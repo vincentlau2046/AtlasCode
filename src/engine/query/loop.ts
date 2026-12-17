@@ -61,7 +61,8 @@ import {
   type StreamDelta,
 } from '../../modelprovider'
 import type { LoopHooks } from '../hooks'
-import { nextFallbackRef, withTurnRecovery } from './turnRecovery'
+import { pickNextAllowedFallbackRef, withTurnRecovery } from './turnRecovery'
+import type { ModelPolicyGate } from '../../modelprovider'
 import { isCompactBoundaryMessage } from '../session'
 import {
   DEFAULT_MAX_GOAL_TURNS,
@@ -327,6 +328,14 @@ export interface AgentLoopDeps {
    */
   fallbackModels?: string[]
   /**
+   * W-ALLOWLIST-1 @0.1.150：执行侧 availableModels 策略门（启动快照形，
+   * headless runHeadless 组合根显式注入；TUI 车道不注入 = undefined =
+   * 0.1.149 行为逐字——无进程全局开关，工单 §2-4/⑤）。消费点 = chatArgs
+   * 透传 modelProvider.chat（请求内候选门）+ 本文件轮内 fallback 先判定
+   * 后切换（pickNextAllowedFallbackRef）。
+   */
+  modelPolicyGate?: ModelPolicyGate
+  /**
    * 0.1.63 P5（CC 演化 2.1.173→2.1.295）：后台任务状态查询谓词——评估器
    * 触发前置守卫。返回 true = 后台任务（LocalShellTask 族）运行中 → 评估器
    * 零调用（不提前触发，等终态）；返回 false = 终态 → 评估正常进行。
@@ -525,6 +534,8 @@ export async function queryOneRound(
     thinkingConfig: deps.thinkingConfig,
     responseFormat: deps.responseFormat,
     fallbackModel: deps.fallbackModel,
+    // W-ALLOWLIST-1：策略门透传（headless 注入面；undefined = 零行为变更）。
+    modelPolicyGate: deps.modelPolicyGate,
     // D-5b（S-4）：headless --effort 真消费透传（options.effortValue → reasoning_effort）。
     options:
       deps.effortValue !== undefined ? { effortValue: deps.effortValue } : undefined,
@@ -990,12 +1001,25 @@ export async function queryAgentLoop(
         // 死循环）。未配置面（fallbackModels 缺省）= nextFallbackRef 恒
         // undefined → 原样穿透（catch 原语义零变更）；全表耗尽（≤3 ref 全败）
         // = 末次错误穿透。
-        const nextRef = nextFallbackRef(deps.fallbackModels, triedFallbackRefs)
-        if (nextRef && shouldRetryModelError(err, deps.signal)) {
-          triedFallbackRefs.add(nextRef)
-          recordLoopFallbackUsed()
-          effectiveDeps = { ...deps, sessionModel: nextRef }
-          continue
+        // W-ALLOWLIST-1（工单 §2-2/§3 loop 行）：先判定后切换——策略门在场
+        // 时被拒候选跳过且 consumed 并入 triedFallbackRefs（推进游标防重复
+        // 重试）；首个过门候选钉为本回合 sessionModel 重跑。全表被拒/耗尽 =
+        // pinned undefined → 原始错误穿透（混合失败归因：A 真实故障类保留，
+        // 不把跳过写成主因）。gate 缺省（TUI/未配白名单）= nextFallbackRef
+        // 行为逐字恒等（pickNextAllowedFallbackRef 无门退化形）。
+        // recordLoopFallbackUsed 只在实发切换点位（跳过拒绝项不标 used）。
+        if (shouldRetryModelError(err, deps.signal)) {
+          const pick = pickNextAllowedFallbackRef(
+            deps.fallbackModels,
+            triedFallbackRefs,
+            deps.modelPolicyGate,
+          )
+          for (const consumed of pick.consumed) triedFallbackRefs.add(consumed)
+          if (pick.pinned) {
+            recordLoopFallbackUsed()
+            effectiveDeps = { ...deps, sessionModel: pick.pinned }
+            continue
+          }
         }
         // 0.1.63 P2/P3（CC 演化 2.1.173→2.1.295）：goal 跑动中错误恢复 +
         // 不可恢复自清除。turnRecovery/reactive-compact/fallback 全耗尽后穿透

@@ -26,6 +26,7 @@
  *   ⑤ AgentLoopDeps 组装（modelprovider 单例 + role 车道 + W3-3b 7 槽）
  */
 import { getModelProvider, type ModelRole } from '../modelprovider'
+import type { ModelPolicyGate } from '../modelprovider'
 import { getSessionId } from '../bootstrap'
 import type { HookRunOptions } from '../hooks'
 import type {
@@ -142,6 +143,12 @@ export interface AgentLoopDepsConfig {
    * 轮内 catch 消费；缺省 = 零行为变更，区别于单串 fallbackModel 的 in-request 池末位）。
    */
   fallbackModels?: string[]
+  /**
+   * W-ALLOWLIST-1 @0.1.150：执行侧 availableModels 策略门（启动快照形，
+   * headless runHeadless 显式注入；缺省 undefined = TUI / 未配白名单零行为
+   * 变更）。透传 AgentLoopDeps.modelPolicyGate。
+   */
+  modelPolicyGate?: ModelPolicyGate
 }
 
 /** loop 依赖装配产物（S-E2 A4）：权限上下文 + 模型可见工具池 + loop deps。 */
@@ -325,6 +332,8 @@ export async function createAgentLoopDeps(
     // 0.1.59 C 簇（CC 2.1.166）：--fallback-models（≤3 ref 有序表）透传
     // AgentLoopDeps.fallbackModels（queryAgentLoop 轮内 catch 消费）。
     fallbackModels: config.fallbackModels,
+    // W-ALLOWLIST-1：策略门透传（headless 注入面；undefined = 零行为变更）。
+    modelPolicyGate: config.modelPolicyGate,
     // 0.1.62 /goal C0-5（CC 2.1.139 works in -p）：headless -p 模式 goal 同语义
     // ——queryAgentLoop 共享面（零额外挂面），maxGoalTurns 经 args.context 透传
     // （DEFAULT_MAX_GOAL_TURNS 缺省兜底，loop 内消费）。goal 状态 = 模块级单例

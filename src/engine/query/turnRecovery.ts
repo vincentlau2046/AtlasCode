@@ -187,3 +187,37 @@ export function nextFallbackRef(
   }
   return undefined
 }
+
+/**
+ * W-ALLOWLIST-1 @0.1.150（工单 v1.2 §3 loop 行 / §2-2）：回合级 fallback 的
+ * 「策略门先判定后切换」纯选择面。
+ *
+ * 语义：沿 nextFallbackRef 序逐候选；每候选**先推进游标**（consumed 记账，
+ * 调用方并入 tried —— 被拒项防重复重试，工单「跳过拒绝项须推进游标」）；
+ * 策略门在场且候选被拒 → 跳过续扫；首个通过门（或门未生效/候选不可解析
+ * ——deniesRef 对不可解析 ref 恒 false，原 unknown_reference 路径保留）的
+ * 候选 = pinned。全表耗尽无 pinned = undefined（调用方穿透原始错误，不再
+ * 换 ref）。gate 缺省（TUI / 未配白名单）= 行为与 nextFallbackRef 逐字恒等。
+ * 纯函数零副作用（consumed 由调用方并入其 tried 集）。
+ */
+export function pickNextAllowedFallbackRef(
+  fallbackModels: readonly string[] | undefined,
+  tried: ReadonlySet<string>,
+  gate?: { deniesRef(ref: string): boolean },
+): { pinned: string | undefined; consumed: string[] } {
+  const consumed: string[] = []
+  if (!fallbackModels) return { pinned: undefined, consumed }
+  for (;;) {
+    let cand: string | undefined
+    for (const ref of fallbackModels) {
+      if (!tried.has(ref) && !consumed.includes(ref)) {
+        cand = ref
+        break
+      }
+    }
+    if (cand === undefined) return { pinned: undefined, consumed }
+    consumed.push(cand)
+    if (gate && gate.deniesRef(cand)) continue
+    return { pinned: cand, consumed }
+  }
+}
