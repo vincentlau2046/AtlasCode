@@ -74,3 +74,20 @@
 2. 段 L 全链：合 master → 重 build 全链 → 直验三层形（包内 cli.js vs tip 现建 cmp / 存活字面 spot-check〔resolveProbeDecision/createModelPolicyGate 恒等锚 + mcpPanel 新字面〕/ 公开面实跑 --version + mcp inventory rc 形）→ tag v0.1.151 双远端 → 双 org publish（--registry npmjs.org / --ignore-scripts）→ SRI docs/sri/v0.1.151.md（sha512）→ B02 干净安装实跑。
 3. AtlasWeb 联动：宿主侧管道改造（W1 宿主部分）+ W01–W03 真实面板 + carrier pin 版本面 → atlasweb-main 双向通知（段 L 单信号时发）。
 4. B03 双平台复验：Mac 侧参与（homemac，f4 协调）。
+
+## §9 f4 采认（2026-12-18）
+
+**采认：PASS，段 L 放行。** f4 独立核证（非转信 Main 数字，全自跑）：
+
+| 项 | f4 实证 |
+|---|---|
+| diff 形状 | 16 files（+3184 −2，含 gate md +76 → 码面 15 files +3108 −2；判定单 §1 旧数 +3112 −14 以 git 为准勘正） |
+| 零触碰 | parse.ts / main.tsx / tui/** / handlers/mcp.ts = 0 文件 ✓（help Δ=0 源级成立） |
+| tsc | 0 错 ✓（自跑） |
+| lint | 恰 3 既有 boundaries（replayPaging/session types）✓（自跑） |
+| test | 6562/6556 pass/6 fail（自跑）；fail 集 = 3 colorize-d4 SGR + 3 live-IFF ✓ |
+| 负控 | master@5d2cf551 同环境实跑：唯一 fail 恰同 6（本 checkout 计数 ×2 系 worktree 嵌套重复收集——master 唯一 6476 + wave 6562 = 13038 恰闭，delta +86 算术闭合）→ **0 新红定谳** |
+| build | rc 0，dist/cli.js 18,331,745 B ✓（自跑） |
+| 红线抽核 | env 仅快照构建面读取后冻结 ✓；key.fill(0) wipe ✓；四新源文件零 console ✓；子进程 spawn stdio ['pipe','pipe','pipe'] 显式 cwd（fd3 不继承）✓；inventory 行恰 6 白名单字段 ✓ |
+
+段 L 依判定单 §8 清单执行（f4 单点）：合 master → release commit（bump 0.1.151 + CHANGELOG 破坏面显文）→ 重建全链 → 直验三层形 → tag 双远端 → 双 org publish → SRI v0.1.151 → B02 干净安装 → AtlasWeb 单信号（经 Main）→ 实物核收尾。
