@@ -368,3 +368,457 @@ export function buildProviderSettingsReadResponse(
     roles,
   }
 }
+
+// ── update 请求校验（W3）──────────────────────────────────────────────
+// 冻结 schema §3 逐条：严格白名单 / D1 换址判据（scheme+host+port+path
+// 规范形）/ §2a-2 清空实算复验 / D3 整表替换 / §2a-4 决策表（策略锁结构
+// denied，普通用户声明可存——使用面由 D4 双 null + 推理门承担）。
+
+/** invalid 形（handler 面 exit 0 + status invalid；stdout 单对象）。 */
+export class ProviderSettingsInvalidError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'ProviderSettingsInvalidError'
+  }
+}
+
+/** denied 形（handler 面 exit 0 + status denied；零写）。 */
+export class ProviderSettingsDeniedError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'ProviderSettingsDeniedError'
+  }
+}
+
+/** 规范端点同一性（§2a-3）：scheme+host+port（默认端口剥离）+path（尾斜杠
+ * 剥离，根路径保留）；userinfo/query/fragment 永不为比较基（read 已 null）。 */
+export function endpointIdentity(url: string): string | null {
+  try {
+    const u = new URL(url)
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null
+    let port = u.port
+    if (
+      (u.protocol === 'http:' && u.port === '80') ||
+      (u.protocol === 'https:' && u.port === '443')
+    ) {
+      port = ''
+    }
+    let path = u.pathname.replace(/\/+$/, '')
+    if (path === '') path = '/'
+    return `${u.protocol}//${u.hostname.toLowerCase()}${port ? ':' + port : ''}${path}`
+  } catch {
+    return null
+  }
+}
+
+interface UpdateCredential {
+  operation: 'keep' | 'replace'
+  value?: string
+}
+
+export interface UpdateProviderRequest {
+  id: string
+  baseUrl?: string
+  protocol?: string
+  models?: string[]
+  credential?: UpdateCredential
+}
+
+export interface UpdateRoleRequest {
+  id: string
+  ref: string | null
+}
+
+export interface ProviderSettingsUpdateRequest {
+  revision: string
+  provider?: UpdateProviderRequest
+  roles?: UpdateRoleRequest[]
+}
+
+const UPDATE_ROLE_IDS = ['premium', 'fast', 'small'] as const
+
+function assertPlainObject(v: unknown, what: string): Record<string, unknown> {
+  if (v === null || typeof v !== 'object' || Array.isArray(v)) {
+    throw new ProviderSettingsInvalidError(`${what} must be an object`)
+  }
+  return v as Record<string, unknown>
+}
+
+/** 严格白名单 schema 解析（未知/不可编辑字段/形状越界 → invalid）。 */
+export function parseUpdateRequest(raw: unknown): ProviderSettingsUpdateRequest {
+  const root = assertPlainObject(raw, 'request')
+  const allowedRoot = new Set(['revision', 'provider', 'roles'])
+  for (const k of Object.keys(root)) {
+    if (!allowedRoot.has(k)) {
+      throw new ProviderSettingsInvalidError(`unknown field '${k}'`)
+    }
+  }
+  const revision = root['revision']
+  if (typeof revision !== 'string' || revision.length === 0) {
+    throw new ProviderSettingsInvalidError('revision must be a non-empty string')
+  }
+  const hasProvider = root['provider'] !== undefined
+  const hasRoles = root['roles'] !== undefined
+  if (!hasProvider && !hasRoles) {
+    throw new ProviderSettingsInvalidError('empty change (provider and roles both absent)')
+  }
+  let provider: UpdateProviderRequest | undefined
+  if (hasProvider) {
+    const p = assertPlainObject(root['provider'], 'provider')
+    const id = p['id']
+    if (typeof id !== 'string' || id.length === 0 || id.length > 128) {
+      throw new ProviderSettingsInvalidError('provider.id must be a non-empty string')
+    }
+    const allowedProvider = new Set(['id', 'baseUrl', 'protocol', 'models', 'credential'])
+    for (const k of Object.keys(p)) {
+      if (!allowedProvider.has(k)) {
+        throw new ProviderSettingsInvalidError(`unknown provider field '${k}'`)
+      }
+    }
+    provider = { id }
+    if (p['baseUrl'] !== undefined) {
+      // §2a-1：显式 null 钉 invalid（Provider 不可无端点）
+      if (p['baseUrl'] === null || typeof p['baseUrl'] !== 'string') {
+        throw new ProviderSettingsInvalidError('provider.baseUrl must be a string (null is invalid)')
+      }
+      provider.baseUrl = p['baseUrl']
+    }
+    if (p['protocol'] !== undefined) {
+      if (p['protocol'] === null || typeof p['protocol'] !== 'string') {
+        throw new ProviderSettingsInvalidError('provider.protocol must be a string')
+      }
+      provider.protocol = p['protocol']
+    }
+    if (p['models'] !== undefined) {
+      if (!Array.isArray(p['models'])) {
+        throw new ProviderSettingsInvalidError('provider.models must be an array')
+      }
+      const ids: string[] = []
+      for (const m of p['models']) {
+        if (typeof m !== 'string' || m.length === 0 || m.length > 256) {
+          throw new ProviderSettingsInvalidError('provider.models entries must be non-empty strings')
+        }
+        if (ids.includes(m)) {
+          throw new ProviderSettingsInvalidError(`duplicate model id '${m}'`)
+        }
+        ids.push(m)
+      }
+      provider.models = ids
+    }
+    if (p['credential'] !== undefined) {
+      const c = assertPlainObject(p['credential'], 'provider.credential')
+      const op = c['operation']
+      if (op === 'keep') {
+        if (Object.keys(c).length !== 1) {
+          throw new ProviderSettingsInvalidError('credential keep takes no value')
+        }
+        provider.credential = { operation: 'keep' }
+      } else if (op === 'replace') {
+        const value = c['value']
+        if (Object.keys(c).length !== 2 || typeof value !== 'string' || value.length === 0) {
+          throw new ProviderSettingsInvalidError('credential replace requires non-empty value')
+        }
+        provider.credential = { operation: 'replace', value }
+      } else {
+        // null / 删除 / 其他 operation 均 invalid
+        throw new ProviderSettingsInvalidError(
+          'credential must be {"operation":"keep"} or {"operation":"replace","value":...}',
+        )
+      }
+    }
+  }
+  let roles: UpdateRoleRequest[] | undefined
+  if (hasRoles) {
+    if (!Array.isArray(root['roles'])) {
+      throw new ProviderSettingsInvalidError('roles must be an array')
+    }
+    const seen = new Set<string>()
+    roles = []
+    for (const r of root['roles']) {
+      const ro = assertPlainObject(r, 'roles entry')
+      const allowedRole = new Set(['id', 'ref'])
+      for (const k of Object.keys(ro)) {
+        if (!allowedRole.has(k)) {
+          throw new ProviderSettingsInvalidError(`unknown role field '${k}'`)
+        }
+      }
+      const id = ro['id']
+      if (typeof id !== 'string' || !(UPDATE_ROLE_IDS as readonly string[]).includes(id)) {
+        throw new ProviderSettingsInvalidError(`unknown role id '${String(id)}'`)
+      }
+      if (seen.has(id)) {
+        throw new ProviderSettingsInvalidError(`duplicate role '${id}'`)
+      }
+      seen.add(id)
+      const ref = ro['ref']
+      if (ref !== null && typeof ref !== 'string') {
+        throw new ProviderSettingsInvalidError('role.ref must be a string or null')
+      }
+      if (typeof ref === 'string' && !ref.includes('/')) {
+        throw new ProviderSettingsInvalidError(`role.ref '${ref}' must be provider/model form`)
+      }
+      roles.push({ id: id as (typeof UPDATE_ROLE_IDS)[number], ref: ref as string | null })
+    }
+  }
+  return { revision, provider, roles }
+}
+
+/**
+ * 组合变更到最新用户层快照（纯函数；返回最终态供校验）。保留未知属性、
+ * 未触及角色、模型元数据（D3 同 ID 保原元数据 / 新 ID 引擎默认构造）。
+ * D1/§2a-2 判据在此抛 DeniedError；形状/引用面错误抛 InvalidError。
+ */
+export function applyUpdateRequest(
+  userSettings: Record<string, unknown>,
+  request: ProviderSettingsUpdateRequest,
+): Record<string, unknown> {
+  const next = structuredClone(userSettings) as Record<string, unknown>
+  const providersRaw = next['providers']
+  const providers: Record<string, unknown> =
+    providersRaw && typeof providersRaw === 'object' && !Array.isArray(providersRaw)
+      ? { ...(providersRaw as Record<string, unknown>) }
+      : {}
+  const rolesRaw = next['modelRoles']
+  const roles: Record<string, unknown> =
+    rolesRaw && typeof rolesRaw === 'object' && !Array.isArray(rolesRaw)
+      ? { ...(rolesRaw as Record<string, unknown>) }
+      : {}
+
+  // ── provider upsert ─────────────────────────────────────────────────
+  if (request.provider) {
+    const req = request.provider
+    const existingRaw = providers[req.id]
+    if (existingRaw !== undefined) {
+      if (existingRaw === null || typeof existingRaw !== 'object' || Array.isArray(existingRaw)) {
+        throw new ProviderSettingsCorruptionError(`provider '${req.id}' is not an object`)
+      }
+    }
+    const existing = (existingRaw ?? {}) as Record<string, unknown>
+    const isNew = existingRaw === undefined
+    const updated = { ...existing }
+    // 端点
+    if (req.baseUrl !== undefined) {
+      updated['baseURL'] = req.baseUrl
+    }
+    if (req.protocol !== undefined) {
+      updated['api'] = req.protocol
+    }
+    // D1：已有密钥 + 规范端点变化 → 仅 replace（keep/省略 denied）
+    const existingBaseUrl = existing['baseURL']
+    const finalBaseUrl = updated['baseURL']
+    const hasKey =
+      typeof existing['apiKey'] === 'string' && (existing['apiKey'] as string).length > 0
+    if (
+      !isNew &&
+      hasKey &&
+      req.baseUrl !== undefined &&
+      typeof existingBaseUrl === 'string' &&
+      typeof finalBaseUrl === 'string'
+    ) {
+      const before = endpointIdentity(existingBaseUrl)
+      const after = endpointIdentity(finalBaseUrl)
+      if (before !== null && after !== null && before !== after) {
+        const op = req.credential?.operation
+        if (op !== 'replace') {
+          throw new ProviderSettingsDeniedError(
+            'endpoint change with existing key requires credential replace (D1)',
+          )
+        }
+      }
+    }
+    // 凭据
+    if (req.credential?.operation === 'replace') {
+      updated['apiKey'] = req.credential.value
+    }
+    // 模型表（D3：提供 = 有序整表替换；同 ID 保原元数据；新 ID 引擎默认构造）
+    if (req.models !== undefined) {
+      const oldModels = Array.isArray(existing['models'])
+        ? (existing['models'] as unknown[])
+        : []
+      const oldById = new Map<string, Record<string, unknown>>()
+      for (const m of oldModels) {
+        if (m && typeof m === 'object' && typeof (m as Record<string, unknown>)['id'] === 'string') {
+          oldById.set((m as Record<string, unknown>)['id'] as string, m as Record<string, unknown>)
+        }
+      }
+      if (req.models.length === 0) {
+        throw new ProviderSettingsInvalidError('provider.models must not be empty (final state)')
+      }
+      updated['models'] = req.models.map((id) =>
+        oldById.get(id) ? structuredClone(oldById.get(id)!) : { id, name: id },
+      )
+    }
+    // 新建完整性：baseUrl + protocol + models 必须齐
+    if (isNew) {
+      const missing: string[] = []
+      if (typeof updated['baseURL'] !== 'string' || (updated['baseURL'] as string).length === 0) missing.push('baseUrl')
+      if (typeof updated['api'] !== 'string' || (updated['api'] as string).length === 0) missing.push('protocol')
+      if (!Array.isArray(updated['models']) || (updated['models'] as unknown[]).length === 0) missing.push('models')
+      if (missing.length > 0) {
+        throw new ProviderSettingsInvalidError(
+          `new provider requires ${missing.join(', ')}`,
+        )
+      }
+    }
+    providers[req.id] = updated
+    next['providers'] = providers
+  }
+
+  // ── roles ───────────────────────────────────────────────────────────
+  if (request.roles) {
+    for (const roleReq of request.roles) {
+      const roleSettingRaw = roles[roleReq.id]
+      const roleSetting: Record<string, unknown> =
+        roleSettingRaw && typeof roleSettingRaw === 'object' && !Array.isArray(roleSettingRaw)
+          ? { ...(roleSettingRaw as Record<string, unknown>) }
+          : {}
+      if (roleReq.ref === null) {
+        // D2 / §2a-2：清空两表示（直配 model + 池首），单成员池连带删池；
+        // 多成员池 denied；清空后实算 configuredRef 仍非 null = 虚化 denied
+        delete roleSetting['model']
+        const pool = Array.isArray(roleSetting['models'])
+          ? (roleSetting['models'] as unknown[]).filter(
+              (e) =>
+                (typeof e === 'string' && e.length > 0) ||
+                (e && typeof e === 'object' && typeof (e as Record<string, unknown>)['model'] === 'string'),
+            )
+          : []
+        if (pool.length > 1) {
+          throw new ProviderSettingsDeniedError(
+            'clearing a multi-member role pool would lose backup configuration (D2)',
+          )
+        }
+        if (pool.length === 1) {
+          delete roleSetting['models'] // 单成员池连带移除池本身
+        }
+        roles[roleReq.id] = roleSetting
+        // 实算复验：清空后 configuredRef 必须为 null（含池首回退路径）
+        const recomputed = userConfiguredRefFor(
+          { modelRoles: roles } as Record<string, unknown>,
+          roleReq.id as ModelRole,
+        )
+        if (recomputed !== null) {
+          throw new ProviderSettingsDeniedError(
+            `clearing role '${roleReq.id}' leaves a resolvable mapping (U05 hollow clear)`,
+          )
+        }
+        // 空对象则连带删角色键（不留 {} 壳）
+        if (Object.keys(roleSetting).length === 0) {
+          delete roles[roleReq.id]
+        } else {
+          roles[roleReq.id] = roleSetting
+        }
+      } else {
+        // 非空 ref = 用户首选：直配 model + 池首对齐（去重保序保元数据）
+        const ref = roleReq.ref
+        roleSetting['model'] = ref
+        const pool = Array.isArray(roleSetting['models'])
+          ? (roleSetting['models'] as unknown[]).map((e) => structuredClone(e))
+          : []
+        const entryForm = { model: ref }
+        const withoutRef = pool.filter((e) => {
+          const m =
+            typeof e === 'string'
+              ? e
+              : e && typeof e === 'object'
+                ? (e as Record<string, unknown>)['model']
+                : undefined
+          return m !== ref
+        })
+        roleSetting['models'] = [entryForm, ...withoutRef]
+        roles[roleReq.id] = roleSetting
+      }
+    }
+    next['modelRoles'] = roles
+  }
+
+  // ── 最终态校验：引用存在性（provider 存在 + 模型成员）────────────────
+  validateFinalReferences(next)
+  return next
+}
+
+/** 最终态悬空引用校验（D3：新增/变更后所有既有映射的 ref 必须可解析）。 */
+export function validateFinalReferences(finalSettings: Record<string, unknown>): void {
+  const providersRaw = finalSettings['providers']
+  const providers: Record<string, unknown> =
+    providersRaw && typeof providersRaw === 'object' ? (providersRaw as Record<string, unknown>) : {}
+  const providerExists = (p: string) =>
+    providers[p] !== undefined && typeof providers[p] === 'object'
+  const modelMember = (p: string, m: string): boolean => {
+    const cfg = providers[p] as Record<string, unknown> | undefined
+    if (!cfg || !Array.isArray(cfg['models'])) return false
+    return (cfg['models'] as unknown[]).some(
+      (e) => e && typeof e === 'object' && (e as Record<string, unknown>)['id'] === m,
+    )
+  }
+  const rolesRaw = finalSettings['modelRoles']
+  const roles: Record<string, unknown> =
+    rolesRaw && typeof rolesRaw === 'object' ? (rolesRaw as Record<string, unknown>) : {}
+  for (const [role, rs] of Object.entries(roles)) {
+    if (!rs || typeof rs !== 'object' || Array.isArray(rs)) {
+      throw new ProviderSettingsCorruptionError(`role '${role}' is not an object`)
+    }
+    const setting = rs as Record<string, unknown>
+    const refs: string[] = []
+    if (typeof setting['model'] === 'string') refs.push(setting['model'])
+    if (Array.isArray(setting['models'])) {
+      for (const e of setting['models']) {
+        const m =
+          typeof e === 'string'
+            ? e
+            : e && typeof e === 'object'
+              ? (e as Record<string, unknown>)['model']
+              : undefined
+        if (typeof m === 'string') refs.push(m)
+      }
+    }
+    for (const ref of refs) {
+      const slash = ref.indexOf('/')
+      const p = ref.slice(0, slash)
+      const m = ref.slice(slash + 1)
+      if (!providerExists(p) || !modelMember(p, m)) {
+        throw new ProviderSettingsInvalidError(
+          `role '${role}' references unknown model '${ref}' (dangling after change)`,
+        )
+      }
+    }
+  }
+}
+
+/**
+ * 策略锁结构判定（§2a-4 决策表）：policy 层锁定同目标（受管端点覆盖 /
+ * 受管角色映射供应选定值）→ denied（存储面拒绝只打「锁结构」；普通用户
+ * 声明可存，使用面由 D4 双 null + 推理门承担）。
+ */
+export function assertPolicyLocksAllow(
+  request: ProviderSettingsUpdateRequest,
+  policySettings: Record<string, unknown> | undefined,
+): void {
+  if (!policySettings) return
+  if (request.provider) {
+    const polProviders = policySettings['providers']
+    if (
+      polProviders &&
+      typeof polProviders === 'object' &&
+      (polProviders as Record<string, unknown>)[request.provider.id] !== undefined
+    ) {
+      throw new ProviderSettingsDeniedError(
+        `provider '${request.provider.id}' is managed by policy layer (U06)`,
+      )
+    }
+  }
+  if (request.roles) {
+    const polRoles = policySettings['modelRoles']
+    for (const roleReq of request.roles) {
+      if (
+        polRoles &&
+        typeof polRoles === 'object' &&
+        (polRoles as Record<string, unknown>)[roleReq.id] !== undefined
+      ) {
+        throw new ProviderSettingsDeniedError(
+          `role '${roleReq.id}' is managed by policy layer (U06)`,
+        )
+      }
+    }
+  }
+}

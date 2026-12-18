@@ -30,7 +30,15 @@
  * getFsImplementation()（两入口既有抽象，mock-fs 单测兼容）。
  */
 import { basename, dirname, join, resolve } from 'path'
-import { chmodSync, closeSync, fsyncSync, openSync } from 'node:fs'
+import {
+  chmodSync,
+  closeSync,
+  fsyncSync,
+  openSync,
+  renameSync,
+  unlinkSync,
+  writeSync,
+} from 'node:fs'
 import { lockSync } from '../../../engine'
 import { getFsImplementation } from '../../../shared'
 
@@ -62,14 +70,50 @@ function lockDisabledByEnv(): boolean {
   return process.env['ATLAS_SETTINGS_WRITE_LOCK'] === 'off'
 }
 
-/** 锁目标规范形：父目录 realpath（经 fsImpl；不存在回落 resolve 形）。 */
-function canonicalSettingsTarget(filePath: string): string {
+/**
+ * 单次解析同一性（安全审查 ③：锁/读/写绑同一稳定目标身份）：
+ * 符号链接 write-through 解析一次（v1 兼容既有行为——settings 位于用户
+ * 自有配置目录，同用户威胁模型；跨界拒绝登记 gate 判定单）；目标目录
+ * realpath 消化路径别名；目标文件缺失 = 目录别名形（首次建档支持）。
+ */
+export interface SettingsWriteTarget {
+  /** 锁身份（规范目标路径——proper-lockfile 在其上加 .lock 目录锁）。 */
+  lockIdentity: string
+  /** 发布目标（符号链接已解析；rename 落点）。 */
+  target: string
+  /** staging 目录（= 发布目标所属目录——pathname 替换不能改道提交）。 */
+  stageDir: string
+  /** 已存在文件的原 mode（absent = 新档，发布前 0600）。 */
+  preMode?: number
+}
+
+export function resolveSettingsWriteTarget(filePath: string): SettingsWriteTarget {
   const fs = getFsImplementation()
-  const dir = resolve(dirname(filePath))
+  const abs = resolve(filePath)
+  let target = abs
   try {
-    return join(fs.realpathSync(dir), basename(filePath))
+    if (fs.lstatSync(abs).isSymbolicLink()) target = resolve(fs.realpathSync(abs))
   } catch {
-    return join(dir, basename(filePath))
+    // ENOENT 首次建档（或虚拟路径）
+  }
+  let preMode: number | undefined
+  try {
+    preMode = fs.statSync(target).mode & 0o777
+  } catch {
+    // ENOENT
+  }
+  const dir = resolve(dirname(target))
+  let canonicalDir = dir
+  try {
+    canonicalDir = resolve(fs.realpathSync(dir))
+  } catch {
+    // 目录未建（调用方先 mkdir；虚拟路径回落 resolve 形）
+  }
+  return {
+    lockIdentity: join(canonicalDir, basename(target)),
+    target,
+    stageDir: canonicalDir,
+    preMode,
   }
 }
 
@@ -98,7 +142,7 @@ export function withSettingsWriteLockSync<T>(
   if (lockDisabledByEnv()) {
     return fn()
   }
-  const canonical = canonicalSettingsTarget(filePath)
+  const { lockIdentity } = resolveSettingsWriteTarget(filePath)
   const staleMs = opts.staleMs ?? SETTINGS_WRITE_LOCK_STALE_MS
   const stepMs = opts.stepMs ?? SETTINGS_WRITE_LOCK_STEP_MS
   const budgetMs = opts.waitBudgetMs ?? SETTINGS_WRITE_LOCK_WAIT_BUDGET_MS
@@ -106,7 +150,7 @@ export function withSettingsWriteLockSync<T>(
   let release: (() => void) | undefined
   for (;;) {
     try {
-      release = lockSync(canonical, {
+      release = lockSync(lockIdentity, {
         realpath: false, // 目标文件可不存在（首次建档）；目录别名已由 canonical 消化
         stale: staleMs,
       })
@@ -134,39 +178,29 @@ export function withSettingsWriteLockSync<T>(
 }
 
 /**
- * 原子替换写（同目录临时件 → rename；文件面经 getFsImplementation〔shared
- * 抽象，mock-fs 单测兼容〕；fsync/chmod 为 best-effort 直 fd）。替换前失败：
- * 原件不变 + 临时件清理。符号链接 write-through。
- * 权限：新文件 best-effort chmod 0600（含 apiKey 面收紧，SDD §5「不得放宽
- * 密钥文件权限」）；已存在文件 best-effort 保原 mode——抽象面无 chmod，
- * 直 fd 实现于真 fs（mock/虚拟路径静默跳过）。
+ * 原子替换写（安全审查 ①②③ 采纳形）：staging 于发布目标所属目录；真 fs
+ * 快路径 = 独占创建 0600 临时件 → 完整写入 → fsync → **发布前 chmod 落
+ * 权限**（目标 mode 或新档 0600——内容可见面永不宽于终态权限）→ rename；
+* mock/虚拟路径回落抽象面（writeFileSync + renameSync，chmod/fsync 静默
+ * 跳过）。替换前失败：原件不变 + 临时件清理。真失败（EACCES/EEXIST 等）
+ * 直接上抛（fail-closed）。EACCES 注入腿原件保持不变。
  */
 export function atomicWriteFileSync(filePath: string, content: string): void {
   const fs = getFsImplementation()
-  const dir = resolve(dirname(filePath))
-  const base = basename(filePath)
-  fs.mkdirSync(dir) // 调用方（两入口）已先建目录；此处幂等兜底
-  // 目标形（符号链接 write-through；缺失 = 普通路径新档）
-  let target = resolve(filePath)
-  let preMode: number | undefined
-  try {
-    if (fs.lstatSync(target).isSymbolicLink()) target = fs.realpathSync(target)
-  } catch {
-    // ENOENT 首次建档
-  }
-  try {
-    preMode = fs.statSync(target).mode & 0o777
-  } catch {
-    // ENOENT
-  }
+  const { target, stageDir, preMode } = resolveSettingsWriteTarget(filePath)
+  fs.mkdirSync(stageDir)
+  const mode = preMode ?? 0o600
   const tmp = join(
-    dir,
-    `.${base}.tmp-${process.pid}-${Math.random().toString(16).slice(2, 14)}`,
+    stageDir,
+    `.${basename(target)}.tmp-${process.pid}-${Math.random().toString(16).slice(2, 14)}`,
   )
+  // ── 真 fs 快路径（独占 0600 + fsync + 预发布 chmod + rename）──────────
+  const realResult = atomicWriteReal(tmp, target, content, mode, stageDir)
+  if (realResult === 'committed') return
+  // ── 抽象面回落（mock/虚拟路径）──────────────────────────────────────
   try {
     fs.writeFileSync(tmp, content)
   } catch (error) {
-    // 替换前失败：清临时件 + 原件不变
     try {
       fs.unlinkSync(tmp)
     } catch {
@@ -184,22 +218,55 @@ export function atomicWriteFileSync(filePath: string, content: string): void {
     }
     throw error
   }
-  // 权限 best-effort（真 fs；mock/虚拟路径抛错静默跳过）
+}
+
+/** 真 fs 快路径返回：committed = 已提交；fallback = 虚拟路径回落；其余上抛。 */
+function atomicWriteReal(
+  tmp: string,
+  target: string,
+  content: string,
+  mode: number,
+  stageDir: string,
+): 'committed' | 'fallback' {
   try {
-    chmodSync(target, preMode ?? 0o600)
-  } catch {
-    /* 抽象面无 chmod / 虚拟路径 */
-  }
-  // 目录 fsync（best-effort 直 fd；mock/虚拟路径 ENOENT = 静默跳过——
-  // rename 已原子，fsync 仅掉电窗口收窄）
-  try {
-    const dfd = openSync(dir, 'r')
+    const fd = openSync(tmp, 'wx', 0o600) // 独占创建即受限权限（审查 ①）
     try {
-      fsyncSync(dfd)
+      const buf = Buffer.from(content, 'utf8')
+      let written = 0
+      while (written < buf.length) {
+        written += writeSync(fd, buf, written, buf.length - written)
+      }
+      fsyncSync(fd)
     } finally {
-      closeSync(dfd)
+      closeSync(fd)
     }
-  } catch {
-    // 平台不支持目录 fsync / 虚拟路径 = 可接受
+    // 发布前落终态权限（内容可见面永不宽于终态——审查 ①）
+    chmodSync(tmp, mode)
+    renameSync(tmp, target)
+    // 目录 fsync best-effort（rename 已原子；掉电窗口收窄）
+    try {
+      const dfd = openSync(stageDir, 'r')
+      try {
+        fsyncSync(dfd)
+      } finally {
+        closeSync(dfd)
+      }
+    } catch {
+      /* 平台不支持 = 可接受 */
+    }
+    return 'committed'
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException | null)?.code
+    if (code === 'ENOENT') {
+      // 真 fs 上目录已建而 ENOENT = 虚拟/受限命名空间（mock-fs）→ 抽象面回落
+      return 'fallback'
+    }
+    // 真失败（EACCES 只读目录 / EEXIST 碰撞 / ENOSPC…）：清临时件上抛
+    try {
+      unlinkSync(tmp)
+    } catch {
+      /* 幂等 */
+    }
+    throw error
   }
 }

@@ -20,10 +20,24 @@
 
 import {
   ProviderSettingsCorruptionError,
+  ProviderSettingsDeniedError,
+  ProviderSettingsInvalidError,
+  applyUpdateRequest,
+  assertPolicyLocksAllow,
   buildProviderSettingsReadResponse,
+  computeProviderSettingsRevision,
+  parseUpdateRequest,
+  sameRevision,
 } from '../providerSettingsCore'
 import { Fd3KeyError, readFd3Key } from '../fd3Key'
-import { getSettingsWithErrors } from '../../engine'
+import {
+  atomicWriteFileSync,
+  getSettingsFilePathForSource,
+  getSettingsForSource,
+  getSettingsWithErrors,
+  withSettingsWriteLockSync,
+} from '../../engine'
+import { getFsImplementation } from '../../shared'
 
 export type ProviderSettingsCommand =
   | 'settings-read'
@@ -114,10 +128,212 @@ export async function dispatchProviderSettings(argvTail: string[]): Promise<void
       runProviderSettingsRead(key)
       return
     }
-    // W3/W4 段落位前占位（gate 前全支齐；本形非发布面）。
+    if (parsed.command === 'settings-update') {
+      await runProviderSettingsUpdate(key)
+      return
+    }
+    // settings-test（W4 段落位前占位；gate 前全支齐）。
     providerSettingsInternalError('command not available in this build segment')
   } finally {
     key.fill(0)
+  }
+}
+
+// ── stdin 有界读取（D5/C05：≤256 KiB + 总时限 5s + 单 JSON 对象 + EOF）──
+
+const PS_STDIN_MAX_BYTES = 256 * 1024
+const PS_STDIN_TIMEOUT_MS = 5_000
+
+/**
+ * 严格 stdin 读取：字节上限 / 总时限 / EOF 必达。超限/超时 → null（handler
+ * 映射 invalid，零写零请求）；EOF 后严格 UTF-8 + 单 JSON 对象 → 解析失败
+ * 抛 ProviderSettingsInvalidError（invalid）。
+ */
+async function readBoundedStdinJson(): Promise<unknown | null> {
+  const chunks: Buffer[] = []
+  let total = 0
+  let over = false
+  let done = false
+  const deadline = new Promise<never>((_, reject) => {
+    const timer = setTimeout(() => {
+      done = true
+      reject(new Error('stdin deadline'))
+    }, PS_STDIN_TIMEOUT_MS)
+    timer.unref?.()
+  })
+  const collect = new Promise<void>((resolve) => {
+    // bun 坑：setEncoding(null) 不回落 Buffer——'data' 事件仍以字符串投递。
+    // 用 latin1（字节 1:1 映射）读入，再按 latin1 还原 Buffer，保 UTF-8 字节精确。
+    process.stdin.setEncoding('latin1')
+    process.stdin.on('data', (c: Buffer | string) => {
+      if (done) return
+      const buf = typeof c === 'string' ? Buffer.from(c, 'latin1') : c
+      total += buf.length
+      if (total > PS_STDIN_MAX_BYTES) {
+        over = true
+        done = true
+        process.stdin.destroy()
+        resolve()
+        return
+      }
+      chunks.push(buf)
+    })
+    process.stdin.on('end', () => {
+      if (!done) {
+        done = true
+        resolve()
+      }
+    })
+    process.stdin.on('error', () => {
+      if (!done) {
+        done = true
+        resolve()
+      }
+    })
+    // 无 EOF 防挂：不 resume 挂起流，靠 deadline 兜底
+    process.stdin.resume()
+  })
+  try {
+    await Promise.race([collect, deadline])
+  } catch {
+    return null // 超时（无 EOF）→ invalid
+  }
+  if (over) return null
+  if (!done) return null
+  const buf = Buffer.concat(chunks)
+  let text: string
+  try {
+    const dec = new TextDecoder('utf-8', { fatal: true })
+    text = dec.decode(buf)
+  } catch {
+    throw new ProviderSettingsInvalidError('stdin is not valid UTF-8')
+  }
+  if (text.trim().length === 0) {
+    throw new ProviderSettingsInvalidError('stdin is empty')
+  }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    throw new ProviderSettingsInvalidError('stdin is not a single JSON object')
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new ProviderSettingsInvalidError('stdin must be a JSON object')
+  }
+  return parsed
+}
+
+// ── settings-update 支（W3）────────────────────────────────────────────
+
+function writeUpdateStatus(status: 'ok' | 'conflict' | 'invalid' | 'denied'): never {
+  process.stdout.write(JSON.stringify({ schemaVersion: 1, status }) + '\n')
+  process.exit(0)
+}
+
+/** 用户层 settings 文件路径（engine 解析；写锁与原子替换同规范目标）。 */
+function userSettingsFilePath(): string | undefined {
+  try {
+    return getSettingsFilePathForSource('userSettings')
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * settings-update 本体（SDD §3 时序 + §5 事务；冻结 schema §3）：
+ * stdin 严格解析（invalid）→ 锁内绕缓存重读 + revision 比较（conflict，
+ * content+mtime 双不变）→ 策略锁结构（denied）→ 组合变更 + 最终态校验
+ * （invalid/denied）→ 原子替换写 → ok（宿主重读）。
+ */
+async function runProviderSettingsUpdate(key: Buffer): Promise<void> {
+  let raw: unknown
+  try {
+    raw = await readBoundedStdinJson()
+  } catch (error) {
+    if (error instanceof ProviderSettingsInvalidError) {
+      writeUpdateStatus('invalid')
+    }
+    providerSettingsInternalError('stdin read failed')
+  }
+  if (raw === null) {
+    writeUpdateStatus('invalid') // 超限 / 无 EOF 超时（零写零请求）
+  }
+  let request: ReturnType<typeof parseUpdateRequest>
+  try {
+    request = parseUpdateRequest(raw)
+  } catch (error) {
+    if (error instanceof ProviderSettingsInvalidError) {
+      writeUpdateStatus('invalid')
+    }
+    providerSettingsInternalError('stdin read failed')
+  }
+
+  const filePath = userSettingsFilePath()
+  if (!filePath) {
+    providerSettingsInternalError('user settings path unavailable')
+  }
+  const fs = getFsImplementation()
+
+  try {
+    const outcome = withSettingsWriteLockSync(
+      filePath,
+      (): 'ok' | 'conflict' | 'denied' => {
+        // 锁内绕缓存重读原文件（SDD §5.2；禁以空对象覆盖——解析失败 = 冲突面）
+        let text: string | undefined
+        try {
+          // eslint-disable-next-line custom-rules/no-sync-fs -- 锁内同步重读为事务语义本体（withSettingsWriteLockSync 同步签名；async 读会破锁内比较-写原子窗），fd/文件为已持锁目标非无锁磁盘 I/O
+          text = fs.readFileSync(filePath, { encoding: 'utf-8' })
+        } catch {
+          text = undefined // ENOENT = 首次建档（空用户层）
+        }
+        let latest: Record<string, unknown> = {}
+        if (text !== undefined) {
+          try {
+            const parsed = JSON.parse(text) as unknown
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              latest = parsed as Record<string, unknown>
+            } else {
+              return 'conflict' // 文件损坏/被改 → 宿主重读判定
+            }
+          } catch {
+            return 'conflict' // JSON 语法坏 → 冲突（禁伪造）
+          }
+        }
+        // revision 比较（恒定时间；不符 = conflict，content+mtime 双不变）
+        const latestRevision = computeProviderSettingsRevision(key, latest)
+        if (!sameRevision(request.revision, latestRevision)) {
+          return 'conflict'
+        }
+        // 策略锁结构（决策表；policy 层只读面）
+        let policySettings: Record<string, unknown> | undefined
+        try {
+          policySettings = getSettingsForSource('policySettings') as
+            | Record<string, unknown>
+            | undefined
+        } catch {
+          policySettings = undefined
+        }
+        assertPolicyLocksAllow(request, policySettings)
+        // 组合变更 + 最终态校验（invalid/denied 判据在 applyUpdateRequest）
+        const finalSettings = applyUpdateRequest(latest, request)
+        // 原子替换写（同锁内；替换前失败保原件）
+        atomicWriteFileSync(
+          filePath,
+          JSON.stringify(finalSettings, null, 2) + '\n',
+        )
+        return 'ok'
+      },
+    )
+    writeUpdateStatus(outcome)
+  } catch (error) {
+    if (error instanceof ProviderSettingsInvalidError) {
+      writeUpdateStatus('invalid')
+    }
+    if (error instanceof ProviderSettingsDeniedError) {
+      writeUpdateStatus('denied')
+    }
+    // SettingsWriteLockError / 文件 IO 失败 = 内部失败（exit 1 stdout 空）
+    providerSettingsInternalError('update failed')
   }
 }
 
