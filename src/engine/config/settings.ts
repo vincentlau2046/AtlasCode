@@ -453,7 +453,7 @@ export function updateSettingsForSource(
     if (!existingSettings) {
       let content: string | null = null
       try {
-        content = fs.readFileSync(filePath, { encoding: 'utf-8' })
+        content = fs.readFileSync(resolved.target, { encoding: 'utf-8' })
       } catch (e) {
         if (!isENOENT(e)) {
           throw e

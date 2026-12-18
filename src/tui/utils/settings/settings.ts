@@ -449,7 +449,7 @@ export function updateSettingsForSource(
     if (!existingSettings) {
       let content: string | null = null
       try {
-        content = readFileSync(filePath)
+        content = readFileSync(resolved.target)
       } catch (e) {
         if (!isENOENT(e)) {
           throw e

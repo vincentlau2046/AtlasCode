@@ -97,18 +97,21 @@ export function resolveSettingsWriteTarget(filePath: string): SettingsWriteTarge
   } catch {
     // ENOENT 首次建档（或虚拟路径）
   }
-  let preMode: number | undefined
-  try {
-    preMode = fs.statSync(target).mode & 0o777
-  } catch {
-    // ENOENT
-  }
   const dir = resolve(dirname(target))
   let canonicalDir = dir
   try {
     canonicalDir = resolve(fs.realpathSync(dir))
   } catch {
     // 目录未建（调用方先 mkdir；虚拟路径回落 resolve 形）
+  }
+  // 发布目标归一到 canonical 目录（审查 #4：锁身份/读/发布/单一 canonical
+  // 目的地——目录别名下不再保留原别名路径作为发布落点）
+  target = join(canonicalDir, basename(target))
+  let preMode: number | undefined
+  try {
+    preMode = fs.statSync(target).mode & 0o777
+  } catch {
+    // ENOENT
   }
   return {
     lockIdentity: join(canonicalDir, basename(target)),
@@ -148,6 +151,12 @@ export function withSettingsWriteLockSync<T>(
   if (lockDisabledByEnv()) {
     return fn(resolvedTarget)
   }
+  // 虚拟后端跳锁（mock/虚拟命名空间无跨进程共享状态，proper-lockfile 真 fs
+  // 锁在虚拟路径上不可行且无语义——isVirtualBackend 显式判定，非测试专用
+  // 逃生门；真 fs 路径恒上锁）
+  if (isVirtualBackend(resolvedTarget.stageDir)) {
+    return fn(resolvedTarget)
+  }
   const { lockIdentity } = resolvedTarget
   const staleMs = opts.staleMs ?? SETTINGS_WRITE_LOCK_STALE_MS
   const stepMs = opts.stepMs ?? SETTINGS_WRITE_LOCK_STEP_MS
@@ -173,6 +182,14 @@ export function withSettingsWriteLockSync<T>(
     }
   }
   try {
+    // 权限快照锁内刷新（审查 #5：preMode 解析于等锁前——等锁窗内目标可被
+    // 换 mode；持锁后重读实际发布目标的当前 mode，凭据面永不放宽发布）
+    try {
+      resolvedTarget.preMode =
+        statSync(resolvedTarget.target).mode & 0o777
+    } catch {
+      resolvedTarget.preMode = undefined // ENOENT 首次建档
+    }
     return fn(resolvedTarget)
   } finally {
     try {

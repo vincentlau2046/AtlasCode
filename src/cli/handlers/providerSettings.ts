@@ -435,6 +435,11 @@ async function runProviderSettingsTest(key: Buffer): Promise<void> {
   }
   const fs = getFsImplementation()
 
+  // restricted 模式拒测（审查 ②轮 #1：与 update 同 C9-2 守卫——受限面零请求）
+  if (isSettingsSourceIgnoredInRestricted('userSettings')) {
+    writeUpdateStatus('denied')
+  }
+
   // 快照（只读零锁零临时件；SDD §6 前置序）——仅确认缺失 = 空用户层，
   // 其他读失败 = 内部失败（fail-closed，禁当作空层放行）
   let latest: Record<string, unknown> = {}
@@ -471,10 +476,16 @@ async function runProviderSettingsTest(key: Buffer): Promise<void> {
     }
     providerSettingsInternalError('target resolution failed')
   }
-  // 策略锁（denied 零请求；读取异常 = 内部失败 fail-closed）
-  const policySettings = getSettingsForSource('policySettings') as
-    | Record<string, unknown>
-    | undefined
+  // 策略锁（denied 零请求；审查 ②轮 #2 fail-closed——policy 读取/解析异常
+  // 上抛即内部失败零请求，禁以 undefined 静默放行）
+  let policySettings: Record<string, unknown> | undefined
+  try {
+    policySettings = getSettingsForSource('policySettings') as
+      | Record<string, unknown>
+      | undefined
+  } catch {
+    providerSettingsInternalError('policy evaluation failed')
+  }
   assertTestPolicyAllows(policySettings, request.providerId)
 
   // ── 单目标一次传输（10s 总时限；redirect:'error' 禁跟随）──────────────
