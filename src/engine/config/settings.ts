@@ -442,7 +442,7 @@ export function updateSettingsForSource(
     //（SDD §5；写者清点单 53 文件经本入口透传受益——read-modify-write 全体
     // 在锁内进行，锁内 getSettingsForSourceUncached 即「绕缓存重读」语义；
     // 与 TUI 副本 updateSettingsForSource 同锁同规范目标路径）。
-    const writeResult = withSettingsWriteLockSync(filePath, (): { error: Error | null } => {
+    const writeResult = withSettingsWriteLockSync(filePath, (resolved): { error: Error | null } => {
     // Try to get existing settings with validation. Bypass the per-source
     // cache — mergeWith below mutates its target (including nested refs),
     // and mutating the cached object would leak unpersisted state if the
@@ -504,10 +504,12 @@ export function updateSettingsForSource(
       },
     )
 
-    // 原子替换写（同目录临时件 fsync → rename；替换前失败保原件——W2）
+    // 原子替换写（同目录临时件 fsync → rename；替换前失败保原件——W2；
+    // 写目标 = 锁内单次解析回执 resolved.target——审查 ③ 单一身份）
     atomicWriteFileSync(
-      filePath,
+      resolved.target,
       JSON.stringify(updatedSettings, null, 2) + '\n',
+      resolved,
     )
 
     // Invalidate the session cache since settings have been updated

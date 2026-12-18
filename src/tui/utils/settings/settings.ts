@@ -438,7 +438,7 @@ export function updateSettingsForSource(
     // W-PROVIDERSETTINGS-1（0.1.152 候 W2）：跨进程写锁 + 原子替换收口
     //（SDD §5；与 engine updateSettingsForSource 同锁同规范目标路径——
     // 长驻 TUI 热缓存写与 CLI/向导写互斥，锁内 uncached 重读防陈旧覆盖）。
-    const writeResult = withSettingsWriteLockSync(filePath, (): { error: Error | null } => {
+    const writeResult = withSettingsWriteLockSync(filePath, (resolved): { error: Error | null } => {
     // Try to get existing settings with validation. Bypass the per-source
     // cache — mergeWith below mutates its target (including nested refs),
     // and mutating the cached object would leak unpersisted state if the
@@ -505,8 +505,9 @@ export function updateSettingsForSource(
 
     // 原子替换写（同目录临时件 fsync → rename；替换前失败保原件——W2）
     atomicWriteFileSync(
-      filePath,
+      resolved.target,
       jsonStringify(updatedSettings, null, 2) + '\n',
+      resolved,
     )
 
     // Invalidate the session cache since settings have been updated

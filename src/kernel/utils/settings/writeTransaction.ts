@@ -36,6 +36,7 @@ import {
   fsyncSync,
   openSync,
   renameSync,
+  statSync,
   unlinkSync,
   writeSync,
 } from 'node:fs'
@@ -133,16 +134,21 @@ function sleepSync(ms: number): void {
 /**
  * settings 写锁（同步形——两入口 updateSettingsForSource 均为同步签名，
  * 53 文件调用面透传零改写）。fn 在锁内执行；异常路径 finally 释放。
+ * 单次解析（安全审查 ③ 复核形）：锁/读/写绑同一已解析目标——fn 接收
+ * resolved（锁身份 = 发布目标 = staging 目录三元一体），调用方以
+ * resolved.target 读写，禁再以原路径二次解析（TOCTOU 窗收窄到
+ * 同用户威胁模型外的父目录置换，gate 判定单披露）。
  */
 export function withSettingsWriteLockSync<T>(
   filePath: string,
-  fn: () => T,
+  fn: (resolved: SettingsWriteTarget) => T,
   opts: SettingsWriteLockOptions = {},
 ): T {
+  const resolvedTarget = resolveSettingsWriteTarget(filePath)
   if (lockDisabledByEnv()) {
-    return fn()
+    return fn(resolvedTarget)
   }
-  const { lockIdentity } = resolveSettingsWriteTarget(filePath)
+  const { lockIdentity } = resolvedTarget
   const staleMs = opts.staleMs ?? SETTINGS_WRITE_LOCK_STALE_MS
   const stepMs = opts.stepMs ?? SETTINGS_WRITE_LOCK_STEP_MS
   const budgetMs = opts.waitBudgetMs ?? SETTINGS_WRITE_LOCK_WAIT_BUDGET_MS
@@ -167,7 +173,7 @@ export function withSettingsWriteLockSync<T>(
     }
   }
   try {
-    return fn()
+    return fn(resolvedTarget)
   } finally {
     try {
       release()
@@ -178,26 +184,34 @@ export function withSettingsWriteLockSync<T>(
 }
 
 /**
- * 原子替换写（安全审查 ①②③ 采纳形）：staging 于发布目标所属目录；真 fs
- * 快路径 = 独占创建 0600 临时件 → 完整写入 → fsync → **发布前 chmod 落
- * 权限**（目标 mode 或新档 0600——内容可见面永不宽于终态权限）→ rename；
-* mock/虚拟路径回落抽象面（writeFileSync + renameSync，chmod/fsync 静默
- * 跳过）。替换前失败：原件不变 + 临时件清理。真失败（EACCES/EEXIST 等）
- * 直接上抛（fail-closed）。EACCES 注入腿原件保持不变。
+ * 原子替换写（安全审查 ①②③④ 采纳形）：staging 于发布目标所属目录；后端
+ * 显式选择（审查 ④——禁以写入 ENOENT 推断虚拟性）：真 fs 认得 stageDir =
+ * 真 fs 快路径（独占创建 0600 临时件 → 完整写入 → fsync → **发布前 chmod
+ * 落权限** → rename；任何错误含 ENOENT 一律真失败上抛）；真 fs 不认得而
+ * 抽象面（mock/虚拟实现）认得 = 虚拟后端（writeFileSync + renameSync，
+ * chmod/fsync 静默跳过）。两后端替换前失败均保原件清临时件（fail-closed）。
+ * 已解析目标可经第三参直传（审查 ③——调用方以 withSettingsWriteLockSync
+ * 回执的 resolved.target 调用，禁二次解析）。
  */
-export function atomicWriteFileSync(filePath: string, content: string): void {
+export function atomicWriteFileSync(
+  filePath: string,
+  content: string,
+  resolved?: SettingsWriteTarget,
+): void {
   const fs = getFsImplementation()
-  const { target, stageDir, preMode } = resolveSettingsWriteTarget(filePath)
+  const { target, stageDir, preMode } = resolved ?? resolveSettingsWriteTarget(filePath)
   fs.mkdirSync(stageDir)
   const mode = preMode ?? 0o600
   const tmp = join(
     stageDir,
     `.${basename(target)}.tmp-${process.pid}-${Math.random().toString(16).slice(2, 14)}`,
   )
-  // ── 真 fs 快路径（独占 0600 + fsync + 预发布 chmod + rename）──────────
-  const realResult = atomicWriteReal(tmp, target, content, mode, stageDir)
-  if (realResult === 'committed') return
-  // ── 抽象面回落（mock/虚拟路径）──────────────────────────────────────
+  // ── 后端显式选择（审查 ④）────────────────────────────────────────────
+  if (!isVirtualBackend(stageDir)) {
+    atomicWriteReal(tmp, target, content, mode, stageDir) // 非虚拟：任何错误上抛
+    return
+  }
+  // ── 抽象面（mock/虚拟路径，经显式后端判定进入）────────────────────────
   try {
     fs.writeFileSync(tmp, content)
   } catch (error) {
@@ -220,14 +234,34 @@ export function atomicWriteFileSync(filePath: string, content: string): void {
   }
 }
 
-/** 真 fs 快路径返回：committed = 已提交；fallback = 虚拟路径回落；其余上抛。 */
+/**
+ * 虚拟后端判定（审查 ④ 显式选择形）：真 fs statSync(stageDir) ENOENT 而
+ * 抽象面 statSync 认得 = mock/虚拟命名空间 → 抽象面后端；真 fs 认得 =
+ * 真后端；两者都不认得 = 真缺失（真后端将真失败上抛，禁回落）。
+ */
+function isVirtualBackend(stageDir: string): boolean {
+  try {
+    statSync(stageDir)
+    return false
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | null)?.code !== 'ENOENT') return false
+  }
+  try {
+    getFsImplementation().statSync(stageDir)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** 真 fs 快路径：独占 0600 + fsync + 预发布 chmod + rename + 目录 fsync。 */
 function atomicWriteReal(
   tmp: string,
   target: string,
   content: string,
   mode: number,
   stageDir: string,
-): 'committed' | 'fallback' {
+): void {
   try {
     const fd = openSync(tmp, 'wx', 0o600) // 独占创建即受限权限（审查 ①）
     try {
@@ -254,14 +288,9 @@ function atomicWriteReal(
     } catch {
       /* 平台不支持 = 可接受 */
     }
-    return 'committed'
   } catch (error) {
-    const code = (error as NodeJS.ErrnoException | null)?.code
-    if (code === 'ENOENT') {
-      // 真 fs 上目录已建而 ENOENT = 虚拟/受限命名空间（mock-fs）→ 抽象面回落
-      return 'fallback'
-    }
-    // 真失败（EACCES 只读目录 / EEXIST 碰撞 / ENOSPC…）：清临时件上抛
+    // 真失败（ENOENT/EACCES/EEXIST/ENOSPC…）：清临时件上抛（审查 ④——
+    // 真 fs 路径零回落；虚拟性只经 isVirtualBackend 显式判定）
     try {
       unlinkSync(tmp)
     } catch {

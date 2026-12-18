@@ -24,9 +24,13 @@ import {
   ProviderSettingsInvalidError,
   applyUpdateRequest,
   assertPolicyLocksAllow,
+  assertTestPolicyAllows,
   buildProviderSettingsReadResponse,
+  classifyProviderTestOutcome,
   computeProviderSettingsRevision,
+  parseTestRequest,
   parseUpdateRequest,
+  resolveTestTarget,
   sameRevision,
 } from '../providerSettingsCore'
 import { Fd3KeyError, readFd3Key } from '../fd3Key'
@@ -35,6 +39,7 @@ import {
   getSettingsFilePathForSource,
   getSettingsForSource,
   getSettingsWithErrors,
+  isSettingsSourceIgnoredInRestricted,
   withSettingsWriteLockSync,
 } from '../../engine'
 import { getFsImplementation } from '../../shared'
@@ -132,8 +137,10 @@ export async function dispatchProviderSettings(argvTail: string[]): Promise<void
       await runProviderSettingsUpdate(key)
       return
     }
-    // settings-test（W4 段落位前占位；gate 前全支齐）。
-    providerSettingsInternalError('command not available in this build segment')
+    if (parsed.command === 'settings-test') {
+      await runProviderSettingsTest(key)
+      return
+    }
   } finally {
     key.fill(0)
   }
@@ -225,7 +232,18 @@ async function readBoundedStdinJson(): Promise<unknown | null> {
 
 // ── settings-update 支（W3）────────────────────────────────────────────
 
-function writeUpdateStatus(status: 'ok' | 'conflict' | 'invalid' | 'denied'): never {
+function writeUpdateStatus(
+  status:
+    | 'ok'
+    | 'conflict'
+    | 'invalid'
+    | 'denied'
+    | 'connected'
+    | 'auth_required'
+    | 'model_unavailable'
+    | 'timeout'
+    | 'failed',
+): never {
   process.stdout.write(JSON.stringify({ schemaVersion: 1, status }) + '\n')
   process.exit(0)
 }
@@ -274,17 +292,28 @@ async function runProviderSettingsUpdate(key: Buffer): Promise<void> {
   }
   const fs = getFsImplementation()
 
+  // restricted 模式拒写（安全审查 ⑦：与 engine updateSettingsForSource 同
+  // C9-2 守卫对——读面已忽略 userSettings，写面须同拒，防受限面绕过）
+  if (isSettingsSourceIgnoredInRestricted('userSettings')) {
+    writeUpdateStatus('denied')
+  }
+
   try {
     const outcome = withSettingsWriteLockSync(
       filePath,
-      (): 'ok' | 'conflict' | 'denied' => {
-        // 锁内绕缓存重读原文件（SDD §5.2；禁以空对象覆盖——解析失败 = 冲突面）
+      (resolved): 'ok' | 'conflict' | 'denied' => {
+        // 锁内绕缓存重读原文件（SDD §5.2；禁以空对象覆盖——解析失败 = 冲突面；
+        // 读/写目标 = 锁内单次解析回执 resolved.target——审查 ③ 单一身份）
         let text: string | undefined
         try {
           // eslint-disable-next-line custom-rules/no-sync-fs -- 锁内同步重读为事务语义本体（withSettingsWriteLockSync 同步签名；async 读会破锁内比较-写原子窗），fd/文件为已持锁目标非无锁磁盘 I/O
-          text = fs.readFileSync(filePath, { encoding: 'utf-8' })
-        } catch {
-          text = undefined // ENOENT = 首次建档（空用户层）
+          text = fs.readFileSync(resolved.target, { encoding: 'utf-8' })
+        } catch (error) {
+          // 仅确认缺失 = 首次建档（审查 ⑥）；其他读失败 fail-closed 上抛
+          if ((error as NodeJS.ErrnoException | null)?.code !== 'ENOENT') {
+            throw error
+          }
+          text = undefined
         }
         let latest: Record<string, unknown> = {}
         if (text !== undefined) {
@@ -304,22 +333,19 @@ async function runProviderSettingsUpdate(key: Buffer): Promise<void> {
         if (!sameRevision(request.revision, latestRevision)) {
           return 'conflict'
         }
-        // 策略锁结构（决策表；policy 层只读面）
-        let policySettings: Record<string, unknown> | undefined
-        try {
-          policySettings = getSettingsForSource('policySettings') as
-            | Record<string, unknown>
-            | undefined
-        } catch {
-          policySettings = undefined
-        }
+        // 策略锁结构（决策表；policy 层只读面；审查 ⑤ fail-closed——
+        // policy 读取/解析异常上抛 → 内部失败零写，禁以 undefined 静默放行）
+        const policySettings = getSettingsForSource('policySettings') as
+          | Record<string, unknown>
+          | undefined
         assertPolicyLocksAllow(request, policySettings)
         // 组合变更 + 最终态校验（invalid/denied 判据在 applyUpdateRequest）
         const finalSettings = applyUpdateRequest(latest, request)
-        // 原子替换写（同锁内；替换前失败保原件）
+        // 原子替换写（同锁内同 resolved 目标；替换前失败保原件）
         atomicWriteFileSync(
-          filePath,
+          resolved.target,
           JSON.stringify(finalSettings, null, 2) + '\n',
+          resolved,
         )
         return 'ok'
       },
@@ -363,4 +389,163 @@ function runProviderSettingsRead(key: Buffer): void {
   }
   process.stdout.write(JSON.stringify(response) + '\n')
   process.exit(0)
+}
+
+// ── settings-test 支（W4）────────────────────────────────────────────────
+
+/** 10s 总时限（覆盖连接 + 读响应；实际中止）。 */
+const PS_TEST_TIMEOUT_MS = 10_000
+/** 响应大小受限（读超即中止请求 → failed）。 */
+const PS_TEST_MAX_RESPONSE_BYTES = 64 * 1024
+
+/**
+ * settings-test 支（冻结 schema §4 + SDD §6）：严格解析 → revision 比较
+ * （stale=conflict）→ provider/model/协议/端点校验（=invalid）→ 策略锁
+ * （=denied）→ 单目标一次传输（固定 ping 非流式、零重试零回退零池轮询、
+ * redirect:'error' 禁跟随含同源）→ D5 状态归类。全程零设置写零凭据状态
+ * 更新；不回显上游正文/头/请求体/令牌。仅用 Provider 自绑 apiKey（无则
+ * 无认证照发——本地服务保留；禁继承 env/其他角色/其他 Provider 密钥）。
+ */
+async function runProviderSettingsTest(key: Buffer): Promise<void> {
+  let raw: unknown
+  try {
+    raw = await readBoundedStdinJson()
+  } catch (error) {
+    if (error instanceof ProviderSettingsInvalidError) {
+      writeUpdateStatus('invalid')
+    }
+    providerSettingsInternalError('stdin read failed')
+  }
+  if (raw === null) {
+    writeUpdateStatus('invalid') // 超限 / 无 EOF 超时
+  }
+  let request: ReturnType<typeof parseTestRequest>
+  try {
+    request = parseTestRequest(raw)
+  } catch (error) {
+    if (error instanceof ProviderSettingsInvalidError) {
+      writeUpdateStatus('invalid')
+    }
+    providerSettingsInternalError('stdin read failed')
+  }
+
+  const filePath = userSettingsFilePath()
+  if (!filePath) {
+    providerSettingsInternalError('user settings path unavailable')
+  }
+  const fs = getFsImplementation()
+
+  // 快照（只读零锁零临时件；SDD §6 前置序）——仅确认缺失 = 空用户层，
+  // 其他读失败 = 内部失败（fail-closed，禁当作空层放行）
+  let latest: Record<string, unknown> = {}
+  try {
+    // eslint-disable-next-line custom-rules/no-sync-fs -- 单发只读快照与 W3 update 锁内重读同形（进程单发 CLI，同步读为事务一致性语义本体）
+    const text = fs.readFileSync(filePath, { encoding: 'utf-8' })
+    const parsed = JSON.parse(text) as unknown
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      latest = parsed as Record<string, unknown>
+    } else {
+      writeUpdateStatus('conflict') // 文件损坏 → 宿主重读判定
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | null)?.code === 'ENOENT') {
+      // 首次建档前：空用户层（provider 必不存在 → invalid 零请求）
+    } else if (error instanceof SyntaxError) {
+      writeUpdateStatus('conflict') // JSON 语法坏 → 冲突
+    } else {
+      providerSettingsInternalError('read failed')
+    }
+  }
+  // revision 比较（与 read/update 同一 canonical 单源）
+  const latestRevision = computeProviderSettingsRevision(key, latest)
+  if (!sameRevision(request.revision, latestRevision)) {
+    writeUpdateStatus('conflict')
+  }
+  // provider 存在 + 协议 + 端点 + 模型成员（invalid 零请求）
+  let target: ReturnType<typeof resolveTestTarget>
+  try {
+    target = resolveTestTarget(latest, request)
+  } catch (error) {
+    if (error instanceof ProviderSettingsInvalidError) {
+      writeUpdateStatus('invalid')
+    }
+    providerSettingsInternalError('target resolution failed')
+  }
+  // 策略锁（denied 零请求；读取异常 = 内部失败 fail-closed）
+  const policySettings = getSettingsForSource('policySettings') as
+    | Record<string, unknown>
+    | undefined
+  assertTestPolicyAllows(policySettings, request.providerId)
+
+  // ── 单目标一次传输（10s 总时限；redirect:'error' 禁跟随）──────────────
+  const url = target.baseUrl.replace(/\/+$/, '') + '/chat/completions'
+  const controller = new AbortController()
+  let timedOut = false
+  let sizeCapped = false
+  const timer = setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, PS_TEST_TIMEOUT_MS)
+  timer.unref?.()
+  let status: Parameters<typeof writeUpdateStatus>[0]
+  try {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+    if (target.apiKey !== undefined) {
+      headers['Authorization'] = `Bearer ${target.apiKey}`
+    }
+    const res = await fetch(url, {
+      method: 'POST',
+      redirect: 'error', // D5：所有 3xx 停止禁跟随（含同源 307/308）→ failed
+      signal: controller.signal,
+      headers,
+      body: JSON.stringify({
+        model: target.modelId,
+        messages: [{ role: 'user', content: 'ping' }], // 固定最小非用户 prompt
+        max_tokens: 1, // 最小合法输出预算
+        stream: false,
+      }),
+    })
+    // 大小受限读（超限即中止；禁整读无界响应体）
+    let bodyText: string | null = null
+    try {
+      const reader = res.body?.getReader()
+      if (reader) {
+        const chunks: Buffer[] = []
+        let total = 0
+        for (;;) {
+          const { done, value } = await reader.read()
+          if (done) break
+          total += value.byteLength
+          if (total > PS_TEST_MAX_RESPONSE_BYTES) {
+            sizeCapped = true
+            controller.abort()
+            break
+          }
+          chunks.push(Buffer.from(value))
+        }
+        if (!sizeCapped) {
+          bodyText = Buffer.concat(chunks).toString('utf8')
+        }
+      } else {
+        bodyText = ''
+      }
+    } catch {
+      bodyText = null // 读流被中止/出错 → 交分类（timedOut 优先）
+    }
+    status = timedOut
+      ? 'timeout'
+      : sizeCapped
+        ? 'failed'
+        : classifyProviderTestOutcome({
+            kind: 'response',
+            httpStatus: res.status,
+            bodyText,
+          })
+  } catch {
+    // fetch 拒绝 = 跳转被禁 / 网络错误 / 中止
+    status = timedOut ? 'timeout' : 'failed'
+  } finally {
+    clearTimeout(timer)
+  }
+  writeUpdateStatus(status)
 }

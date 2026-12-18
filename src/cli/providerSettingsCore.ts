@@ -603,21 +603,17 @@ export function applyUpdateRequest(
     if (req.protocol !== undefined) {
       updated['api'] = req.protocol
     }
-    // D1：已有密钥 + 规范端点变化 → 仅 replace（keep/省略 denied）
+    // D1：已有密钥 + 端点变化（含前后有效目的地无法判定——审查 ① fail-closed
+    // 形）→ 仅 replace（keep/省略 denied）；同规范端点 identity 可 keep
     const existingBaseUrl = existing['baseURL']
     const finalBaseUrl = updated['baseURL']
     const hasKey =
       typeof existing['apiKey'] === 'string' && (existing['apiKey'] as string).length > 0
-    if (
-      !isNew &&
-      hasKey &&
-      req.baseUrl !== undefined &&
-      typeof existingBaseUrl === 'string' &&
-      typeof finalBaseUrl === 'string'
-    ) {
-      const before = endpointIdentity(existingBaseUrl)
-      const after = endpointIdentity(finalBaseUrl)
-      if (before !== null && after !== null && before !== after) {
+    if (!isNew && hasKey && req.baseUrl !== undefined) {
+      const before =
+        typeof existingBaseUrl === 'string' ? endpointIdentity(existingBaseUrl) : null
+      const after = typeof finalBaseUrl === 'string' ? endpointIdentity(finalBaseUrl) : null
+      if (before === null || after === null || before !== after) {
         const op = req.credential?.operation
         if (op !== 'replace') {
           throw new ProviderSettingsDeniedError(
@@ -821,4 +817,185 @@ export function assertPolicyLocksAllow(
       }
     }
   }
+}
+
+// ── settings-test（W4）────────────────────────────────────────────────────
+// 冻结 schema §4：请求 {revision, providerId, modelId} 严格白名单；前置序
+// 任一拒绝零请求（conflict → invalid → denied → invalid 端点协议）；D5
+// 状态归类（3xx 全停 → failed；401 → auth_required；明确模型缺失 →
+// model_unavailable；其余 403/404/429/5xx/网络/格式 → failed；超时 →
+// timeout）。禁止 200 即成功（须合法 JSON choices 体）。
+
+/** settings-test 请求形（严格白名单解析产物）。 */
+export interface ProviderSettingsTestRequest {
+  revision: string
+  providerId: string
+  modelId: string
+}
+
+/** settings-test 请求解析（严格白名单：未知键 / 类型不符 / 空串 = invalid）。 */
+export function parseTestRequest(raw: unknown): ProviderSettingsTestRequest {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new ProviderSettingsInvalidError('request must be a JSON object')
+  }
+  const obj = raw as Record<string, unknown>
+  const allowed = new Set(['revision', 'providerId', 'modelId'])
+  for (const key of Object.keys(obj)) {
+    if (!allowed.has(key)) {
+      throw new ProviderSettingsInvalidError(`unknown request field '${key}'`)
+    }
+  }
+  for (const key of ['revision', 'providerId', 'modelId'] as const) {
+    const v = obj[key]
+    if (typeof v !== 'string' || v.length === 0) {
+      throw new ProviderSettingsInvalidError(`request field '${key}' must be a non-empty string`)
+    }
+  }
+  return {
+    revision: obj['revision'] as string,
+    providerId: obj['providerId'] as string,
+    modelId: obj['modelId'] as string,
+  }
+}
+
+/** settings-test 传输目标（handler 消费；仅 Provider 自绑凭据）。 */
+export interface ProviderTestTarget {
+  baseUrl: string
+  apiKey?: string
+  modelId: string
+}
+
+/**
+ * 目标解析（前置序：provider 存在 + 协议 v1 单支 + 端点校验 + 模型成员；
+ * 任一不符 = invalid——调用面须保证零请求）。
+ */
+export function resolveTestTarget(
+  settings: Record<string, unknown>,
+  req: ProviderSettingsTestRequest,
+): ProviderTestTarget {
+  const providersRaw = settings['providers']
+  if (providersRaw === undefined || providersRaw === null) {
+    throw new ProviderSettingsInvalidError(`provider '${req.providerId}' not found`)
+  }
+  if (typeof providersRaw !== 'object' || Array.isArray(providersRaw)) {
+    throw new ProviderSettingsCorruptionError('providers table is not an object')
+  }
+  const cfgRaw = (providersRaw as Record<string, unknown>)[req.providerId]
+  if (cfgRaw === undefined || cfgRaw === null) {
+    throw new ProviderSettingsInvalidError(`provider '${req.providerId}' not found`)
+  }
+  if (typeof cfgRaw !== 'object' || Array.isArray(cfgRaw)) {
+    throw new ProviderSettingsCorruptionError(`provider '${req.providerId}' is not an object`)
+  }
+  const cfg = cfgRaw as Record<string, unknown>
+  // 协议 v1 单支：仅 openai-completions（未知协议 = invalid 零请求）
+  if (cfg['api'] !== 'openai-completions') {
+    throw new ProviderSettingsInvalidError(
+      `protocol '${String(cfg['api'] ?? '')}' is not supported (v1: openai-completions)`,
+    )
+  }
+  // 端点校验（非 http(s) / 嵌入凭据 / query/fragment = invalid 零请求）
+  const baseUrl = cfg['baseURL']
+  if (typeof baseUrl !== 'string' || baseUrl.length === 0 || !isEditableBaseUrl(baseUrl)) {
+    throw new ProviderSettingsInvalidError('provider baseURL is missing or not a valid http(s) endpoint')
+  }
+  // 模型成员（未登记 = invalid 零请求）
+  const models = cfg['models']
+  if (!Array.isArray(models)) {
+    throw new ProviderSettingsInvalidError(`provider '${req.providerId}' has no models table`)
+  }
+  const member = models.some(
+    (m) =>
+      m !== null &&
+      typeof m === 'object' &&
+      (m as Record<string, unknown>)['id'] === req.modelId,
+  )
+  if (!member) {
+    throw new ProviderSettingsInvalidError(
+      `model '${req.modelId}' is not registered under provider '${req.providerId}'`,
+    )
+  }
+  const apiKey = cfg['apiKey']
+  return {
+    baseUrl,
+    apiKey:
+      typeof apiKey === 'string' && apiKey.length > 0 ? apiKey : undefined,
+    modelId: req.modelId,
+  }
+}
+
+/**
+ * 策略锁核对（settings-test 前置序 denied 腿；managed 层 providers[id]
+ * 在场 = denied——决策表 §2a-4；Linux managed 路径 /etc/atlas 硬路径，
+ * CLI 级腿不可注入，core 纯函数腿承担）。
+ */
+export function assertTestPolicyAllows(
+  policySettings: Record<string, unknown> | undefined,
+  providerId: string,
+): void {
+  if (!policySettings) return
+  const polProviders = policySettings['providers']
+  if (
+    polProviders &&
+    typeof polProviders === 'object' &&
+    (polProviders as Record<string, unknown>)[providerId] !== undefined
+  ) {
+    throw new ProviderSettingsDeniedError(
+      `provider '${providerId}' is managed by policy layer`,
+    )
+  }
+}
+
+export type ProviderTestStatus =
+  | 'connected'
+  | 'auth_required'
+  | 'model_unavailable'
+  | 'timeout'
+  | 'failed'
+
+/** classify 输入（handler 传输层产物投影）。 */
+export type ProviderTestOutcomeInput =
+  | { kind: 'timeout' }
+  | { kind: 'transport-error' }
+  | { kind: 'response'; httpStatus: number; bodyText: string | null }
+
+/**
+ * D5 状态归类（纯函数）。bodyText null = 大小受限/读失败；禁 200 即成功
+ * （须合法 JSON 且 choices 数组非空）；401 → auth_required；404 + 明确
+ * 模型信号（error 面含 'model'）→ model_unavailable；其余 → failed。
+ * 3xx 永不抵达此处（redirect:'error' 在传输层已停）。
+ */
+export function classifyProviderTestOutcome(
+  input: ProviderTestOutcomeInput,
+): ProviderTestStatus {
+  if (input.kind === 'timeout') return 'timeout'
+  if (input.kind === 'transport-error') return 'failed'
+  const { httpStatus, bodyText } = input
+  if (bodyText === null) return 'failed' // 大小受限 / 响应读失败
+  const parsed: unknown = (() => {
+    try {
+      return JSON.parse(bodyText) as unknown
+    } catch {
+      return undefined
+    }
+  })()
+  const isObj =
+    parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+  if (httpStatus >= 200 && httpStatus < 300) {
+    if (!isObj) return 'failed' // 伪成功（非 JSON / 数组体）
+    const obj = parsed as Record<string, unknown>
+    if (obj['error'] !== undefined) return 'failed' // 200 包错误体
+    const choices = obj['choices']
+    if (Array.isArray(choices) && choices.length > 0) return 'connected'
+    return 'failed' // 合法 JSON 但响应格式异常
+  }
+  if (httpStatus === 401) return 'auth_required'
+  if (httpStatus === 404 && isObj) {
+    // 明确模型不存在信号（error.code/type/message 含 'model'）
+    const err = (parsed as Record<string, unknown>)['error']
+    const signal =
+      err !== null && typeof err === 'object' ? JSON.stringify(err) : ''
+    if (signal.toLowerCase().includes('model')) return 'model_unavailable'
+  }
+  return 'failed' // 403 / 普通 404 / 429 / 5xx / 其他
 }
