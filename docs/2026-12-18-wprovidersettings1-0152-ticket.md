@@ -1,6 +1,6 @@
 # W-PROVIDERSETTINGS-1 工单 · Provider 设置与显式连接测试 @ 0.1.152 候
 
-- 出单：atlas-mainline-f4 · 2026-12-18 · 状态：v1.1（Atlas-reveiw 审计**有条件通过**——4 必改冻结项折入 §2a，复核闭后按审计先行序放行 Main）
+- 出单：atlas-mainline-f4 · 2026-12-18 · 状态：v1.1（Atlas-reveiw 复核闭零必改 @c6d4a69a；**审计先行序履行讫，Main 实施已放行**）
 - 需求锚：PR #44 `docs/atlasweb-provider-settings-contract.md` @00bda71a（草稿）+ SDD v1.1 @070f560c（D1–D5 五裁决已落盘）+ 31 项验收矩阵 `docs/2026-12-18-provider-settings-acceptance.csv`（C5/R5/U7/L5/T6/S1/G2）
 - 基线：SDD 自载核查基线 master @14fdb40c、npm 0.1.151；本单出单时 master = 070f560c
 
