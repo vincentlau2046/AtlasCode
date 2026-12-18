@@ -1,6 +1,6 @@
 # W-ATLASWEB036 采纳入库单 · PR #45/#46（Task 快照 + 审批预览）
 
-- 出单：atlas-mainline-f4 · 2026-12-19 · 状态：采认 + 提案审计派发（**实施候用户裁决**——提案无 SDD 裁决，按 4 级新方案先呈用户制）
+- 出单：atlas-mainline-f4 · 2026-12-19 · 状态：v1.1（提案态审计回票折入——主形可呈用户裁决；审计一处编号「勘误」经 gh API 主源复核系其自身倒置，入库单原锚维持：#45=tasks @c6c2aedb、#46=approval @d134c1ba）
 - 需求锚：PR #45 `docs/contracts/atlasweb-tasks-v1-proposal.md` @c6c2aedb + PR #46 `docs/contracts/atlasweb-approval-v1-proposal.md` @d134c1ba
 - 基线：提案自载 master 15903ec5 / npm 0.1.152 双 org 双平台（macOS @atlasharness + Ubuntu @atlaswork、隔离 HOME/CONFIG_DIR、localhost 脚本化推理）
 
@@ -34,3 +34,15 @@
 - Atlas-reveiw：两提案优先面审计（#45 = 只读快照与作用域；#46 = 完整性与脱敏边界——提案 body 明示优先级）。
 - Main：待用户裁决 + SDD 后放行（提案态不派实施）；缺陷一热修候裁同步呈报。
 - 版本占位：缺陷热修 0.1.153 候 / 快照+预览契约实施 0.1.154+ 候（随用户裁决定）。
+
+## §5 提案态审计折入（Atlas-reveiw 2026-12-19；呈报用户裁决输入）
+
+**缺陷一根因定谳（实位纠正）**：FileTaskDialog 自身 265–400 仅合法 Text>Text——真违规在共享壳 `design-system/Dialog.tsx:79`（subtitle 经 `<Text dimColor>` 包裹，FileTaskDialog 传 subtitle=filterTabs Box → Box-in-Text 每渲染必崩，全视图恒崩精确吻合；:105 inputGuide 同形余险）。**裁决点⑤ 修位**：修壳（停 Text 包裹；blast radius=全体 Dialog 消费者，须 RED 非 string subtitle/inputGuide 消费者清单）vs 修消费者（FileTaskDialog 改传 Text 系；面窄但壳隐患存续）。
+
+**缺陷二根因定谳（升级为确定性域缝隙非 race）**：bashTool.ts:151 模块级 `backgroundTasks` Map（:247 注册）↔ taskStop/taskOutput 仅查 appState.tasks；coordinator registerTask（framework.ts:109）后台 Bash 支从不调用 → 后台 shell 今日 = 只 spawn 不可停不可读孤儿，且 bashTool.ts:120 工具描述「collect with TaskOutput, stop with TaskStop」双承诺落空。**裁决点①**：审计倾 **B 统一注册**（A=显式 unsupported 功能撤回且仍须改描述；仅作 B 面过大临时热修）；B 须钉：进程退出语义（reap/kill——e2e 孤儿引擎自旋前科）+ task_started/终局事件发射面 + TUI 是否同走 bashTool Map。
+
+**#45 落钉清单**：blockedBy = 同 session 集内未决依赖、**悬空依赖 = inconsistent 整读拒**（禁静默丢）；会话不存在 vs 无权统一 scope_denied（禁存在性探针）；too_large 数值冻结 schema 落数；发现/版本协商面补形（discovery 腿或 --schema-version 握手，mcp 先例）。**裁决点② revision 算法**：(a) HMAC+域分离（基建现成 v2 免换 wire；代价=本命令加 fd3 管道、宿主 spawn 面跨仓知会）vs (b) v1 无键规范摘要（仅等值 token；v2 换 wire）——审计倾 (a)。**裁决点③ rc/stdout 语法**：提案非零 rc+error body on stdout vs settings 契约 rc0 协议响应+非零 stdout 恒空——审计倾统一 settings 形（同一产品禁第三语法；如用户接受提案形须写入宿主对接文档）。**裁决点④ session 所有权**：tasks.ts:320-326 ATLAS_TASK_LIST_ID env 覆盖在先 + teammate/team 共享列语义 → 任务列天生非会话绑定；建议 session 记录 list id 优先 → cwd 默认列；env/team 列 = 未授权绑定 scope_denied。
+
+**#46 落钉清单（冻结级六件 + 一缝）**：① noncomplete ≡ state≠complete（redacted/truncated/unavailable 三态同规不可批）② >8192 → truncated + command 省略（禁截断展示）③ kind 映射表冻结（bash→command；edit/write/read→file；webfetch/search→network；余→other）④ purpose 引擎强制限长+单行+控制字符剔除+UI 标「模型供给未验证」+禁作授权依据 ⑤ digest 脱敏镜像 preview state ⑥ permission_mode effective 中途变更须重发（降级不静默）。**Always 延后缝**：P0 决策文法钉闭集 {approve/deny/cancel}、未知动词/字段拒而非忽略（宿主提前发 always 形须引擎拒）。
+
+**裁决点建议序（呈用户）**：① 缺陷二 A/B（审计倾 B+退出语义钉）② revision a/b（倾 a）③ 快照 rc/stdout 语法统一（倾统一 settings 形）④ session 所有权算法落钉 ⑤ 缺陷一热修 0.1.153 修位（壳 vs 消费者）。
