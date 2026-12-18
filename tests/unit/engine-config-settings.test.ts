@@ -16,6 +16,10 @@
 import { describe, test, expect, beforeEach, afterEach } from 'bun:test'
 import type { Dirent } from 'fs'
 import { join } from 'path'
+// W-PROVIDERSETTINGS-1 W2：mock-fs（/mock-home 虚拟命名空间）下 proper-lockfile
+// 真 fs 目录锁不可行——写锁逃生门本测试文件级关闭（锁语义归
+// settingsWriteTransaction.test.ts 真 fs 腿覆盖）。
+process.env['ATLAS_SETTINGS_WRITE_LOCK'] = 'off'
 import {
   mergeWith,
   settingsMergeCustomizer,
@@ -96,6 +100,15 @@ function makeMockFs(files: Record<string, string> = {}, dropIns: Record<string, 
     writeFileSync: (p, data) => {
       writes++
       fileMap.set(p, data)
+    },
+    // W-PROVIDERSETTINGS-1 W2：updateSettingsForSource 原子替换写
+    //（writeFileSync(tmp) → renameSync(tmp→target)）→ mock 补 renameSync
+    //（tmp 落 fileMap 后 rename 语义 = 键改名保内容）。
+    renameSync: (oldPath, newPath) => {
+      const content = fileMap.get(oldPath)
+      if (content === undefined) throw enoent(oldPath)
+      fileMap.delete(oldPath)
+      fileMap.set(newPath, content)
     },
     mkdirSync: () => {},
   }
