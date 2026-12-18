@@ -41,6 +41,7 @@ AtlasWeb（独立仓）以子进程拉起本产品（"carrier"），两端版本
 
 - 版本契约：默认只升 0.1.x；不自行 publish——发布须用户明示授权（发布治理事实源 `docs/release-governance.md`）。
 - npm 写侧操作一律 `--registry https://registry.npmjs.org`（本机默认 npmmirror 只读）。
+- **发布件须自 release commit 现建**（`prepublishOnly` 全链重跑，勿复用旧 dist——0.1.148 陈旧 dist P0 教训）；发布后直验三层形：registry 件 vs tip 现建 `cmp` 逐字节 + 特征字面 + 公开面实跑。
 - 波档三件分置：工单/波计划 `docs/YYYY-MM-DD-<topic>.md`；gate 判定单 `user-e2e/reports/r-<date>-<topic>.md`；SRI `docs/sri/vX.Y.Z.md`。实施裁定记录 `docs/execution-strategy.md` §8.x；CHANGELOG.md 每版本回填。
 
 ## git 约定
