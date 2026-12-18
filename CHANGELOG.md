@@ -4,7 +4,19 @@
 启动时抓取本文件缓存展示，见 `src/tui/utils/releaseNotes.ts`）。
 版本纪律：`0.1.x` 内自主递增，跨 `0.2`/`1.0` 需产品裁定。
 
-## v0.1.151（2026-12-18）
+## v0.1.152（2026-12-18）
+
+**Provider 设置与显式连接测试波**（W-PROVIDERSETTINGS-1；契约 PR #44 @00bda71a + SDD v1.1 五裁决 D1–D5；工单 v1.1 @c6d4a69a 审计先行闭；判定单 `user-e2e/reports/r-20261218-providersettings1-gate.md`；canon 基线 5738/6 → 终账 5735/4，负控 0 新红且净修复 0.1.151 潜伏红 ×2 + tsc ×2；安全三轮 16 findings 12 修 4 认受）。
+
+- **`atlas models settings-read`**：只读返回可编辑用户声明（providers/roles/revision），hasKey 布尔投影、不安全 baseUrl（userinfo/query/fragment）返回 null、仅生效引用受限双 null、不可无损表达 exit 1 禁伪造空表；零网络零扩展零 hooks。
+- **`atlas models settings-update`**：严格白名单 patch，跨进程写事务（proper-lockfile 同规范路径锁 + 锁内绕缓存重读 + revision 恒时比较 conflict 零写 + 独占 0600/fsync/原子 rename 替换 + 最小补丁保未知属性与元数据）；D1 换址（含同源换路径）必须显式 replace 重供密钥否则 denied；D2 有损清空 denied（实算复验含池首回退）；D3 整表替换拒悬空，禁删 Provider；D4/决策表：拒绝只打锁结构不打用受限，使用面由双 null + 推理门承担；engine/TUI 双写入入口统一收口同锁。
+- **`atlas models settings-test`**：显式测试唯一出站路径——仅保存目标一次固定 ping 非流式传输，前置拒绝零请求，10s 总时限零重试，redirect:'error' 禁跟随（含同源 3xx），64KiB 响应上限，D5 八态归类，禁回显上游正文/头/凭据/prompt，不写设置。
+- **密钥管道**：三命令共用 fd 3 恰 32 字节 + EOF 宿主私钥（mcp 面板形复用 + 独立用途前缀域分离）；缺钥/协议不符 exit 1 stdout 恒空；密钥不进 argv/日志/env/子进程。
+- **0.1.151 潜伏缺陷修复**：`mcpInventory` 条目缺 `workspace` 字段（0.1.151 带 tsc 2 红 + 2 运行时红；revision 的 workspace 维度失效、P05 跨 cwd 重放腿语义弱化——跨进程 revision 恒等不受累）。**建议 AtlasWeb 宿主消费 0.1.152**。
+
+**破坏性变化（升级须知）**：① 设置文件写入面全面收敛为跨进程锁 + 原子替换事务——**旧版常驻 TUI/向导不具备该保证，升级后须重启旧会话**，陈旧整表写将被检测拒绝或提示刷新；② 三新命令为 AtlasWeb 宿主协议 v1（fd 3 密钥管道依赖），独立/人工直接调用缺管道密钥 exit 1（stdout 恒空，设计内 fail-closed）；③ 旧版 CLI（<0.1.152）不支持三命令，宿主须禁用设置功能，**禁降级为宿主直写**（`docs/2026-12-18-provider-settings-migration.md`）。
+
+
 
 **AtlasWeb MCP 面板 CLI 面**（W-MCPPANEL-1；契约 PR #43 @26b20538；工单 v1.2 @5d2cf551；判定单 `user-e2e/reports/r-20261218-wmcppanel1-gate.md`；canon 基线 6476/6 → 终账 6562/6，delta +86 恰新测试件，负控对拍 0 新红）。
 
