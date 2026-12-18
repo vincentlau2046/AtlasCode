@@ -78,15 +78,18 @@ function layerSupplies(
   })
 }
 
-/** env 覆盖面：ATLAS_<ROLE>_MODEL 在场且非空。 */
-function envModelFor(role: ModelRole): string | undefined {
+/** env 覆盖面：ATLAS_<ROLE>_MODEL 在场且非空。
+ * W-PROVIDERSETTINGS-1（0.1.152 候）改 export：provider settings 读面同核复用
+ * （roles effectiveRef/source 视图与查询核心同判定序），加性零行为变更。 */
+export function envModelFor(role: ModelRole): string | undefined {
   const v = process.env['ATLAS_' + role.toUpperCase() + '_MODEL']
   return v && v.trim().length > 0 ? v : undefined
 }
 
 /** 层归属：policy 先于 user（级联优先序），均未供应 = undefined（builtin 位）。
- * 入参 = normalized 选定值（双侧同域比对）。 */
-function layerOfSelection(
+ * 入参 = normalized 选定值（双侧同域比对）。
+ * W-PROVIDERSETTINGS-1（0.1.152 候）改 export：同核复用（envModelFor 同注）。 */
+export function layerOfSelection(
   role: ModelRole,
   normalizedRaw: string,
 ): 'policy' | 'user' | undefined {

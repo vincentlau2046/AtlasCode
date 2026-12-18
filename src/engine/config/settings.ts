@@ -69,6 +69,12 @@
  *     等价面）
  */
 import { dirname, join, resolve } from 'path'
+// W-PROVIDERSETTINGS-1（0.1.152 候 W2）：跨进程写锁 + 原子替换原语
+//（kernel 共享面——TUI 副本 updateSettingsForSource 同源收口）。
+import {
+  atomicWriteFileSync,
+  withSettingsWriteLockSync,
+} from '../../kernel/utils/settings/writeTransaction'
 import {
   errorMessage,
   feature,
@@ -432,6 +438,11 @@ export function updateSettingsForSource(
     const fs = getFsImplementation()
     fs.mkdirSync(dirname(filePath))
 
+    // W-PROVIDERSETTINGS-1（0.1.152 候 W2）：跨进程写锁 + 原子替换收口
+    //（SDD §5；写者清点单 53 文件经本入口透传受益——read-modify-write 全体
+    // 在锁内进行，锁内 getSettingsForSourceUncached 即「绕缓存重读」语义；
+    // 与 TUI 副本 updateSettingsForSource 同锁同规范目标路径）。
+    const writeResult = withSettingsWriteLockSync(filePath, (resolved): { error: Error | null } => {
     // Try to get existing settings with validation. Bypass the per-source
     // cache — mergeWith below mutates its target (including nested refs),
     // and mutating the cached object would leak unpersisted state if the
@@ -442,7 +453,7 @@ export function updateSettingsForSource(
     if (!existingSettings) {
       let content: string | null = null
       try {
-        content = fs.readFileSync(filePath, { encoding: 'utf-8' })
+        content = fs.readFileSync(resolved.target, { encoding: 'utf-8' })
       } catch (e) {
         if (!isENOENT(e)) {
           throw e
@@ -493,15 +504,21 @@ export function updateSettingsForSource(
       },
     )
 
-    fs.writeFileSync(
-      filePath,
+    // 原子替换写（同目录临时件 fsync → rename；替换前失败保原件——W2；
+    // 写目标 = 锁内单次解析回执 resolved.target——审查 ③ 单一身份）
+    atomicWriteFileSync(
+      resolved.target,
       JSON.stringify(updatedSettings, null, 2) + '\n',
+      resolved,
     )
 
     // Invalidate the session cache since settings have been updated
     resetSettingsCache()
+    return { error: null }
+    })
     // localSettings gitignore 联动（旧仓 addFileGlobRuleToGitignore）裁剪：
     // 新仓无 git 域（残留守，见头注）。
+    return writeResult
   } catch (e) {
     const error = new Error(
       `Failed to read raw settings from ${filePath}: ${e}`,
@@ -509,8 +526,6 @@ export function updateSettingsForSource(
     logForDebugging(error.message)
     return { error }
   }
-
-  return { error: null }
 }
 
 /**

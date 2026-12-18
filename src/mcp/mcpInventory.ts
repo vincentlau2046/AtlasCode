@@ -255,6 +255,9 @@ export interface McpInventoryEntry {
   revision: string
   config: ScopedMcpServerConfig
   policy: McpPolicyProjection
+  /** 工作区 realpath（0.1.151 W3 追加；本接口面 W-PROVIDERSETTINGS-1 补钉——
+   * buildInventoryEntry 已产该字段而接口缺型，master 全仓 tsc 潜伏 2 红）。 */
+  workspace: string
 }
 
 /** 单条目构建（revision 摘要输入全部来自快照投影；K 由调用方管理）。 */
@@ -284,6 +287,10 @@ export function buildInventoryEntry(
     revision,
     config: input.config,
     policy,
+    // W-PROVIDERSETTINGS-1 补钉（0.1.152 候）：0.1.151 W3 workspace 追加仅入
+    // revision 摘要面（McpRevisionFields），条目本体漏带 → mcpProbe 读
+    // entry.workspace 运行时 undefined（cwd 语义缺失）+ 接口缺型 tsc 2 红。
+    workspace: input.workspace,
   }
 }
 

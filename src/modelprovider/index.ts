@@ -282,6 +282,10 @@ export {
   type ModelExecutionMetadata,
 } from './modelConfigEnums'
 export { resolveModelConfigQuery, isRefDisclosable } from './modelConfigQuery'
+// W-PROVIDERSETTINGS-1（0.1.152 候）：provider settings 读面同核复用（加性
+// export；cli 域经 barrel import——boundaries entry-point 纪律）。
+export { envModelFor, layerOfSelection } from './modelConfigQuery'
+export { normalizeModelRefWithProviders } from './roles'
 export {
   createModelPolicyGate,
   collectPolicyRoleViews,

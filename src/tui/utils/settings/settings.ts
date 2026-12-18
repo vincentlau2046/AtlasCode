@@ -13,6 +13,12 @@ import { logForDiagnosticsNoPII } from '../../../kernel/utils/diagLogs.js'
 import { getAtlasConfigHomeDir, isEnvTruthy } from '../../../kernel/utils/envUtils.js'
 import { getErrnoCode, isENOENT } from '../../../kernel/utils/errors.js'
 import { writeFileSyncAndFlush_DEPRECATED } from '../file.js'
+// W-PROVIDERSETTINGS-1（0.1.152 候 W2）：跨进程写锁 + 原子替换原语
+//（kernel 共享面；engine updateSettingsForSource 同源收口——同锁同规范目标路径）。
+import {
+  atomicWriteFileSync,
+  withSettingsWriteLockSync,
+} from '../../../kernel/utils/settings/writeTransaction.js'
 import { readFileSync } from '../../../kernel/utils/fileRead.js'
 import { getFsImplementation, safeResolvePath } from '../../../kernel/utils/fsOperations'
 import { addFileGlobRuleToGitignore } from '../../../kernel/utils/git/gitignore.js'
@@ -429,6 +435,10 @@ export function updateSettingsForSource(
   try {
     getFsImplementation().mkdirSync(dirname(filePath))
 
+    // W-PROVIDERSETTINGS-1（0.1.152 候 W2）：跨进程写锁 + 原子替换收口
+    //（SDD §5；与 engine updateSettingsForSource 同锁同规范目标路径——
+    // 长驻 TUI 热缓存写与 CLI/向导写互斥，锁内 uncached 重读防陈旧覆盖）。
+    const writeResult = withSettingsWriteLockSync(filePath, (resolved): { error: Error | null } => {
     // Try to get existing settings with validation. Bypass the per-source
     // cache — mergeWith below mutates its target (including nested refs),
     // and mutating the cached object would leak unpersisted state if the
@@ -439,7 +449,7 @@ export function updateSettingsForSource(
     if (!existingSettings) {
       let content: string | null = null
       try {
-        content = readFileSync(filePath)
+        content = readFileSync(resolved.target)
       } catch (e) {
         if (!isENOENT(e)) {
           throw e
@@ -493,9 +503,11 @@ export function updateSettingsForSource(
     // Mark this as an internal write before writing the file
     markInternalWrite(filePath)
 
-    writeFileSyncAndFlush_DEPRECATED(
-      filePath,
+    // 原子替换写（同目录临时件 fsync → rename；替换前失败保原件——W2）
+    atomicWriteFileSync(
+      resolved.target,
       jsonStringify(updatedSettings, null, 2) + '\n',
+      resolved,
     )
 
     // Invalidate the session cache since settings have been updated
@@ -508,6 +520,9 @@ export function updateSettingsForSource(
         getOriginalCwd(),
       )
     }
+    return { error: null }
+    })
+    return writeResult
   } catch (e) {
     const error = new Error(
       `Failed to read raw settings from ${filePath}: ${e}`,

@@ -1277,3 +1277,13 @@ export {
   canCheckIn,
   getCheckInStateForTesting,
 } from './goal/goalCheckIn'
+
+// W-PROVIDERSETTINGS-1（0.1.152 候）W2：跨进程 settings 写入事务原语再导出
+//（本体 kernel/utils/settings/writeTransaction——engine 与 tui 双消费；
+// cli 域 provider settings handler 经本 barrel 消费——cli allow 面无 kernel
+// 直连，engine 为写路径所有域）。lockSync 已由 messaging 面上方导出。
+export {
+  SettingsWriteLockError,
+  atomicWriteFileSync,
+  withSettingsWriteLockSync,
+} from '../kernel/utils/settings/writeTransaction'

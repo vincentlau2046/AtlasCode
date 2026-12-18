@@ -75,6 +75,13 @@ function makeMockFs(): FsOperations {
     writeFileSync: (p, data) => {
       files.set(p, data)
     },
+    renameSync: (oldPath, newPath) => {
+      // 原子替换写（W2）：键改名保内容（engine-config-settings.test.ts 同形）
+      const content = files.get(oldPath)
+      if (content === undefined) throw enoent(oldPath)
+      files.delete(oldPath)
+      files.set(newPath, content)
+    },
     mkdirSync: () => {},
     lstatSync: () => {
       throw enoent('lstat')

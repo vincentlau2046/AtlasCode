@@ -120,6 +120,13 @@ function makeMockFs(files: Record<string, string> = {}) {
     writeFileSync: (p, data) => {
       fileMap.set(p, data as string)
     },
+    renameSync: (oldPath, newPath) => {
+      // 原子替换写（W2）：键改名保内容（engine-config-settings.test.ts 同形）
+      const content = fileMap.get(oldPath)
+      if (content === undefined) throw enoent(oldPath)
+      fileMap.delete(oldPath)
+      fileMap.set(newPath, content)
+    },
     mkdirSync: () => {},
   }
   return { ops, files: fileMap }
