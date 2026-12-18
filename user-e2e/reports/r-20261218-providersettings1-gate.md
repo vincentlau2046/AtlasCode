@@ -86,3 +86,23 @@
 - **段 L 本波无预授权**——gate 全绿后须用户新鲜亲署方发布（工单 §4 显文）。
 - 发布时 SRI 新锚 + 双 org + 生产 lane；G02 双组织实装重放属段 L 执行域。
 - 旧版 CLI（<0.1.152）不支持三命令 → 宿主须禁用设置功能，禁降级宿主直写（迁移说明 §2 红线）。
+
+## §7 f4 采认（2026-12-18）
+
+**采认：PASS，gate 闭。段 L 候用户新鲜亲署（本波无预授权）。** f4 独立核证（全自跑）：
+
+| 项 | f4 实证 |
+|---|---|
+| 提交账 | 7 commits（33d40f5b…eaade3ea）；diff 27 files +3984 −184（判定单 §1 21/+3760−150 系 W0–W4 码面账，W5 docs 6 件另计——账目闭合勘正） |
+| 零触碰 | parse.ts / main.tsx = 0 ✓ |
+| tsc | worktree 0 错（eaade3ea 后复验）✓；**master 2 红确认**（mcpProbe:144/169 workspace 缺失）→ 潜伏补钉修复属实 |
+| lint | 恰 3 既有基线 ✓ |
+| help Δ | 双面逐字节 Δ=0 ✓（f4 首测因 cwd 漂移取错对照物判据作废——显式绝对路径双侧重建重测后确证；Main 主张成立） |
+| test 负控 | worktree unit 5735 pass / **4 fail**（3 SGR + literal③）；master 负控唯一 fail 集为超集（另含 buildProbePlan S02 + updateSettings-from-empty 两条 **0.1.151 潜伏红**——workspace 缺失运行时显形，判定单 §3 未枚计，本采认补全；非本波引入）→ **0 新红定谳，且本波净修复 2 潜伏红** |
+| eaade3ea | tsc 0 + writeTransaction/providerSettings 族 49 pass 0 fail（0600 上限改形后）✓ |
+| 红线抽核 | redirect:'error' handler:491 ✓；固定 ping prompt :514 ✓；D1 fail-closed（审查轮1 #1）✓ |
+| 安全账 | 三轮 16 findings：12 修 4 认受/N-A，判定单 §5 全录 ✓ |
+
+**0.1.151 潜伏缺陷定谳（段 L 呈报项）**：0.1.151 发布件带 workspace 潜伏（tsc 2 红 + master 2 运行时红；revision 的 workspace 维度失效——两进程同码同 undefined 故跨进程 revision 仍恒等、probe 不假 stale，但 P05 跨 cwd 重放腿语义弱化）。AtlasWeb 尚未消费 0.1.151（pin 仍 0.1.150）零暴露。处置建议随段 L 呈报：0.1.152 CHANGELOG 显文修复 + AtlasWeb 单信号指向 0.1.152 + 0.1.151 deprecate 双面（0.1.152 发布后）。
+
+段 L 链（候亲署）：合 master → release commit（bump 0.1.152 + CHANGELOG 含 0.1.151 潜伏修复显文）→ 重建全链 → 直验三层形 → tag 双远端 → 双 org publish → SRI v0.1.152 → B02 → AtlasWeb 单信号 → 实物核。
