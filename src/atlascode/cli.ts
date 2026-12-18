@@ -106,6 +106,27 @@ async function binMain(): Promise<void> {
     await dispatchMcpPanel(argv.slice(1))
     return
   }
+  // W-PROVIDERSETTINGS-1（0.1.152 候）：`models settings-read|settings-update|
+  // settings-test` 早拦截（models resolve 同形：先于 TUI 前向——契约红线
+  // 「零网络/零扩展/hooks/零写配置（read）」；密钥经专用管道 fd 3，中性
+  // 读取器 fd3Key 与 MCP 面同形、用途前缀域分离）。EndpointConfigSource
+  // 自注入（roles effectiveRef 解析同 models resolve 依赖）。其余 `models`
+  // 形维持现状（parse.ts/main.tsx 注册面承接——§6 预注册 parse/main 零触碰）。
+  if (
+    argv[0] === 'models' &&
+    typeof argv[1] === 'string' &&
+    argv[1].startsWith('settings-')
+  ) {
+    // 前缀族窄形（SDD §4「坏参数也不得落入普通启动」）：settings-* 全族
+    // 交 handler parse 判别——三命令合法形放行，未知 settings-* 形 exit 2。
+    const { setEndpointConfigSourceForModelsQuery } = await import('./compose')
+    setEndpointConfigSourceForModelsQuery()
+    const { dispatchProviderSettings } = await import(
+      '../cli/handlers/providerSettings.js'
+    )
+    await dispatchProviderSettings(argv.slice(1))
+    return
+  }
   const isTuiInvocation =
     argv.length === 0 ||
     argv[0] === 'code' ||
