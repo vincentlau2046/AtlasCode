@@ -75,6 +75,12 @@
 
 残余认受（gate 披露）：同用户威胁模型下的父目录置换窗（SDD 威胁模型内；本地攻击者可直写文件，锁非对抗面）+ proper-lockfile stale lease 30s >> 写时长（原子 rename 无撕裂）。
 
+第三轮（W5 提交，4 findings）：
+1. MEDIUM policy fail-open（test）→ **已修于 e256d21f**（第二轮 #2 同形：try/catch → 内部失败；reviewer 引文为修复前快照）。
+2. MEDIUM TUI/engine 写者经别名路径读 → **认受**：read-through symlink 内容同一性成立；别名置换窗 = 同用户威胁模型残余（同上披露）；重构读路径将动 53 文件冻结调用面，收益不成比例。
+3. MEDIUM 虚拟后端跳锁 → **认受**：isVirtualBackend 仅在「真 fs ENOENT 且抽象 fs 认得」的 mock/虚拟命名空间触发——该空间无跨进程共享状态，锁无语义且无法生效（真 proper-lockfile 在虚拟路径不可行）；fail-safe 方向（虚拟后端触不到真文件）；真 fs 路径恒上锁。
+4. MEDIUM preMode 跨文件/权限放宽 → **部分采纳已修**：发布 mode 恒 ≤0600（凭据面上限——原 mode 更宽一律收窄，更窄保原；覆盖 53 文件写面，收紧向）；inode 级 read↔write 身份核验 = 同用户残余窗认受（rename 落点不跟随替换后 symlink，写入不会经攻击者符号链接外泄）。
+
 ## §6 段 L 前置与红线
 
 - **段 L 本波无预授权**——gate 全绿后须用户新鲜亲署方发布（工单 §4 显文）。

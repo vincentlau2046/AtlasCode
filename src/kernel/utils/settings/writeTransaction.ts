@@ -218,7 +218,10 @@ export function atomicWriteFileSync(
   const fs = getFsImplementation()
   const { target, stageDir, preMode } = resolved ?? resolveSettingsWriteTarget(filePath)
   fs.mkdirSync(stageDir)
-  const mode = preMode ?? 0o600
+  // 凭据面权限上限（审查 ③轮 #4 采纳形）：settings.json 含 apiKey，发布
+  // mode 永不宽于 0600——原 mode 更宽（0640/0644…）一律收窄到 0600；更窄
+  // （0400 等）保原值。安全审查裁定：收紧向，覆盖 53 文件写面。
+  const mode = preMode === undefined ? 0o600 : Math.min(preMode, 0o600)
   const tmp = join(
     stageDir,
     `.${basename(target)}.tmp-${process.pid}-${Math.random().toString(16).slice(2, 14)}`,

@@ -130,14 +130,27 @@ describe('atomicWriteFileSync（L05）', () => {
     }
   })
 
-  test('已存在文件保原 mode', () => {
+  test('已存在文件 mode 收窄到 0600 上限（凭据面——审查 ③轮 #4）', () => {
     const dir = makeTmp()
     try {
       const file = join(dir, 'settings.json')
       writeFileSync(file, 'old', { mode: 0o640 })
       atomicWriteFileSync(file, 'new\n')
       expect(readFileSync(file, 'utf8')).toBe('new\n')
-      expect(statSync(file).mode & 0o777).toBe(0o640)
+      // 原 0640 宽于凭据面 0600 上限 → 发布收窄到 0600
+      expect(statSync(file).mode & 0o777).toBe(0o600)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('已存在文件更窄 mode 保原值（0400）', () => {
+    const dir = makeTmp()
+    try {
+      const file = join(dir, 'settings.json')
+      writeFileSync(file, 'old', { mode: 0o400 })
+      atomicWriteFileSync(file, 'new\n')
+      expect(statSync(file).mode & 0o777).toBe(0o400)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
