@@ -1,7 +1,7 @@
 # W-ATLASWEB036 采纳入库单 · PR #45/#46（Task 快照 + 审批预览）
 
-- 出单：atlas-mainline-f4 · 2026-12-19 · 状态：v1.1（提案态审计回票折入——主形可呈用户裁决；审计一处编号「勘误」经 gh API 主源复核系其自身倒置，入库单原锚维持：#45=tasks @c6c2aedb、#46=approval @d134c1ba）
-- 需求锚：PR #45 `docs/contracts/atlasweb-tasks-v1-proposal.md` @c6c2aedb + PR #46 `docs/contracts/atlasweb-approval-v1-proposal.md` @d134c1ba
+- 出单：atlas-mainline-f4 · 2026-12-19 · 状态：v1.2（提案态审计回票折入 + **SHA 锚勘正**：#45=tasks @d134c1ba、#46=approval @c6c2aedb——v1.1「主源反证」系 f4 误读 gh JSON 数组顺序，Atlas-reveiw 勘误正确，巡检复验在案）
+- 需求锚：PR #45 `docs/contracts/atlasweb-tasks-v1-proposal.md` @**d134c1ba** + PR #46 `docs/contracts/atlasweb-approval-v1-proposal.md` @**c6c2aedb**
 - 基线：提案自载 master 15903ec5 / npm 0.1.152 双 org 双平台（macOS @atlasharness + Ubuntu @atlaswork、隔离 HOME/CONFIG_DIR、localhost 脚本化推理）
 
 ## §1 PR #45 · Task 快照与运行时回归（AtlasWeb 0.1.36）
