@@ -1680,7 +1680,26 @@ export async function runHeadless(
 
   // wrapper（格 3 收口）：路由裁定后记账——allowed===false 全量入册（含
   // 直拒面最终 return verdict 分支），verdict 本体逐字透传（行为零变更）。
+  // W-APPROVALPREVIEW-1（0.1.154）：permission_mode 回执——首次工具前
+  // system subtype 事件（requested/effective 与会话关联；无显式请求
+  // default；--dangerously-skip-permissions 快捷参数按实际含义映射
+  // bypassPermissions 进 effective；stream-json 通道面恒写不经 verbose 门）。
+  let permissionModeReceiptSent = false
   const checkPermission: PermissionGate = async (tool, input, callContext) => {
+    if (approvalChannel !== undefined && !permissionModeReceiptSent) {
+      permissionModeReceiptSent = true
+      const requested = options.permissionMode ?? 'default'
+      const effective =
+        options.permissionMode ??
+        (options.dangerouslySkipPermissions ? 'bypassPermissions' : 'default')
+      await structuredIO.write({
+        type: 'system',
+        subtype: 'permission_mode',
+        requested,
+        effective,
+        session_id: getSessionEnv().getSessionId(),
+      } as unknown as StdoutMessage)
+    }
     const verdict = await routePermissionVerdict(tool, input)
     if (verdict.allowed === false) {
       permissionDenials.push({
