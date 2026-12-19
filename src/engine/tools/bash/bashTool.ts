@@ -1,4 +1,3 @@
-/* eslint-disable custom-rules/no-sync-fs -- W4 全量 lint 复原（§8.74.21）：legacy-debt 豁免（sync→async 改写违行为零改动纪律，W-opt 波再议） */
 /**
  * engine/tools/bash — BashTool 本体（Bash 本体纵切子波 §8.54 S-B5，
  * C 桶 ① 子波 2）。
@@ -50,15 +49,19 @@
  *    _parentMessage / onProgress 旧体不消费，裁，零行为）；旧 `export
  *    type BashProgress = any` 死类型（零消费者，S-B6 NOTE-1 登记）随之
  *    不随迁。
- *  ⑪ getAtlasTempDir = permissions 域门面（S-B4 同 import 行先例）；
- *    logForDebugging = shared（C1 统一裁定）。
+ *  ⑪ W-BGTASK-1：getAtlasTempDir 随后台支迁 backgroundTaskRegistry（输出
+ *    文件落盘归注册表）；logForDebugging = shared（C1 统一裁定）。
  *
- * 残留守（防「以为已全」）：BgTask 模块态 map 保模块内（经门面转出读面）；
- * 真 ToolUseContext（全字段面）/ UI 渲染面 = 残留守（D 波/TUI 波）。
+ * 残留守（防「以为已全」）：真 ToolUseContext（全字段面）/ UI 渲染面 =
+ * 残留守（D 波/TUI 波）。
+ *
+ * W-BGTASK-1（0.1.153，D2/D3）：run_in_background 支委托
+ * backgroundTaskRegistry（唯一运行时注册表：会话界/句柄/输出/终态 +
+ * task_started/终态 SDK 事件 + registerCleanup 退出回收）；旧模块级
+ * BgTask Map + 裸 detached spawn 已裁，BgTask/getBackgroundTask/
+ * listBackgroundTasks 经本模块重导出保持门面（外部 0 消费方实测）。
  */
 import { spawn } from 'child_process'
-import fs from 'fs'
-import path from 'path'
 import type {
   Tool,
   ToolInputJSONSchema,
@@ -66,7 +69,6 @@ import type {
   ToolResultBlockParam,
 } from '../../../shared'
 import { logForDebugging } from '../../../shared'
-import { getAtlasTempDir } from '../../../permissions'
 import {
   getSimplePrompt,
   getDefaultTimeoutMs,
@@ -75,6 +77,7 @@ import {
 import { BASH_TOOL_NAME } from '../toolNames'
 import { isReadOnlyCommand } from './bashReadOnly'
 import { bashToolHasPermission } from './bashPermissions'
+import { spawnBackgroundTask } from './backgroundTaskRegistry'
 import type { BashToolInput, BashToolUseContext } from './bashToolInput'
 
 /**
@@ -128,6 +131,12 @@ export const BASH_TOOL_INPUT_SCHEMA: ToolInputJSONSchema = {
   required: ['command'],
 }
 
+export type { BgTask } from './backgroundTaskRegistry'
+export {
+  getBackgroundTask,
+  listBackgroundTasks,
+} from './backgroundTaskRegistry'
+
 export type Out = {
   stdout: string
   stderr: string
@@ -137,25 +146,6 @@ export type Out = {
   returnCodeInterpretation?: string | null
   noOutputExpected?: boolean
   backgroundTaskId?: string | null
-}
-
-export type BgTask = {
-  id: string
-  pid: number | null
-  command: string
-  outputFile: string
-  done: boolean
-  exitCode: number | null
-}
-
-const backgroundTasks = new Map<string, BgTask>()
-
-export function getBackgroundTask(taskId: string): BgTask | undefined {
-  return backgroundTasks.get(taskId)
-}
-
-export function listBackgroundTasks(): BgTask[] {
-  return [...backgroundTasks.values()]
 }
 
 export const BashTool: Tool = {
@@ -221,51 +211,14 @@ export const BashTool: Tool = {
     )
 
     if (input.run_in_background) {
-      const id =
-        'task-' +
-        Date.now().toString(36) +
-        Math.random().toString(36).slice(2, 8)
-      const outputFile = path.join(getAtlasTempDir(), 'bash-' + id + '.log')
-      try {
-        fs.mkdirSync(path.dirname(outputFile), { recursive: true })
-      } catch {}
-      const outFd = fs.openSync(outputFile, 'w')
-      const child = spawn('bash', ['-c', input.command], {
-        cwd: cwd,
-        detached: true,
-        stdio: ['ignore', outFd, outFd],
-        env: process.env,
-      })
-      const task: BgTask = {
-        id: id,
-        pid: child.pid ?? null,
+      // W-BGTASK-1（D2 统一注册）：后台支全权委托 backgroundTaskRegistry
+      // （唯一运行时注册表：会话界/句柄/输出/终态 + task_started/终态 SDK
+      // 事件 + registerCleanup 退出回收；冻结落钉 a/b 见注册表头注）。
+      // 旧模块级 Map + 裸 detached spawn 已裁（禁双表分头更新）。
+      const { id } = spawnBackgroundTask({
         command: input.command,
-        outputFile: outputFile,
-        done: false,
-        exitCode: null,
-      }
-      backgroundTasks.set(id, task)
-      child.on('close', (code: number | null, signal: string | null) => {
-        task.done = true
-        task.exitCode = code !== null ? code : (signal ? 1 : 0)
-        try {
-          fs.closeSync(outFd)
-        } catch {}
-        logForDebugging(
-          '[BASH] background task ' + id + ' finished, exit=' + task.exitCode,
-        )
+        cwd: cwd,
       })
-      child.on('error', (err: Error) => {
-        task.done = true
-        task.exitCode = 127
-        try {
-          fs.closeSync(outFd)
-        } catch {}
-        logForDebugging(
-          '[BASH] background task ' + id + ' error: ' + err.message,
-        )
-      })
-      child.unref()
       return {
         data: {
           stdout: '',

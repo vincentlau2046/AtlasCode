@@ -98,6 +98,13 @@ import {
   type TaskStateBase,
 } from '../../../task'
 import { AbortError } from '../bash'
+import {
+  getBackgroundTaskOutput,
+  waitBackgroundTaskOutput,
+  resolveBackgroundTask,
+  OUTPUT_READ_CAP_BYTES,
+  type BackgroundTaskOutput,
+} from '../bash/backgroundTaskRegistry'
 import { TASK_OUTPUT_TOOL_NAME } from '../toolNames'
 import { PROMPT } from './taskOutputPrompt'
 import type {
@@ -158,6 +165,23 @@ export type TaskOutputProgress = {
     type: 'waiting_for_task'
     taskDescription: string
     taskType: string
+  }
+}
+
+// W-BGTASK-1（D2）：后台 Bash 注册表条目 → 统一 TaskOutput 形
+//（落钉 a：截断可观测——超 OUTPUT_READ_CAP_BYTES 附 truncated 行）。
+function bgTaskToOutput(o: BackgroundTaskOutput): TaskOutput {
+  return {
+    task_id: o.task_id,
+    task_type: 'local_bash',
+    status: o.status,
+    description: `Background command (output: ${o.outputFile})`,
+    output:
+      o.stdout +
+      (o.truncated
+        ? `\n[truncated: output exceeded ${OUTPUT_READ_CAP_BYTES} bytes; full output at ${o.outputFile}]`
+        : ''),
+    exitCode: o.exitCode,
   }
 }
 
@@ -296,6 +320,11 @@ export const TaskOutputTool: Tool<
       }
     }
     const appState = ctx.getAppState()
+    // W-BGTASK-1（D2 统一注册）：后台 Bash 注册表回退先于框架面——注册表
+    // 任务在窄视图（无 .tasks 注册表面）上下文同样可读（本 run 自 spawn）。
+    if (resolveBackgroundTask(task_id)) {
+      return { result: true }
+    }
     // 0.1.93 W-D-A round-2 RED-B（f4 裁定 fail-closed 校验形）：appState 无
     // .tasks 注册表面（headless lead makeCtx = TPC 窄视图）时返结构化校验
     // 错误（指引组内通信走 mailbox/SendMessage 面），禁 TypeError 崩溃
@@ -347,6 +376,24 @@ export const TaskOutputTool: Tool<
     }
     const task = appState.tasks[task_id] as TaskState | undefined
     if (!task) {
+      // W-BGTASK-1（D2 统一注册）：框架任务未命中 → 后台 Bash 注册表回退
+      //（仅本会话条目；非阻塞读运行中输出/终态本进程可查询）。
+      if (resolveBackgroundTask(task_id)) {
+        const bgOut = block
+          ? await waitBackgroundTaskOutput(task_id, timeout)
+          : getBackgroundTaskOutput(task_id)
+        if (bgOut) {
+          return {
+            data: {
+              retrieval_status:
+                bgOut.status === 'running'
+                  ? ('not_ready' as const)
+                  : ('success' as const),
+              task: bgTaskToOutput(bgOut),
+            },
+          }
+        }
+      }
       throw new Error(`No task found with ID: ${task_id}`)
     }
     if (!block) {
