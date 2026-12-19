@@ -1,6 +1,6 @@
 # W-ATLASWEB036 波系工单 · 四单（Task 修复×2 + 契约×2）@ 0.1.153/0.1.154
 
-- 出单：atlas-mainline-f4 · 2026-12-19 · 状态：v1.1（**用户亲键授权（2026-12-19）：「审计通过后直接实施，版本发布授权提前给」**——每单审计通过即派实施（免逐单回呈）；0.1.153/0.1.154 段 L 预授权记档；授权非跳门，gate/直验/SRI 照旧）
+- 出单：atlas-mainline-f4 · 2026-12-19 · 状态：v1.2（**四单逐单审计全过零架构必改** + 冻结落钉 9 项折入 §6；用户双授权在档——四单按序放行实施）
 - 需求锚：SDD v1.0 @6b05f777（tasks D1–D6 + approval D7–D9）+ PR #45 @d134c1ba + PR #46 @c6c2aedb + 入库单 v1.2 @089dd6f2 + 验收矩阵两份（tasks 28 项 / approval 21 项）
 - 基线：SDD 自载主线 @089dd6f2 / 0.1.152 正式包双 org
 
@@ -50,3 +50,18 @@
 3. gate：每版判定单 + 双 counter + 发布件直验三层形 + SRI + CHANGELOG 破坏面显文（W-BGTASK-1 发布说明显文清理行为 + resume 不复活）。
 4. 段 L：0.1.153、0.1.154 **用户亲键预授权**（2026-12-19「版本发布授权提前给」；授权非跳门——gate/直验三层形/SRI/双 org/CHANGELOG 照旧；超波系版本仍需新鲜亲署）。
 5. Always = W-APPROVALRULES-1 另出 SDD（D9 独立立项；决策动词闭集已由 D8 钉死防缝）。
+
+## §6 审计冻结落钉（Atlas-reveiw 四单全过；a–j 九项，各单开工前就位冻结 schema）
+
+- **a）运行中输出驻留上限**（W-BGTASK）：注册表持有输出无界增长面——上限/轮转 + 截断可观测，冻结 schema 落数。
+- **b）detached+unref 句柄持有形**（W-BGTASK）：回收须注册表持 pid/句柄，unref ≠ 失管，实现显文。
+- **c）v1 Edit/Write 恒非 complete**（W-APPROVALPREVIEW）：v1 preview wire 无内容字段（仅 command?/target?）→ Edit/Write 事实不可批（state 非 complete，reason=unknown 或 sensitive），Read 可 complete；写操作可批化须 wire 内容扩展先报审，禁实现层自开旁路。
+- **d）purpose ≤256 UTF-8 字节单行**（W-APPROVALPREVIEW）：引擎强制，冻结落数。
+- **e）tool_use/流式增量出口归类**（W-APPROVALPREVIEW）：会话流 tool_use input 渲染 = 安全投影（非 raw），职责表逐出口标引擎/宿主侧责任（P09 哨兵腿可判）。
+- **f）结构化字段保留类型 = 安全投影或空对象**（W-APPROVALPREVIEW）：approval_request 例 input_digest:{} 即此形。
+- **g）ID 排序语义**（W-TASKSNAPSHOT）：数字感知或零垫形冻结（字典序 1,10,2 陷阱，跨实现稳定）。
+- **h）写者清点单冻结件**（W-TASKSNAPSHOT）：对同列提交边界可见义务前提——engine tools + coordinator 全清点（镜像 provider-settings 53 文件纪律）。
+- **i）私有列绑定推导形冻结**（W-TASKSNAPSHOT）：会话记录新增字段 vs f(session_id) 派生——D4 隐含前者，显文。
+- **j）按错误类宿主重试指引 + 终局读取失败事件流安全错误映射**（W-TASKSNAPSHOT）：too_large/inconsistent 确定性禁重试、unavailable 可有界重试；终局失败映射实施前冻结。
+
+**0.1.153 CHANGELOG 破坏面补一行**：后台 Bash 开始发 task_started/终态事件（既有事件种、新增触发域），strict consumer 须容忍。
