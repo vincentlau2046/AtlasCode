@@ -1,6 +1,6 @@
 {
   "_meta": {
-    "generated": "2026-11-13；2026-12-06 W-WEB-1 AC-T1 重锚（tui/commands/webui/webui.ts 双键各 +1：.atlasweb control.json 路径字面 + ATLAS_WEBUI_BIN env 覆盖名）；2026-12-16 W-DOC-1 重锚（tui/main.tsx brandName 7→9：S1 -p 文本 + S2 --chrome/--no-chrome 文本 Claude→AtlasCode 对齐 parse.ts，help 面非注释行新字面）",
+    "generated": "2026-11-13；2026-12-06 W-WEB-1 AC-T1 重锚（tui/commands/webui/webui.ts 双键各 +1：.atlasweb control.json 路径字面 + ATLAS_WEBUI_BIN env 覆盖名）；2026-12-16 W-DOC-1 重锚（tui/main.tsx brandName 7→9：S1 -p 文本 + S2 --chrome/--no-chrome 文本 Claude→AtlasCode 对齐 parse.ts，help 面非注释行新字面）；2026-12-19 W-TASKSNAPSHOT-1 回表（cli/handlers/taskSnapshot.ts configDirLiteral +1：cli 域边界内联 getAtlasConfigHomeDir，kernel 同形去漂移挂账）",
     "wave": "0.1.98 S1a 硬化波（lock-face 批复：字面清单制 fail-visible）；0.1.103 S3a 归位波路径面重锚（6 键 tui→kernel 恰合搬移映射表，零漂移格 §7-3）；0.1.106 S3b 出口首车 59 文件重锚（brandName git.ts / configDirLiteral env.ts / envPrefixLiteral privacyLevel.ts+swarm/constants.ts 四键恰合搬移，逐条对表实测呈现）",
     "commentStrip": "行首/^\\s*(\\/\\/|\\*|\\/\\*)/ 剥离 + 空行跳过",
     "domain": "src/**/*.{ts,tsx}",
@@ -162,6 +162,7 @@
       "tui/utils/userAgent.ts": 1
     },
     "configDirLiteral": {
+      "cli/handlers/taskSnapshot.ts": 1,
       "cli/handlers/update.ts": 1,
       "engine/scheduler/cronScheduler.ts": 1,
       "engine/skill/loadSkillsDir.ts": 3,
