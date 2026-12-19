@@ -52,6 +52,12 @@ const STR1_DEEP_IMPORT_EXEMPT = new Set([
   'src/engine/session/readonly.ts',
   'src/engine/session/search',
   'src/engine/session/search.ts',
+  // W-ATLASWEB036 ④（0.1.154 契约）：tasks snapshot 查询命令 import 投影器
+  // 单源 engine/tasks/snapshot（纯模块仅 node 内建）——早拦截零 bootstrap
+  // 红线禁走 engine 桶（同 S0-R2 只读子门面豁免形）；eslint scopedEntryPoint
+  // 已同批登记。
+  'src/engine/tasks/snapshot',
+  'src/engine/tasks/snapshot.ts',
 ])
 
 // ── 仓库快照（模块级单次装载；--isolate 隔离进程 = 无跨文件泄漏）──
