@@ -8,6 +8,22 @@ import { ConfigurableShortcutHint } from '../ConfigurableShortcutHint.js';
 import { Byline } from './Byline.js';
 import { KeyboardShortcutHint } from './KeyboardShortcutHint.js';
 import { Pane } from './Pane.js';
+// W-ATLASWEB036 ① W-TASKLIST-FIX-1（D1 热修）：Text 安全节点递归判定。
+// string/number/Text 元素/其片段与数组 → 保留 Text 包裹（dimColor/italic
+// 样式不回退，含 fragment of Text 消费者如 BackgroundTasksDialog）；布局
+// 节点（Box 系及含布局节点的复合片段/数组/未知复合组件）→ 置于 Text 外
+//（Box-in-Text 渲染必崩根修——递归判定，勿只查顶层元素名）。
+function isTextSafeNode(node: unknown): boolean {
+  if (node == null || typeof node === 'boolean') return true;
+  if (typeof node === 'string' || typeof node === 'number') return true;
+  if (Array.isArray(node)) return node.every(isTextSafeNode);
+  if (typeof node === 'object') {
+    const el = node as { type?: unknown; props?: { children?: unknown } };
+    if (el.type === Text) return isTextSafeNode(el.props?.children);
+    if (el.type === React.Fragment) return isTextSafeNode(el.props?.children);
+  }
+  return false;
+}
 type DialogProps = {
   title: React.ReactNode;
   subtitle?: React.ReactNode;
@@ -76,7 +92,7 @@ export function Dialog(t0) {
   }
   let t6;
   if ($[8] !== subtitle) {
-    t6 = subtitle && <Text dimColor={true}>{subtitle}</Text>;
+    t6 = subtitle && (isTextSafeNode(subtitle) ? <Text dimColor={true}>{subtitle}</Text> : subtitle);
     $[8] = subtitle;
     $[9] = t6;
   } else {
@@ -102,7 +118,10 @@ export function Dialog(t0) {
   }
   let t9;
   if ($[16] !== defaultInputGuide || $[17] !== exitState || $[18] !== hideInputGuide || $[19] !== inputGuide) {
-    t9 = !hideInputGuide && <Box marginTop={1}><Text dimColor={true} italic={true}>{inputGuide ? inputGuide(exitState) : defaultInputGuide}</Text></Box>;
+    t9 = !hideInputGuide && (() => {
+      const guideNode = inputGuide ? inputGuide(exitState) : defaultInputGuide;
+      return <Box marginTop={1}>{isTextSafeNode(guideNode) ? <Text dimColor={true} italic={true}>{guideNode}</Text> : guideNode}</Box>;
+    })();
     $[16] = defaultInputGuide;
     $[17] = exitState;
     $[18] = hideInputGuide;
