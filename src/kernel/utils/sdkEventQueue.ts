@@ -65,6 +65,9 @@ type SessionStateChangedEvent = {
   state: 'idle' | 'running' | 'requires_action'
 }
 
+// W-TASKSNAPSHOT-1 切片2：task_snapshot 事件变体在本域队列不落地——
+// headless 消费走 engine/coordinator/tasks/sdkEventQueue（drain 4 站点），
+// 本域 = TUI 侧队列（task framework 进度面）。双队列域界显文防误接。
 export type SdkEvent =
   | TaskStartedEvent
   | TaskProgressEvent

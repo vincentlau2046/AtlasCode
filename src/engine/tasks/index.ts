@@ -42,4 +42,16 @@ export {
   unassignTeammateTasks,
   DEFAULT_TASKS_MODE_TASK_LIST_ID,
 } from './tasks'
+// W-TASKSNAPSHOT-1 切片2/3：task_snapshot 事件发射面 + opt-in 状态
+//（print.ts runHeadless 消费；发射器 = tasksUpdated 总线订阅 + sdkEventQueue）
+export {
+  emitTaskSnapshotEvent,
+  ensureTaskSnapshotEventSubscription,
+  hasUnsafeTaskDomain,
+  resetTaskSnapshotEmitterForTesting,
+} from './snapshotEmitter'
+export {
+  isTaskSnapshotEventsEnabled,
+  setTaskSnapshotEventsEnabled,
+} from './snapshotState'
 export type { TodoStatus, TodoItem, TodoList } from './todoTypes'
