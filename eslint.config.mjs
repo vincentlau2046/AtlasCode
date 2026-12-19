@@ -482,6 +482,18 @@ export default tseslint.config(
     },
   },
 
+  // W-ATLASWEB036 ④ 切片2（「查询与事件同一投影器」）：tasks snapshot 查询
+  // 命令 import engine/tasks/snapshot 投影器单源（纯模块，零 bootstrap 拉
+  // 桶——早拦截红线保持）。
+  {
+    files: ["src/cli/handlers/taskSnapshot.ts"],
+    rules: {
+      "boundaries/entry-point": scopedEntryPoint([
+        { target: "engine", allow: ["tasks/snapshot.ts"] },
+      ]),
+    },
+  },
+
   // ── tests 门面收口（#2: tests import src 必须走域根 index.ts）──
   // tests/ 不受 DEP/element-types/no-unknown 约束（tests 间 import + fixtures/helpers 不管），
   // 只受 STR-1 entry-point 约束：import src 域时 target 必须是 index.ts（防 reach 内部文件）。

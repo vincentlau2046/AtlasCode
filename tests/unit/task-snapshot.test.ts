@@ -24,11 +24,19 @@ import {
 } from '../../src/cli/handlers/taskSnapshot.js'
 
 const UUID = 'a1b2c3d4-e5f6-4a1b-8c2d-1234567890ab'
+const WS = '-tmp-workspace'
 let TMP: string
+
+/** 受信会话记录 fixture（切片2 核对面：projects/<ws>/<uuid>.jsonl）。 */
+function writeSessionRecord(uuid: string, ws: string = WS): void {
+  mkdirSync(join(TMP, 'projects', ws), { recursive: true })
+  writeFileSync(join(TMP, 'projects', ws, `${uuid}.jsonl`), '')
+}
 
 beforeEach(() => {
   TMP = mkdtempSync(join(tmpdir(), 'task-snap-'))
   process.env['ATLAS_CONFIG_DIR'] = TMP
+  writeSessionRecord(UUID)
 })
 afterEach(() => {
   rmSync(TMP, { recursive: true, force: true })
@@ -148,5 +156,41 @@ describe('W-TASKSNAPSHOT-1 投影（白名单 + 落钉 g ID 序 + blockedBy 可�
     expect('tasks' in ok && ok.tasks[0]!.owner).toBeUndefined()
     const bad = projectTasks([{ id: '1', subject: 'a', status: 'weird', blocks: [], blockedBy: [] }])
     expect('inconsistent' in bad).toBe(true)
+  })
+})
+
+describe('W-TASKSNAPSHOT-1 切片2 受信会话记录核对（D4 独立核对面）', () => {
+  it('记录缺席 → scope_denied（归属不可证，禁泄露列内容——列有任务也拒）', async () => {
+    writeTask(UUID, { id: '1', subject: 'secret', status: 'pending', blocks: [], blockedBy: [] })
+    rmSync(join(TMP, 'projects'), { recursive: true, force: true })
+    const o = await readTaskSnapshot(UUID)
+    expect(o.kind).toBe('error')
+    if (o.kind !== 'error') return
+    expect(o.code).toBe('scope_denied')
+  })
+
+  it('记录在其他工作区子目录下也可核对（扫全 projects，非客户端传入路径拼读）', async () => {
+    rmSync(join(TMP, 'projects'), { recursive: true, force: true })
+    writeSessionRecord(UUID, '-some-other-ws')
+    const o = await readTaskSnapshot(UUID)
+    expect(o.kind).toBe('result')
+  })
+
+  it('projects 根不可读（ENOTDIR）→ unavailable', async () => {
+    rmSync(join(TMP, 'projects'), { recursive: true, force: true })
+    writeFileSync(join(TMP, 'projects'), 'not a dir')
+    const o = await readTaskSnapshot(UUID)
+    expect(o.kind).toBe('error')
+    if (o.kind !== 'error') return
+    expect(o.code).toBe('unavailable')
+  })
+
+  it('核对先于列读（fail-closed 次序）：无记录且列目录存在 → scope_denied', async () => {
+    // 列目录已有任务，但受信记录被删 → 仍拒（不因列存在而放行）
+    writeTask(UUID, { id: '1', subject: 'a', status: 'pending', blocks: [], blockedBy: [] })
+    rmSync(join(TMP, 'projects', WS, `${UUID}.jsonl`))
+    const o = await readTaskSnapshot(UUID)
+    if (o.kind !== 'error') return expect(o.kind).toBe('error')
+    expect(o.code).toBe('scope_denied')
   })
 })
