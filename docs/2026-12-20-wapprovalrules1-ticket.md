@@ -1,6 +1,6 @@
 # W-APPROVALRULES-1 工单 · Headless Auto 修复 + 权限能力查询 + Always 规则生命周期 @ 0.1.156 候
 
-- 出单：atlas-mainline-f4 · 2026-12-20 · 状态：v1.1（审计主形通过——2 必改 + 5 冻结落钉折入 §5a/§6a；复核闭后放行 Main；段 L 本波无预授权）
+- 出单：atlas-mainline-f4 · 2026-12-20 · 状态：v1.2（审计链闭零必改；**段 L 预授权记档**——用户亲键「授权发布」= 本波各版本含同波安全收口 hotfix，门禁不豁免）
 - 需求锚：PR #47 SDD v1（评论 2026-12-20T04:10:05Z，6898B）+ 契约稿 docs/contracts/atlasweb-permission-modes-rules.md @d5fb3fea
 - 基线：origin/master 6e2c9c25（0.1.155）
 - 波名：W-APPROVALRULES-1（= W-ATLASWEB036 D9 另案落地 + Headless Auto 修复 + 能力查询新命令）
@@ -55,7 +55,7 @@
 ## §3 版本与授权
 
 - 版本指派：0.1.156 候（f4 段 L 单点；实际分版随实施形态定——A/B 可同版或分版，工单修订时钉）。
-- **段 L 本波无预授权**：新波须用户新鲜亲署。
+- **段 L 预授权（2026-12-20 用户亲键「授权发布」）**：本波（W-APPROVALRULES-1 / PR #47 实施链）各版本段 L 预授权——**含同波安全收口 hotfix**（免 0.1.155 式再签；auto 拦截若判超带以此记档为准）。授权非跳门：gate 采认/直验三层形/SRI/双 org/CHANGELOG 照旧；超波范围版本仍需新鲜亲署。
 
 ## §5a 审计折入（Atlas-reveiw 主形通过；2026-12-20）
 
