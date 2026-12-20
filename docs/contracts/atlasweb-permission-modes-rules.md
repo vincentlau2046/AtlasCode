@@ -86,3 +86,9 @@
 - 保存失败**不拖累决策**：approved + 保存失败 → 决策仍 allow（`approval_rule_result` failed 事件独立；§5 七业务码同族），禁静默——两事件都发。
 - 匹配语义：`tool_name` + **全量参数逐字 deep-equal**（stableStringify 键序无关/数组序敏感）；禁前缀/通配/子集匹配；scope 双形（session=同 workspace+session；workspace=同 workspace）。
 - 引擎生成窄规则唯一来源（§4 复申）：params 从 pending 固化（非客户端提交面）；display_name 引擎生成。
+
+## 9. 落钉 A 定形（W2，0.1.156 候冻结）
+
+- permission_mode 校验失败事件形：`{"type":"system","subtype":"permission_mode_failed","v":1,"workspace_id":…,"session_id":…,"requested":"auto","reason":<五腿不达码>}`（stream-json 门内 emission；text/json 车道 stderr 单行安全诊断同码）。
+- **续止语义 = 终止**：结构化失败后 `process.exit(1)`，零推理/零 MCP/零工具副作用先于事件（fail-closed 前置；宿主 W01「绑定不符不得显示已启用」消费面依赖此语义）。
+- reason 码域 = resolvePermissions 五腿不达码（`workspace_untrusted` / `model_unsupported` / `classifier_unavailable` / …，`atlascode permissions capabilities --json` 投影同源）。
