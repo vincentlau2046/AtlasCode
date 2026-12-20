@@ -85,3 +85,23 @@
 ## 五、版本波待办（段 L 前置）
 
 CHANGELOG（0.1.153 三破坏面显文：清理行为 + resume 不复活 + 后台 Bash task_started/终态 strict consumer 容忍；0.1.154：approval wire v2 + permission_mode + tasks snapshot）→ bump → 每版 gate 判定单回填实测列 → 双 counter → 发布件直验三层形 → SRI → 段 L（预授权在档）。
+
+## 六、f4 采认（2026-12-20）
+
+**采认：PASS，gate 闭。双版段 L 放行（预授权在档）。** f4 独立核证（自跑）：
+
+| 项 | f4 实证 |
+|---|---|
+| 提交账 | 8 commits（56f35043…d7d09a04）29 files +2566 −113；版面拆分：0.1.153 = ①②（56f35043/5156fc85）、0.1.154 = ③④+判定单（fe6a6ae5…d7d09a04） |
+| tsc / lint / build | 0 错 / 3 既有基线 / rc 0（4a70d525…）✓ |
+| test | worktree 5784 pass / 4 fail 恰基线集（3 SGR + literal③；master@f507beef 同形——0.1.152 已修 workspace 族）→ **0 新红** ✓ |
+| help Δ | **Δ=0**（tasks snapshot bin 壳早分发——判定单缺载预注册腿，f4 补跑确证）✓ |
+| 实包腿 | tasks snapshot 缺参/坏版本/坏 UUID 均 rc 2 stdout 恒空（D6 参数层 fail-closed 活体）✓ |
+| 红线抽核 | approvalChannel.ts:300 `approved && state!=='complete'` → deny（D8 fail-closed 在码）✓；taskSnapshot.ts scope_denied 优先级链不照搬显文 ✓ |
+| 判定单位置 | 实落 docs/2026-12-20-watlasweb036-gate.md——本次采认移位 user-e2e/reports/r-20261220-watlasweb036-gate.md 合三件分置约定 |
+
+**两项采认裁定**：
+1. **上限值冻结**：TASK_SNAPSHOT_MAX_TASKS=1000 / MAX_SUBJECT_BYTES=512 / MAX_BYTES=1MiB——与 SDD §4.2 建议值一致，冻结（S15 → ✅）。
+2. **v1 显文限制采认**：blockTask 中间态容忍（非对称=合法形、悬空才 inconsistent）+ Hook 回滚窗记录（短命任务=真实列态）——达成 SDD「未能证明一致时返回错误」意图（fail-visible 无误导数据）；**条件 = 写端事务标记 + 单调代际记为后续波候选义务**（writers.md 为冻结显文，改写路径须同步，fail-visible 纪律同字面清单制）。
+
+gate 面五族（双平台安装/真进程探针/并发注入/出口扫描/⑪ 残腿）= 段 L 后生产 lane 域，不阻塞双版发布判定。
