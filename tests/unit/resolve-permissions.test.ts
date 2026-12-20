@@ -5,6 +5,7 @@
  */
 import { describe, expect, test } from 'bun:test'
 import {
+  projectCapabilityModes,
   resolvePermissions,
   type PermissionSnapshotInput,
 } from '../../src/permissions/resolvePermissions.js'
@@ -79,5 +80,35 @@ describe('resolvePermissions 判定单源（W1）', () => {
       requested: 'yolo' as unknown as PermissionSnapshotInput['requested'],
     })
     expect(r).toMatchObject({ available: false, reason: 'scope_denied' })
+  })
+})
+
+describe('projectCapabilityModes 全量投影（W1b，SDD §2 modes 形）', () => {
+  test('六键并行条目；bypass × 强制策略 → policy_denied；auto × 缺分类器 → classifier_unavailable', () => {
+    const modes = projectCapabilityModes({
+      requested: null as never,
+      policyForcePromptMode: true,
+      workspaceTrusted: true,
+      modelSupported: true,
+      classifierAvailable: true,
+      scopeUnambiguous: true,
+    })
+    expect(Object.keys(modes).sort()).toEqual(
+      ['acceptEdits', 'auto', 'bypassPermissions', 'default', 'dontAsk', 'plan'].sort(),
+    )
+    expect(modes['bypassPermissions']).toEqual({ available: false, reason: 'policy_denied' })
+    expect(modes['auto']).toEqual({ available: false, reason: 'policy_denied' })
+    expect(modes['default']).toEqual({ available: true })
+    // 分类器缺席仅伤 auto
+    const m2 = projectCapabilityModes({
+      requested: null as never,
+      policyForcePromptMode: false,
+      workspaceTrusted: true,
+      modelSupported: true,
+      classifierAvailable: false,
+      scopeUnambiguous: true,
+    })
+    expect(m2['auto']).toEqual({ available: false, reason: 'classifier_unavailable' })
+    expect(m2['bypassPermissions']).toEqual({ available: true })
   })
 })

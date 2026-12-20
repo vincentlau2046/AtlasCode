@@ -99,8 +99,42 @@ export function resolvePermissions(
     return { available: true, effective: 'auto' }
   }
   if (EXTERNAL_MODES.has(requested)) {
+    // 强制 prompts 模式与 bypass 冲突（SDD：显式 Auto 与强制跳过权限冲突
+    // 拒；bypass 同理——capabilities 示例 bypass reason=policy_denied 先例）。
+    if (requested === 'bypassPermissions' && snapshot.policyForcePromptMode) {
+      return { available: false, effective: 'default', reason: 'policy_denied' }
+    }
     return { available: true, effective: requested }
   }
   // 未知值 fail-closed（上层 argv 校验为 rc2；此为类型外防御）。
   return { available: false, effective: 'default', reason: 'scope_denied' }
+}
+
+/**
+ * capabilities 全量模式投影（W1b；SDD §2 示例形：modes 六键并行条目，
+ * 每键 resolvePermissions 独立判定——查询与执行共用同一链）。requested
+ * 逐模式代入；环境判据全量共享。
+ */
+export type ModeCapability = { available: boolean; reason?: PermissionUnavailableReason }
+
+export function projectCapabilityModes(
+  env: Omit<PermissionSnapshotInput, 'requested'>,
+): Record<RequestedPermissionMode, ModeCapability> {
+  const modes = [
+    'default',
+    'acceptEdits',
+    'dontAsk',
+    'plan',
+    'bypassPermissions',
+    'auto',
+  ] as const
+  const out = {} as Record<RequestedPermissionMode, ModeCapability>
+  for (const m of modes) {
+    const r = resolvePermissions({ ...env, requested: m })
+    out[m] =
+      r.available === true
+        ? { available: true }
+        : { available: false, reason: r.reason }
+  }
+  return out
 }
