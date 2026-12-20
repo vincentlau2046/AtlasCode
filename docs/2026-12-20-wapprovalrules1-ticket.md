@@ -1,6 +1,6 @@
 # W-APPROVALRULES-1 工单 · Headless Auto 修复 + 权限能力查询 + Always 规则生命周期 @ 0.1.156 候
 
-- 出单：atlas-mainline-f4 · 2026-12-20 · 状态：v1.0（**审计先行**——Atlas-reveiw 逐节审计通过后放行实施；段 L 本波无预授权，须新鲜亲署）
+- 出单：atlas-mainline-f4 · 2026-12-20 · 状态：v1.1（审计主形通过——2 必改 + 5 冻结落钉折入 §5a/§6a；复核闭后放行 Main；段 L 本波无预授权）
 - 需求锚：PR #47 SDD v1（评论 2026-12-20T04:10:05Z，6898B）+ 契约稿 docs/contracts/atlasweb-permission-modes-rules.md @d5fb3fea
 - 基线：origin/master 6e2c9c25（0.1.155）
 - 波名：W-APPROVALRULES-1（= W-ATLASWEB036 D9 另案落地 + Headless Auto 修复 + 能力查询新命令）
@@ -57,9 +57,29 @@
 - 版本指派：0.1.156 候（f4 段 L 单点；实际分版随实施形态定——A/B 可同版或分版，工单修订时钉）。
 - **段 L 本波无预授权**：新波须用户新鲜亲署。
 
-## §4 信号面
+## §5a 审计折入（Atlas-reveiw 主形通过；2026-12-20）
 
-1. 审计先行：本单 → Atlas-reveiw 逐节审计（重点：A 部 fail-closed 链完整性/零工具轮回执面/B 部事务竞态与撤销串行化/首版排除集闭性/八失败码与既有三语法一致性）→ 必改折入复核闭 → 放行 Main。
+**必改 2（冻结级）——管理命令语法对齐 D6 形**：SDD「失败非零并含稳定 code」重开产品第三语法（snapshot 波已消除形）——钉：七业务码（scope_denied/expired/cancelled/already_consumed/stale/policy_denied/storage_error）= **rc0 + `{"v":1,"error":code,…}` 同形响应**；argv 形 invalid_request = rc2 stdout 空；意外内部 = rc1 stdout 空；B 部带内消息失败码不涉 rc 无冲突。
+
+**必改 1——门禁预注册块**（补 §6a，见下）。
+
+**冻结落钉 A–E**：
+- **A** permission_mode 失败事件形冻结（事件名/subtype/字段 + 续止语义：回执校验失败后运行继续抑或终止——宿主 W01「绑定不符不得显示已启用」消费面依赖）。
+- **B** 分类器超时值冻结（A03 运行中超时腿判据数值 + 可配置性）。
+- **C** pending 重启处置形冻结（重启后在途 pending = expired/cancelled/可查终止态三选一——B08「无复活」判据）；存储注记：bun:sqlite 运行时内建无原生打包面、proper-lockfile 已在役（0.1.152），W4 冻结择一 + 留打包验证证据。
+- **D** W0 可批准工具清单 + 存储引擎打包验证义务确认（SDD 已令）。
+- **E** SDD 补一句显文：「Auto 不可用不触任务工具族/TodoWrite 回落（无此耦合面——TodoWrite 仅 autoMode allowlist 成员非模式级回落）」，防实现期发明第五途径。
+
+## §6a 门禁预注册（必改 1 折入）
+
+1. **bun 确定账**：开工 tip（本单落盘版）基线 ±0 + TDD delta 列名。
+2. **help/canon/载体 Δ 预注册**：新 permissions 命令族（capabilities + rules 三子命令）+ `--approval-rules-version` flag + 回执 v1 增字段（work_id/workspace_id/v）——**实施面勘察后落定形**：bin 壳早分发缝位则 Δ=0 双面（0.1.151 先例）、parse 注册面则主 help/子 help whitelist；canon 零变预期；载体 Δ cli.js sha gate 实测预注册 + SRI 对账。
+3. **双 parser 一致性腿**：main.tsx/parse.ts 触碰面实施落钉（预期 headless-only，TUI 零变对拍）。
+4. **既有协议回归 P0**：approval wire v2 + 0.1.155 收口形 + settings 三命令 + tasks snapshot D6 形 + allowlist 门 + mcp 面零回归。
+5. gate 偏差照预注册披露通道；判定单/双 counter/直验三层形/SRI/CHANGELOG 照旧。
+
+## §7 信号面
+
+1. 复核闭后放行 Main（TDD §2 段位；各单开工前该单冻结落钉就位；Mac 端同步）。
 2. AtlasWeb 对齐（W0）：建议字段/scope/真实可批准工具经 atlasweb-main 双向对齐后才冻结契约（SDD 显文「先对齐再交付」）。
-3. 实施派发：审计闭后 Main（TDD §2 段位；Mac 端同步）。
-4. 段 L：候用户新鲜亲署。
+3. 段 L：候用户新鲜亲署（本波无预授权）。
