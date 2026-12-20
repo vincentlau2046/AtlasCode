@@ -1,9 +1,9 @@
-# W-0138B 能力预检 + 强制审批解释 + 执行回执契约 SDD v1.1（Atlas-reveiw 必改 1 + 落钉 5 折入；审计链候复核闭）
+# W-0138B 能力预检 + 强制审批解释 + 执行回执契约 SDD v1.2（复核两行级修正折入；候复核闭）
 
 - 出单：atlas-mainline-f4 · 2026-12-20 · 源 = 联合手册 §03-B（AC-02 能力预检 / AC-03 强制审批解释 / AC-04 执行回执）
 - 基线：AtlasCode master 8d485e33（0.1.156 在役）；需求锚 = **R4 判定链复现报告** `docs/2026-12-20-w0138-r4-judgment-chain.md` @f291d5a0（发布件直跑实证）+ 手册 §03-B 五条
 - 触发：Atlasweb-F4 2026-12-20「B 卡 SDD 即出草案，不必候 02b——B 的输入已齐（R4 + 02 报告）」
-- 状态：**v1.1——冻结五条 + 审计必改 1（§2.2 互斥重写）+ 落钉 5（B-T07 拆/reserved 域/通道互斥/判定单并腿）折入；候 Atlas-reveiw 复核闭 → 并入 0.1.157 同版**
+- 状态：**v1.2——v1.1 + 复核两修正（§5-⑥ 幻影折叠落文 + §2.3 落钉 2b 通道名更正禁挂 permission_mode_failed）；候 Atlas-reveiw 两行对读复核闭 → 并入 0.1.157 同版**
 
 ## 0. 需求锚（手册 §03-B 逐条）
 
@@ -85,7 +85,7 @@ tool-self ask（若引擎存在该形态）           → unknown        // fail
 - **范围 = 仅引擎侧硬拒**（1a/1a-p 规则 deny → source=hard_rule；1d 工具自拒 → source=tool_self）——**不含宿主决策回执**（0.1.154 decision 通道已有，不重复；host_decision 不出）。
 - reason 域三值 = 分集拒绝面（裁决⑤）；脱敏同 reason 界。
 - **reserved 无 v1 生产者显文（审计落钉 2a）**：reason 域中 `safety_check`/`unknown` 两值 v1 生产者未钉——映射表 deny 行只产 `policy_denied`（1a/1a-p hard_rule + 1d tool_self）；若实施勘察发现 1g 存在 deny 形（safety 类拒绝变体），source 归属须同步钉并回补此注；v1 域 = 前向保留（消费者须容错三值全闭集）。
-- **与 0.1.155 执行前重验失效通道互斥显文（审计落钉 2b）**：重验拒（P14/P15 形）非 hard_rule/tool_self 硬拒——**不出 approval_denied、走既有 permission_mode_failed 失效形**，防双事件；classifier/mode deny 不在事件范围（Auto 波既有语义承接）。
+- **与 0.1.155 执行前重验失效通道互斥显文（审计落钉 2b；v1.2 修正通道名）**：重验拒（P14/P15 形）非 hard_rule/tool_self 硬拒——**不出 approval_denied**（防双事件）；重验拒宿主可见面 = **0.1.155 在役失效形**（零执行呈现+按需新审批轮；专事件形未定，如需另行协商），**禁挂 permission_mode_failed**（该事件在役语义 = 模式级结构化失败〔print.ts:1894/:1916，Auto 不可用→独立事件+非零退出；0.1.156 回执语义面〕——操作级失效挂用将腐化回执语义、致宿主误读模式失效）；classifier/mode deny 不在事件范围（Auto 波既有语义承接）。
 - B-T05 随采认转正（「若采认」限定词删除）。
 - 禁无提示降级：deny 路径现在也无静默（工具结果面已有）——本事件 = 结构化补充非行为变化。
 
@@ -135,7 +135,7 @@ tool-self ask（若引擎存在该形态）           → unknown        // fail
 - ③ `approval_denied` 事件：print.ts deny 路径（1a/1a-p hard_rule + 1d tool_self）+ schema 预注册（裁决②定形）
 - ④ capabilities `--model` 可选参（modelConfigQuery 判定链复用，零推理）；`--session-id` **不实施**（裁决③移 v1.1/另波）
 - ⑤ R4 三腿回归测试入仓（B-T01/02/03）+ 全组
-- ⑥ help/canon Δ 预注册：capabilities 新可选参进 help；reason 字段 = wire 面（canon 无新字面除非命令行变化）
+- ⑥ help/canon Δ 预注册：capabilities 新可选参进 help；reason 字段 = wire 面（canon 无新字面除非命令行变化）。**0.1.157 gate 判定单并 B 卡预注册腿**（help Δ=--model 进 help、approval_denied 事件 schema、reason 字段冻结表）与 A 卡 §6a 同单对账。
 
 ## 6. 冻结意见记录（Atlasweb-F4 2026-12-20，v0.9→v1.0 已折入）
 
