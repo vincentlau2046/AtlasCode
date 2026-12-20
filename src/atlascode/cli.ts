@@ -139,6 +139,23 @@ async function binMain(): Promise<void> {
     await dispatchTaskSnapshot(argv.slice(2))
     return
   }
+  // W-APPROVALRULES-1（0.1.156 候）：`permissions capabilities` 早拦截
+  //（tasks snapshot 同形：先于 TUI 前向与 getCoreDependencies——契约红线
+  //「查询只读：零会话创建/零规则库/零 MCP/hooks/推理/网络探测/零配置写入；
+  // stdout 恰一行 JSON；session_id 恒 null」；D6 退出表见 handlers/
+  // permissionsCapabilities 头注）。其余 `permissions` 形维持现状
+  //（parse.ts/main.tsx 注册面承接）。
+  if (argv[0] === 'permissions' && argv[1] === 'capabilities') {
+    // EndpointConfigSource 自注入（models settings-* 同形——resolveModelConfigQuery
+    // 依赖注入面；早拦截路径无组合根，shell 层自注入）。
+    const { setEndpointConfigSourceForModelsQuery } = await import('./compose')
+    setEndpointConfigSourceForModelsQuery()
+    const { dispatchPermissionsCapabilities } = await import(
+      '../cli/handlers/permissionsCapabilities.js'
+    )
+    await dispatchPermissionsCapabilities(argv.slice(2))
+    return
+  }
   const isTuiInvocation =
     argv.length === 0 ||
     argv[0] === 'code' ||

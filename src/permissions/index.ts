@@ -81,6 +81,9 @@ export * from './denialMessages'
 export * from './permissionMode'
 export * from './permissionRuleParser'
 export * from './ruleMatching'
+// W-APPROVALRULES-1 W1a（0.1.156 候）：统一能力判定单源入域门面
+//（resolvePermissions / projectCapabilityModes / snapshot input 型面）。
+export * from './resolvePermissions'
 export * from './mcpRuleNames'
 export * from './shellRuleMatching'
 export * from './permissionUpdate'
