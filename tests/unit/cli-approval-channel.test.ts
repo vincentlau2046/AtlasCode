@@ -418,6 +418,33 @@ describe('安全审查加固（approved×state≠complete 通用禁批 + bidi + 
     const p = sanitizePurpose('build\u202Erev')
     expect(p).not.toContain('\u202E')
   })
+
+  test('bidi/控制扩集拒绝（U+061C ALM、U+2028/2029 行段分隔、U+2060–206F 段、U+200B–200D 零宽）', () => {
+    // 安全审查 finding ② 回归：每字符入 command → 非 complete → approved 必拒
+    for (const poison of ['a\u061Cb', 'x\u2028y', 'x\u2029y', 'a\u2060b', 'a\u2063b', 'a\u206Fb', 'a\u200Bb', 'a\u200Db']) {
+      const d = buildApprovalDigest('Bash', { command: `echo ${poison}` })
+      expect(d.state).toBe('truncated')
+      expect(d.fields['command']).toBeUndefined()
+    }
+  })
+
+  test('purpose 多控制字符全局清除（安全审查 finding ①：非全局 replace 仅清首匹配）', () => {
+    // 两个 ESC + bidi 混排：残留任一即红
+    const p1 = sanitizePurpose('a\u001b[31mb\u001bc\u202Ed')
+    expect(p1).not.toContain('\u001b')
+    expect(p1).not.toContain('\u202E')
+    const p2 = sanitizePurpose('\u202Ax\u202By\u2066z')
+    expect(p2).not.toMatch(/[\u202a\u202b\u2066]/)
+    // 极端：首字符即控制，后续仍须清
+    const p3 = sanitizePurpose('\u001babc\u001bdef')
+    expect(p3).not.toContain('\u001b')
+  })
+
+  test('LF 与 tab 允许（命令合法字符非伪装面——非 code range 回归锁）', () => {
+    const d = buildApprovalDigest('Bash', { command: 'echo a\tb\necho c' })
+    expect(d.state).toBe('complete')
+    expect(d.fields['command']).toBe('echo a\tb\necho c')
+  })
 })
 
 // ── C1-f 补腿件（0.1.129 呈批书 §11 注记 1，f4 裁定；tests-only 零制品影响）──
