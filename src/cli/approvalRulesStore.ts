@@ -159,6 +159,11 @@ export function getLastRuleResult(operationId: string):
   return lastResults.get(operationId)
 }
 
+/** W5 测试复位（result 记录清空）。 */
+export function resetLastRuleResultsForTests(): void {
+  lastResults.clear()
+}
+
 /**
  * 候选合格面（冻结契约 §4）：v1 = WebSearch 逐字参数；trust 注册 MCP 只读
  * 具名工具面 = W6 联调 seam（当前返回 false——保守不放宽）。

@@ -156,6 +156,17 @@ async function binMain(): Promise<void> {
     await dispatchPermissionsCapabilities(argv.slice(2))
     return
   }
+  // W-APPROVALRULES-1 W5（0.1.156 候）：`permissions rules` 管理命令早拦截
+  //（同形 D6；契约 §5「第二进程可调」——零模型/零端点注入，store deps 即
+  // 全部依赖）。list 安全预览禁原始参数；revoke 事务；result 本进程最近
+  // 保存结果。
+  if (argv[0] === 'permissions' && argv[1] === 'rules') {
+    const { dispatchPermissionsRules } = await import(
+      '../cli/handlers/permissionsRules.js'
+    )
+    await dispatchPermissionsRules(argv.slice(2))
+    return
+  }
   const isTuiInvocation =
     argv.length === 0 ||
     argv[0] === 'code' ||
