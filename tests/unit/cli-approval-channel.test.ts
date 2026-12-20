@@ -366,6 +366,60 @@ describe('D8 绑定与一次性（wire v2 决策行校验）', () => {
   })
 })
 
+// ── 安全审查加固腿（digest fail-closed 通用门 + 显示伪装拒绝 + per-tool 投影）──
+describe('安全审查加固（approved×state≠complete 通用禁批 + bidi + per-tool）', () => {
+  test('truncated Bash（>8192）approved → deny fail-closed', async () => {
+    const input = new QueueInput()
+    const warns: string[] = []
+    const { channel, written } = makeChannel(input, warns)
+    const pending = channel.requestApproval({
+      toolName: 'Bash',
+      input: { command: 'x'.repeat(9000) },
+      sessionId: 's',
+    })
+    await Bun.sleep(5)
+    expect((written[0]!.input_digest as { state: string }).state).toBe('truncated')
+    input.push(
+      JSON.stringify({ type: 'approval_response', approval_id: written[0]!.approval_id, decision: 'approved' }),
+    )
+    expect(await pending).toBe('denied')
+    expect(warns.some(l => l.includes('fail-closed'))).toBe(true)
+  })
+
+  test('unavailable WebFetch（缺 url）/ WebSearch（缺 query）→ state unavailable 且 approved→deny', async () => {
+    for (const [tool, input_] of [['WebFetch', { x: '1' }], ['WebSearch', { x: '1' }]] as const) {
+      const qi = new QueueInput()
+      const { channel, written } = makeChannel(qi)
+      const pending = channel.requestApproval({ toolName: tool, input: input_, sessionId: 's' })
+      await Bun.sleep(5)
+      expect((written[0]!.input_digest as { state: string }).state).toBe('unavailable')
+      qi.push(
+        JSON.stringify({ type: 'approval_response', approval_id: written[0]!.approval_id, decision: 'approved' }),
+      )
+      expect(await pending).toBe('denied')
+    }
+  })
+
+  test('WebSearch query 在场 → complete；WebFetch url 在场 → complete（per-tool 必需投影）', () => {
+    const ws = buildApprovalDigest('WebSearch', { query: 'atlas docs' })
+    expect(ws.state).toBe('complete')
+    expect(ws.fields['query']).toBe('atlas docs')
+    const wf = buildApprovalDigest('WebFetch', { url: 'https://example.com' })
+    expect(wf.state).toBe('complete')
+  })
+
+  test('bidi/不可见格式字符拒绝（U+202E 重排序、U+2066 isolate、U+200E 方向标记、U+00AD）', () => {
+    for (const poison of ['safe\u202Eevil', '\u2066x', 'a\u200Eb', 'so\u00ADft']) {
+      const d = buildApprovalDigest('Bash', { command: `echo ${poison}` })
+      expect(d.state).toBe('truncated')
+      expect(d.fields['command']).toBeUndefined()
+    }
+    // purpose 同源脱敏：bidi 剥为空格
+    const p = sanitizePurpose('build\u202Erev')
+    expect(p).not.toContain('\u202E')
+  })
+})
+
 // ── C1-f 补腿件（0.1.129 呈批书 §11 注记 1，f4 裁定；tests-only 零制品影响）──
 describe('C1-f 补腿：flag 缺席回归 + 决策→verdict 映射契约', () => {
   test('① flag 缺席 → HeadlessOptions.approvalChannel = undefined（通道不构造 ⇒ 零 approval_request 写出面）', () => {

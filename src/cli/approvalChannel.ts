@@ -35,6 +35,14 @@ const NETWORK_TOOLS = new Set(['WebFetch', 'WebSearch'])
 
 export type ApprovalKind = 'command' | 'file' | 'network' | 'other'
 
+/** per-tool 必需投影字段（命令=完整含末参；WebFetch=url；WebSearch=query）。 */
+function requiredFieldOf(toolName: string): string | undefined {
+  if (COMMAND_TOOLS.has(toolName)) return 'command'
+  if (toolName === 'WebFetch') return 'url'
+  if (toolName === 'WebSearch') return 'query'
+  return undefined
+}
+
 export function classifyApprovalKind(toolName: string): ApprovalKind {
   if (COMMAND_TOOLS.has(toolName)) return 'command'
   if (FILE_TOOLS.has(toolName)) return 'file'
@@ -69,15 +77,15 @@ export type ApprovalDigest = {
   fields: Record<string, string>
 }
 
-/** 终端控制/方向控制/不可安全显示字符拒绝（LF 多行允许）。 */
+/** 终端控制/方向控制/不可安全显示字符拒绝（LF 多行允许）。
+ *  含 bidi 嵌入/覆盖/isolate（U+202A–202E、U+2066–2069）、方向标记
+ *  （U+200E/200F）、软连字符（U+00AD）——显示伪装/重排序面（安全审查
+ *  finding ②；display-safe 投影单一事实源，sanitizePurpose 同源消费）。 */
+const UNSAFE_DISPLAY_RE =
+  /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069\u00ad]/
+
 function isSafeDisplayValue(v: string): boolean {
-  for (const ch of v) {
-    const c = ch.codePointAt(0) ?? 0
-    if (c < 0x20 && c !== 0x0a) return false
-    if (c === 0x7f) return false
-    if (c >= 0x80 && c < 0xa0) return false
-  }
-  return true
+  return !UNSAFE_DISPLAY_RE.test(v)
 }
 
 /** D7 安全投影：input_digest 仅从白名单安全投影派生，禁另截原文。 */
@@ -110,11 +118,12 @@ export function buildApprovalDigest(
   if (overLimitOrUnsafe) {
     return { state: 'truncated', fields }
   }
-  // kind 必需核验：command 须最终完整命令含末参（command 字段）；network
-  // 须目标完整不可删关键地址（url 字段）。
-  const required =
-    kind === 'command' ? 'command' : kind === 'network' ? 'url' : undefined
-  if (required !== undefined && !(required in fields)) {
+  // per-tool 必需核验（安全审查 finding ③：按具体工具而非宽 kind 定投影）：
+  // command 须最终完整命令含末参（command 字段）；WebFetch 须目标完整
+  // url；WebSearch 须 query；file/other 无单必需字段（Read 可 complete）。
+  const requiredField =
+    requiredFieldOf(toolName)
+  if (requiredField !== undefined && !(requiredField in fields)) {
     return { state: 'unavailable', reason: 'unavailable', fields }
   }
   return { state: 'complete', fields }
@@ -123,7 +132,8 @@ export function buildApprovalDigest(
 /** 落钉 d：单行化（控制字符剥除）+ ≤256 UTF-8 字节截断（字节安全）。 */
 export function sanitizePurpose(raw: unknown): string | undefined {
   if (typeof raw !== 'string') return undefined
-  const oneLine = raw.replace(/[\x00-\x1f\x7f-\x9f]+/g, ' ').trim()
+  // 与 isSafeDisplayValue 同源字符集（display-safe 投影单一事实源）。
+  const oneLine = raw.replace(/[\n\r\t\v\f]+/g, ' ').replace(UNSAFE_DISPLAY_RE, ' ').trim()
   if (oneLine === '') return undefined
   let out = oneLine
   while (Buffer.byteLength(out, 'utf8') > PURPOSE_MAX_BYTES) {
@@ -139,6 +149,7 @@ const DIGEST_KEYS = [
   'description',
   'url',
   'pattern',
+  'query',
 ] as const
 
 /** 摘要值截断上限（C1-c 预注册 200 字符）。 */
@@ -281,14 +292,12 @@ export class StreamJsonApprovalChannel {
         rec.decision === 'denied' ||
         rec.decision === 'expired'
       ) {
-        // 落钉 c/D7（fail-closed）：v1 非 complete 可批面禁旁路——Edit/Write
-        // （sensitive）与 other/未登记（unavailable 禁批）approved → deny
-        //（写操作可批化须 wire 内容扩展先报审，禁实现层自开旁路）。
-        if (
-          rec.decision === 'approved' &&
-          ((kind === 'file' && V1_NONAPPROVABLE_FILE_TOOLS.has(req.toolName)) ||
-            kind === 'other')
-        ) {
+        // 落钉 c/D7（fail-closed，安全审查加固）：state≠complete 的
+        // approved 一律禁旁路——正文片段未达，宿主无从核验即批 = fail-open
+        // 缝。kind 级检查（Edit/Write/NotebookEdit sensitive、other 未登
+        // 记）保留为纵深；truncated/unavailable 的 Bash/WebFetch/WebSearch/
+        // Read 同门（判别测试覆盖）。写操作可批化须 wire 内容扩展先报审。
+        if (rec.decision === 'approved' && digest.state !== 'complete') {
           this.warn(
             `[approval-channel] file-write approval denied fail-closed (v1 wire has no content fields)`,
           )
