@@ -1,9 +1,9 @@
-# W-0138B 能力预检 + 强制审批解释 + 执行回执契约 SDD 草案 v0.9（AC-02/03/04）
+# W-0138B 能力预检 + 强制审批解释 + 执行回执契约 SDD v1.0（Atlasweb-F4 冻结意见五条折入，候 Atlas-reveiw 审计）
 
 - 出单：atlas-mainline-f4 · 2026-12-20 · 源 = 联合手册 §03-B（AC-02 能力预检 / AC-03 强制审批解释 / AC-04 执行回执）
 - 基线：AtlasCode master 8d485e33（0.1.156 在役）；需求锚 = **R4 判定链复现报告** `docs/2026-12-20-w0138-r4-judgment-chain.md` @f291d5a0（发布件直跑实证）+ 手册 §03-B 五条
 - 触发：Atlasweb-F4 2026-12-20「B 卡 SDD 即出草案，不必候 02b——B 的输入已齐（R4 + 02 报告）」
-- 状态：**草案 v0.9——候 Atlasweb-F4 双向冻结（含宿主消费判据）→ Atlas-reveiw 审计（以 R4 文档为需求锚对照审）→ 触发信号实施**
+- 状态：**v1.0——Atlasweb-F4 冻结意见五条 + 宿主消费判据已折入（§6 记录）；候 Atlas-reveiw 审计（R4 文档为需求锚）→ 审计闭并入 0.1.157 同版实施（A 先 B 随）**
 
 ## 0. 需求锚（手册 §03-B 逐条）
 
@@ -35,19 +35,22 @@
  "reason": "ordinary_ask" | "explicit_ask" | "safety_check" | "policy_denied" | "unknown"}   ← 新增 optional
 ```
 
-- **枚举五值闭集**（R4 映射表钉源）：
+- **枚举分集（裁决⑤，手册③「分别定义用于 ask 或拒绝事件的集合」原义）**：
+
+**approval_request.reason 闭集（可批准载荷，四值）**：
 
 | 枚举 | 引擎判定来源（decisionReason） | bypass 态行为 | 宿主呈现语义 |
 |---|---|---|---|
 | `ordinary_ask` | 3 终端 passthrough→ask（无规则命中） | 转 2a 直放 | 普通审批 |
 | `explicit_ask` | 1b/1b-p/1f 规则 ask（type:'rule', ruleBehavior:'ask'） | **bypass-immune 仍 ask** | 显式规则要求确认——「即使 Bypass 也需确认」标明 |
 | `safety_check` | 1g（type:'safetyCheck'） | **bypass-immune 仍 ask** | 安全检查拦截——「即使 Bypass 也需确认」标明 |
-| `policy_denied` | 1a/1a-p/1d deny（规则 deny/工具自拒） | 不产 approval_request（deny 非待批） | **落拒绝事件面非审批面**（见 §2.3） |
-| `unknown` | decisionReason 缺失/其余变体（workingDir/other/classifier） | — | fail-closed 显 unknown，禁猜 |
+| `unknown` | decisionReason 缺失/其余变体（mode/subcommandResults/classifier/workingDir/other） | — | fail-closed 显 unknown，禁猜 |
+
+**approval_denied 事件 reason 域（拒绝事件面，三值）**：`policy_denied`（1a/1a-p 规则 deny + 1d 工具自拒）| `safety_check`（safety 类拒绝变体）| `unknown`——**policy_denied 永不进可批准载荷**（分集显文，免消费者误用）。
 
 - **用途集合显文（手册③）**：`reason` **仅**用于——宿主审批卡呈现触发原因 + 区分「Bypass 失效 vs 按设计拦截」+ `explicit_ask`/`safety_check` 强制审批 UI 标明。**禁用于**——自动批准逻辑、权限升级决策、日志/分享/导出/诊断包（脱敏边界：枚举值本身非敏感，但 approval_request 全文照 0.1.154 脱敏纪律）。
 - **硬红线**：硬拒绝（deny）**不得**经 reason 字段变为可批准——`policy_denied` 只出现在拒绝事件（§2.3），永不进入 approval_request 可批准载荷。
-- **版本协商**：字段 additive optional——旧消费者（Web 0.1.37）不识别即忽略，零破坏；新消费者按 `--approval-preview-version`（0.1.154 语义）不变，reason 跟随 approval_request 本体（无需新版本旗标——**候 Atlasweb-F4 冻结时定**：复用既有 v2 面 or 加 `--approval-reason-version 1` 显式 opt-in）。
+- **版本协商（裁决①冻结）**：**复用 approval_request v2 面 additive optional，不设新旗标**（--approval-reason-version 不设——多余协商面）；旧消费者零破坏由 B-T07 逐字段实证，新消费者按字段存在性 feature-detect；wire schema 预注册 + 字段冻结表随 PR 落。
 
 ### 2.2 decisionReason 七变体 → 五枚举映射（print.ts ask 分支注入点）
 
@@ -65,21 +68,27 @@ rule(deny) / tool-self-deny → policy_denied // 落 §2.3 拒绝事件
 
 现状：Auto 有 `permission_mode_failed`（启动期）；**运行中 deny**（含 1a/1d 硬拒）对宿主 = 零结构化事件（仅工具结果差）。
 
-提案：`approval_denied` 事件（stream-json system subtype，additive optional）：
+定形（裁决②采认）：`approval_denied` 事件（stream-json system subtype，additive optional）：
 
 ```
 {"type":"system","subtype":"approval_denied","v":1,"workspace_id","session_id",
- "tool_name","reason":"policy_denied"|"explicit_ask_deny"|...,"source":"hard_rule"|"tool_self"|"host_decision"}
+ "tool_name","reason":"policy_denied"|"safety_check"|"unknown","source":"hard_rule"|"tool_self"}
 ```
 
-- **候裁（Atlasweb-F4 冻结时定）**：a) 全量 deny 事件（含宿主 denied 决策回执——0.1.154 已有 decision 通道，不重复）→ 限**引擎侧硬拒**（1a/1a-p/1d 工具自拒——宿主无从分辨的「执行仍要求审批→其实已被引擎拒」面）；b) 事件名/字段定形。
+- **范围 = 仅引擎侧硬拒**（1a/1a-p 规则 deny → source=hard_rule；1d 工具自拒 → source=tool_self）——**不含宿主决策回执**（0.1.154 decision 通道已有，不重复；host_decision 不出）。
+- reason 域三值 = 分集拒绝面（裁决⑤）；脱敏同 reason 界。
+- B-T05 随采认转正（「若采认」限定词删除）。
 - 禁无提示降级：deny 路径现在也无静默（工具结果面已有）——本事件 = 结构化补充非行为变化。
 
-### 2.4 AC-02：capabilities 按实际模型 + resume 上下文（v1 → v1.1 协商）
+### 2.3b 宿主消费判据（Atlasweb-F4 冻结随入）
 
-- 保留 v1 全兼容（旧调用零新增必填）：`--model <id>` 可选参（显式选定时快照 `modelSupported` 按该模型判）——现 `readModelFace()` = 默认面，增 `--model` 时走 modelConfigQuery 该模型解析链（**零推理**——纯配置判定）。
-- resume 会话上下文：v1 `session_id: null` 恒定保留；`--session-id <uuid>` 可选参（恢复场景宿主传入 → 回执/capabilities 反映该会话 requested effective——**候裁**：读取会话持久态是否引入副作用/是否 v1.1 范围）。
-- **版本协商**：以上均 additive optional 参数 → `version-contract 1` 不动（可选参不破坏 v1 消费者）；若 resume 面语义超 additive 则升 `--version-contract 2`（**候 Atlasweb-F4 冻结**）。
+审批卡列 = 工具 + 目标 + 触发原因人读文案（ordinary_ask=普通审批 / explicit_ask=规则要求确认 / safety_check=安全检查拦截 / unknown=未报告）+ explicit_ask/safety_check 附「即使 Bypass 也需确认」徽标；**reason 缺失或未知值 → 显示未报告，禁推断为模式失效、禁自动批准**；approval_denied → 硬拒绝独立显示（与本次执行结果分列、不可批准）；旧引擎无 reason 字段 → 显示未报告其余照常（老 Web+新 Code / 新 Web+旧 Code 配对绿——B-T07/B-T09 承载）。
+
+### 2.4 AC-02：capabilities 按实际模型 + resume 上下文（裁决③冻结）
+
+- 保留 v1 全兼容（旧调用零新增必填）：`--model <id>` 可选参（**采认进本版**——显式选定时快照 `modelSupported` 按该模型判）——现 `readModelFace()` = 默认面，增 `--model` 时走 modelConfigQuery 该模型解析链（**零推理**——纯配置判定，B-T08 调用计数=0 实证腿）。
+- **`--session-id` resume 面移 v1.1/另波**（裁决③）——读会话持久态的副作用与宿主授权 scope 链未勘察，冻结不带未定语义进本版；W2 联调不硬依赖（续轮能力核对为增强面，非 0.1.38 流程硬需求）。
+- **版本协商**：additive optional 参数 → `version-contract 1` 不动；不升 v2（resume 面已移出）。
 
 ### 2.5 失败面 / D6
 
@@ -101,7 +110,7 @@ rule(deny) / tool-self-deny → policy_denied // 落 §2.3 拒绝事件
 | B-T02 | bypass 无害 Write（R4-B 腿回归入仓） | 零 approval_request + 工具执行（直放不变） |
 | B-T03 | bypass + .gitconfig（R4-S 腿回归入仓） | approval_request.reason = `safety_check` + 回执 effective=bypassPermissions + 零落盘 |
 | B-T04 | 规则 ask（Bash(npm publish:*) 内容特规）| reason = `explicit_ask` |
-| B-T05 | 硬拒（deny 规则命中） | 零 approval_request + `approval_denied` 事件（若 §2.3 采认）+ 工具零执行 |
+| B-T05 | 硬拒（deny 规则命中） | 零 approval_request + `approval_denied` 事件（reason=policy_denied、source=hard_rule）+ 工具零执行 |
 | B-T06 | decisionReason 缺失/other 变体 | reason = `unknown`（fail-closed） |
 | B-T07 | 旧消费者形（解析器忽略未知字段） | v2 消费者对带 reason 的请求零破坏（逐字段验证） |
 | B-T08 | capabilities --model 显式参 | modelSupported 按该模型判；无推理调用（模型调用计数=0） |
@@ -112,23 +121,25 @@ rule(deny) / tool-self-deny → policy_denied // 落 §2.3 拒绝事件
 ## 5. 实施结构（指示性——Main 段位自主）
 
 - ① print.ts ask 分支映射注入 + requestApproval 增 reason 参
-- ② approvalChannel wire 序列化 + 闭集校验（未知→unknown）
-- ③ `approval_denied` 事件（若采认）：print.ts deny 路径 + schema 预注册
-- ④ capabilities `--model`/`--session-id` 可选参（modelConfigQuery 判定链复用，零推理）
+- ② approvalChannel wire 序列化 + 闭集校验（未知→unknown）+ wire schema 预注册 + 字段冻结表随 PR 落（裁决①）
+- ③ `approval_denied` 事件：print.ts deny 路径（1a/1a-p hard_rule + 1d tool_self）+ schema 预注册（裁决②定形）
+- ④ capabilities `--model` 可选参（modelConfigQuery 判定链复用，零推理）；`--session-id` **不实施**（裁决③移 v1.1/另波）
 - ⑤ R4 三腿回归测试入仓（B-T01/02/03）+ 全组
 - ⑥ help/canon Δ 预注册：capabilities 新可选参进 help；reason 字段 = wire 面（canon 无新字面除非命令行变化）
 
-## 6. 待裁决（Atlasweb-F4 冻结时逐项）
+## 6. 冻结意见记录（Atlasweb-F4 2026-12-20，v0.9→v1.0 已折入）
 
-1. reason 字段协商形：复用 approval_request v2 面（additive，无新旗标）vs `--approval-reason-version 1` 显式 opt-in
-2. `approval_denied` 拒绝事件面：采认与否 + 事件名/字段定形 + 范围（仅引擎硬拒 vs 含宿主决策）
-3. capabilities `--session-id` resume 面：v1 范围内 vs 移 v1.1/另波
-4. 版本分片：A/B 同 0.1.157 一版 vs B 卡 0.1.158 分版（配对 Web 0.1.38/0.1.39）
-5. `policy_denied` 枚举进 approval_request reason 闭集与否（现提案 = 不进——deny 不产审批请求；若宿主需统一枚举面再裁）
+1. reason 协商 = **复用 approval_request v2 面 additive optional，不设新旗标**；旧消费者零破坏由 B-T07 实证，新消费者 feature-detect 字段存在性 ✔（§2.1 版本协商段）
+2. **approval_denied 事件采认**，范围 = 仅引擎侧硬拒（1a/1a-p hard_rule + 1d tool_self），不含宿主决策回执；定形 {v, workspace_id, session_id, tool_name, reason, source}，source ∈ {hard_rule, tool_self} 闭集；脱敏同 reason 界 ✔（§2.3）
+3. `--session-id` resume 面**移 v1.1/另波**（未勘察语义不进本版；W2 联调不硬依赖）；**--model 采认进本版** ✔（§2.4）
+4. **版本分片 = A/B 同版 0.1.157 一版两卡**（一次段 L、单配对 Web 0.1.38）；实施序 A 先 B 随；若 B 审计重大返工致 A 就绪久候，再裁 B→0.1.158（拆分兜底预案记档）✔
+5. **policy_denied 分集**：approval_request.reason 闭集 = {ordinary_ask, explicit_ask, safety_check, unknown} 四值（policy_denied 永不进可批准载荷）；approval_denied 事件 reason 域 = {policy_denied, safety_check, unknown} ✔（§2.1 枚举分集表）
+- 宿主消费判据随冻结入 §2.3b ✔
+- **A 卡触发信号（正式）随发**：Main 按 A 卡 SDD v1.1 @8d485e33 实施（W0 键同源实证先行 + A-T01–T17 全组）；版本 = Code 0.1.157（配对 Web 0.1.38，托管授权带内）；B 卡审计闭后并入同版；段 L 候 A+B gate 全绿后由 Atlasweb-F4 统一点位（f4 侧直键授权执行，门禁照旧）
 
 ## 7. 移交
 
-- Atlasweb-F4 冻结（含宿主消费判据——审批卡「触发原因」列 + 强制审批标明 + Bypass 失效 vs 设计拦截分辨）→ Atlas-reveiw 审计（R4 文档为需求锚对照审）→ 触发信号 → Main 实施 → gate → 段 L（授权带内，门禁照旧）
+- Atlas-reveiw 审计（R4 文档为需求锚对照审）→ 审计闭 → B 卡并入 0.1.157 同版实施（A 先 B 随）→ gate → 段 L（授权带内，门禁照旧——Atlasweb-F4 统一点位）
 
 ---
 
