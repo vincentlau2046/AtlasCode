@@ -126,4 +126,6 @@ export {
   EXTERNAL_PERMISSIONS_TEMPLATE,
   getDefaultExternalAutoModeRules,
   buildDefaultExternalSystemPrompt,
+  // W3（安全审查 finding-3 修）：per-section REPLACE 提示词组装
+  buildExternalSystemPromptWithRules,
 } from './prompts'

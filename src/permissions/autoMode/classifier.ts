@@ -93,6 +93,13 @@ export async function classifyActionForAuto(input: {
   chat: AutoClassifierChatFn
   signal?: AbortSignal
   timeoutMs?: number
+  /**
+   * 会话上下文投影（安全审查 finding-1 修）：最近对话文本（用户意图 + 先前
+   * 工具动作）——规则需要 transcript/provenance 证据时分类器可见。调用面
+   * 负责有界投影（print.ts：近 12 消息文本块，6KB 上限）；缺席 = 无上下文
+   * 判定（此时规则若需 provenance 证据，分类器按规则语义保守拒）。
+   */
+  transcriptContext?: string
 }): Promise<AutoClassifierVerdict> {
   const timeoutMs = input.timeoutMs ?? AUTO_CLASSIFIER_TIMEOUT_MS
   const timeoutSignal = AbortSignal.timeout(timeoutMs)
@@ -100,7 +107,10 @@ export async function classifyActionForAuto(input: {
     ? AbortSignal.any([input.signal, timeoutSignal])
     : timeoutSignal
   const userPrompt =
-    `Classify this agent action against the rules:\n` +
+    (input.transcriptContext !== undefined && input.transcriptContext !== ''
+      ? `=== CONVERSATION CONTEXT (recent transcript) ===\n${input.transcriptContext}\n`
+      : '') +
+    `=== ACTION TO CLASSIFY ===\n` +
     `tool_name: ${input.toolName}\n` +
     `tool_input: ${JSON.stringify(input.toolInput)}\n` +
     `Use the ${AUTO_CLASSIFIER_TOOL_NAME} tool to report your classification.`

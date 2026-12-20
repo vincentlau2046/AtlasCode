@@ -19,7 +19,7 @@ import { asSystemPrompt } from '../shared'
 import { getModelProvider, getRoleModels } from '../modelprovider'
 import { getAutoModeConfig } from '../engine'
 import {
-  buildDefaultExternalSystemPrompt,
+  buildExternalSystemPromptWithRules,
   getDefaultExternalAutoModeRules,
   classifyActionForAuto,
   AUTO_CLASSIFIER_TOOL_SCHEMA,
@@ -41,25 +41,14 @@ export function resolveHeadlessAutoModeRules(): AutoModeRules {
   }
 }
 
-/** 分类器系统提示词（外部模板 + 有效规则段拼装）。 */
+/**
+ * 分类器系统提示词（per-section REPLACE 语义——buildExternalSystemPrompt
+ * WithRules：非空 user 段整段替换该段缺省，空/缺段回落缺省；**禁 append**
+ * ——append 会让用户删除的缺省 allow 规则残留提示词 = 策略替换旁路。
+ * 安全审查 finding-3 定谳修形）。
+ */
 export function buildHeadlessClassifierSystemPrompt(): string {
-  const rules = resolveHeadlessAutoModeRules()
-  const sections: string[] = []
-  if (rules.allow.length > 0) {
-    sections.push(`## Allow rules\n${rules.allow.map((r) => `- ${r}`).join('\n')}`)
-  }
-  if (rules.hard_deny.length > 0) {
-    sections.push(
-      `## Hard deny rules (user intent does not clear these)\n${rules.hard_deny.map((r) => `- ${r}`).join('\n')}`,
-    )
-  }
-  if (rules.soft_deny.length > 0) {
-    sections.push(`## Soft deny rules\n${rules.soft_deny.map((r) => `- ${r}`).join('\n')}`)
-  }
-  if (rules.environment.length > 0) {
-    sections.push(`## Environment\n${rules.environment.map((r) => `- ${r}`).join('\n')}`)
-  }
-  return `${buildDefaultExternalSystemPrompt()}\n\n${sections.join('\n\n')}`
+  return buildExternalSystemPromptWithRules(resolveHeadlessAutoModeRules())
 }
 
 /** 'small' 角色池非空 = 分类器可用性诚实投影（零网络探针）。 */
@@ -90,6 +79,8 @@ export async function classifyForHeadlessAuto(input: {
   toolName: string
   toolInput: Record<string, unknown>
   signal?: AbortSignal
+  /** 会话上下文投影（安全审查 finding-1 修——print.ts 近 12 消息有界投影）。 */
+  transcriptContext?: string
 }): Promise<AutoClassifierVerdict> {
   classifierCallCount += 1
   const provider = getModelProvider()
@@ -98,6 +89,7 @@ export async function classifyForHeadlessAuto(input: {
     toolInput: input.toolInput,
     systemPrompt: buildHeadlessClassifierSystemPrompt(),
     signal: input.signal,
+    transcriptContext: input.transcriptContext,
     chat: async (request) => {
       const response = await provider.chat({
         messages: [{ role: 'user', content: request.userPrompt }],

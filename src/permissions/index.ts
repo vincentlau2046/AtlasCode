@@ -87,6 +87,8 @@ export * from './resolvePermissions'
 // W-APPROVALRULES-1 W2（0.1.156 候）：workspace_id 单一事实源（回执 v1 +
 // capabilities 查询同源）。
 export * from './workspaceIdentity'
+// W-APPROVALRULES-1 W4（0.1.156 候）：Always 持久规则存储/匹配纯核。
+export * from './approvalRules'
 export * from './mcpRuleNames'
 export * from './shellRuleMatching'
 export * from './permissionUpdate'

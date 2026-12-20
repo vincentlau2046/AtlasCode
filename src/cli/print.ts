@@ -692,6 +692,36 @@ function makeUserMessage(text: string): Message {
   }
 }
 
+/**
+ * 会话上下文投影（W3，安全审查 finding-1 修）：近 12 消息的文本块串接
+ * （role 前缀；6KB 尾截有界）——headless Auto 分类器的 transcript/provenance
+ * 证据面（user 意图 + 先前动作）。容错抽取：content 字符串或块数组皆收。
+ */
+function buildTranscriptProjection(messages: ReadonlyArray<Message>): string {
+  const lines: string[] = []
+  for (const m of messages.slice(-12)) {
+    const content = (m as { message?: { content?: unknown } }).message?.content
+    let text = ''
+    if (typeof content === 'string') {
+      text = content
+    } else if (Array.isArray(content)) {
+      text = content
+        .map((b) =>
+          b !== null && typeof b === 'object' && (b as { type?: string }).type === 'text'
+            ? String((b as { text?: unknown }).text ?? '')
+            : '',
+        )
+        .filter((t) => t !== '')
+        .join('\n')
+    }
+    if (text === '') continue
+    const role = (m as { role?: string }).role ?? 'unknown'
+    lines.push(`[${role}] ${text}`)
+  }
+  const joined = lines.join('\n')
+  return joined.length > 6000 ? joined.slice(-6000) : joined
+}
+
 // headless 系统提示词面（base 环境块 + 注入防线 + --system/append 选择逻辑）
 // 抽 ./headlessPrompt（N11 合并语义判别单测面；user-e2e 1606 §7 项 3/4）
 
@@ -1683,6 +1713,10 @@ export async function runHeadless(
     // 发生（SDD §2.3「始终优先」）；ask 层交分类器。
     if (verdict.ask && autoDecide) {
       const toolName = (tool as { name: string }).name
+      // 安全审查 finding-1 修：会话上下文投影（近 12 消息文本块，6KB 有界
+      // 尾截——用户意图 + 先前动作对分类器可见；resumed/multi-turn 均生效，
+      // conversation 为 run 级 let 闭包活读）。
+      const transcriptContext = buildTranscriptProjection(conversation)
       const classifierVerdict = await classifyForHeadlessAuto({
         toolName,
         toolInput:
@@ -1690,6 +1724,7 @@ export async function runHeadless(
             ? (input as Record<string, unknown>)
             : {},
         signal: abortController.signal,
+        transcriptContext,
       })
       // A03 记录实际分类次数（run 级计数器；debug 行 = 证据面）
       logForDebugging(
@@ -1811,42 +1846,44 @@ export async function runHeadless(
   // verbose 门。Auto fail-closed：显式 Auto 不可用 → 推理/MCP/工具副作用前
   // 结构化失败（permission_mode_failed 独立事件）+ 非零退出，禁静默降级
   //（落钉 E 显文：不触任务工具族/TodoWrite 回落）。
-  if (options.outputFormat === 'stream-json') {
-    const requestedMode = options.permissionMode ?? 'default'
-    const workspaceId = computeWorkspaceId(process.cwd())
-    // W3：A03 分类计数器复位（run 级单点）
-    resetHeadlessClassifierCallCount()
-    if (requestedMode === 'auto') {
-      // Auto fail-closed 判定走 W1a 单源（snapshot 投影 = capabilities 查询
-      // 同源四投影；classifierAvailable = 'small' 池非空配置面投影——W3 真实
-      // 接线后投影；运行中分类器故障由 per-call fail-closed deny 覆盖）。
-      const autoVerdict = resolvePermissions({
-        requested: 'auto',
-        policyForcePromptMode: readPolicyForcePromptMode(),
-        workspaceTrusted: await readPersistedWorkspaceTrust(process.cwd()),
-        modelSupported: readModelFace().modelSupported,
-        classifierAvailable: isHeadlessClassifierAvailable(),
-        scopeUnambiguous: true,
-      })
-      if (autoVerdict.available === false) {
-        const reason = autoVerdict.reason ?? 'scope_denied'
+  // W3：A03 分类计数器复位（run 级单点）——全输出格式（计数器为 run 级，
+  // 与事件 emission 门无关）。
+  resetHeadlessClassifierCallCount()
+  const requestedMode = options.permissionMode ?? 'default'
+  if (requestedMode === 'auto') {
+    // Auto fail-closed（安全审查 finding-2 修）：**全输出格式**统一判定——
+    // text/json 车道同样禁静默降级；事件 emission 保持 stream-json 门内。
+    const autoVerdict = resolvePermissions({
+      requested: 'auto',
+      policyForcePromptMode: readPolicyForcePromptMode(),
+      workspaceTrusted: await readPersistedWorkspaceTrust(process.cwd()),
+      modelSupported: readModelFace().modelSupported,
+      classifierAvailable: isHeadlessClassifierAvailable(),
+      scopeUnambiguous: true,
+    })
+    if (autoVerdict.available === false) {
+      const reason = autoVerdict.reason ?? 'scope_denied'
+      if (options.outputFormat === 'stream-json') {
         await structuredIO.write({
           type: 'system',
           subtype: 'permission_mode_failed',
           v: 1,
-          workspace_id: workspaceId,
+          workspace_id: computeWorkspaceId(process.cwd()),
           session_id: sessionId,
           requested: 'auto',
           reason,
         } as unknown as StdoutMessage)
-        // 非零退出（fallback-model 守卫同形先例：pre-loop fatal 直接出口；
-        // write 底座 = writeToStdoutLocal 同步直出，exit 前已落盘）。
-        process.stderr.write(
-          `[permissions] auto mode unavailable: ${reason} (see: atlascode permissions capabilities --json --version-contract 1)\n`,
-        )
-        process.exit(1)
       }
+      // 非零退出（fallback-model 守卫同形先例：pre-loop fatal 直接出口；
+      // write 底座 = writeToStdoutLocal 同步直出，exit 前已落盘）。
+      process.stderr.write(
+        `[permissions] auto mode unavailable: ${reason} (see: atlascode permissions capabilities --json --version-contract 1)\n`,
+      )
+      process.exit(1)
     }
+  }
+  if (options.outputFormat === 'stream-json') {
+    const workspaceId = computeWorkspaceId(process.cwd())
     const effectiveReceipt =
       requestedMode === 'auto'
         ? 'auto'
