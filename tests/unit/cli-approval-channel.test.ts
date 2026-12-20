@@ -510,3 +510,282 @@ describe('C1-f 补腿：flag 缺席回归 + 决策→verdict 映射契约', () =
     expect(promptIdx).toBeGreaterThan(approvalIdx)
   })
 })
+
+// ── W4（0.1.156 候）decide_and_save 通道腿（冻结契约 §2/§8 落钉 A/C）──
+type DecideAndSaveResult =
+  | { ok: true; ruleId: string; revision: number }
+  | {
+      ok: false
+      errorCode:
+        | 'invalid_request'
+        | 'scope_denied'
+        | 'expired'
+        | 'cancelled'
+        | 'already_consumed'
+        | 'stale'
+        | 'policy_denied'
+        | 'storage_error'
+    }
+
+describe('W4 decide_and_save 通道腿', () => {
+  function makeChannelWithSave(
+    input: QueueInput,
+    decideAndSave: (req: {
+      approvalId: string
+      operationId: string
+      offerId: string
+      scope: 'session' | 'workspace'
+      expectedRevision: number
+    }) => DecideAndSaveResult | Promise<DecideAndSaveResult>,
+    warns: string[] = [],
+  ) {
+    const written: Array<Record<string, unknown>> = []
+    const channel = new StreamJsonApprovalChannel({
+      write: async message => {
+        written.push(message)
+      },
+      input,
+      warn: line => warns.push(line),
+      decideAndSave,
+    })
+    return { channel, written }
+  }
+
+  test('committed：approval_rule_result committed + 决策 approved（digest complete）', async () => {
+    const input = new QueueInput()
+    const warns: string[] = []
+    const { channel, written } = makeChannelWithSave(
+      input,
+      () => ({ ok: true, ruleId: 'rule-1', revision: 3 }),
+      warns,
+    )
+    const pending = channel
+      .requestApproval({
+        toolName: 'WebSearch',
+        input: { query: 'atlas' },
+        sessionId: 's-1',
+      })
+      .then(decision => ({ decision, written: [...written] }))
+    await new Promise(resolve => setTimeout(resolve, 20))
+    input.push(
+      JSON.stringify({
+        type: 'approval_decide_and_save',
+        approval_id: (await firstApprovalId(written)) ?? '',
+        operation_id: firstOperationId(written) ?? '',
+        offer_id: 'offer-1',
+        scope: 'session',
+        expected_revision: 2,
+      }),
+    )
+    const { decision, written: final } = await pending
+    expect(decision).toBe('approved')
+    const ruleResult = final.find(m => m['type'] === 'approval_rule_result')
+    expect(ruleResult).toBeDefined()
+    expect(ruleResult!['status']).toBe('committed')
+    expect(ruleResult!['rule_id']).toBe('rule-1')
+    expect(ruleResult!['revision']).toBe(3)
+    expect(ruleResult!['operation_id']).toBe(firstOperationId(final))
+  })
+
+  test('保存失败：failed 事件（八枚举码）+ 决策仍 approved（不拖累）', async () => {
+    const input = new QueueInput()
+    const { channel, written } = makeChannelWithSave(input, () => ({
+      ok: false as const,
+      errorCode: 'stale',
+    }))
+    const pending = channel
+      .requestApproval({
+        toolName: 'WebSearch',
+        input: { query: 'atlas' },
+        sessionId: 's-1',
+      })
+      .then(decision => ({ decision, written: [...written] }))
+    await new Promise(resolve => setTimeout(resolve, 20))
+    input.push(
+      JSON.stringify({
+        type: 'approval_decide_and_save',
+        approval_id: firstApprovalId(written) ?? '',
+        operation_id: firstOperationId(written) ?? '',
+        offer_id: 'offer-1',
+        scope: 'workspace',
+        expected_revision: 0,
+      }),
+    )
+    const { decision, written: final } = await pending
+    expect(decision).toBe('approved')
+    const ruleResult = final.find(m => m['type'] === 'approval_rule_result')
+    expect(ruleResult!['status']).toBe('failed')
+    expect(ruleResult!['error']).toBe('stale')
+  })
+
+  test('invalid_request：缺 operation_id/offer_id 非 string → failed + 继续等待（不消费决策）', async () => {
+    const input = new QueueInput()
+    const warns: string[] = []
+    let called = 0
+    const { channel, written } = makeChannelWithSave(
+      input,
+      () => {
+        called += 1
+        return { ok: true, ruleId: 'r', revision: 1 }
+      },
+      warns,
+    )
+    const pending = channel
+      .requestApproval({
+        toolName: 'WebSearch',
+        input: { query: 'atlas' },
+        sessionId: 's-1',
+      })
+      .then(decision => ({ decision, written: [...written] }))
+    await new Promise(resolve => setTimeout(resolve, 20))
+    // 第一行：offer_id 缺失 → invalid_request
+    input.push(
+      JSON.stringify({
+        type: 'approval_decide_and_save',
+        approval_id: firstApprovalId(written) ?? '',
+        operation_id: firstOperationId(written) ?? '',
+        scope: 'session',
+        expected_revision: 0,
+      }),
+    )
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(called).toBe(0)
+    expect(
+      written.find(m => m['type'] === 'approval_rule_result')!['error'],
+    ).toBe('invalid_request')
+    // 第二行：合规 decide_and_save → 消费
+    input.push(
+      JSON.stringify({
+        type: 'approval_decide_and_save',
+        approval_id: firstApprovalId(written) ?? '',
+        operation_id: firstOperationId(written) ?? '',
+        offer_id: 'offer-1',
+        scope: 'session',
+        expected_revision: 0,
+      }),
+    )
+    const { decision, written: final } = await pending
+    expect(called).toBe(1)
+    expect(decision).toBe('approved')
+    expect(final.filter(m => m['type'] === 'approval_rule_result')).toHaveLength(2)
+  })
+
+  test('operation_id 不匹配 → invalid_request（D8 绑定面）', async () => {
+    const input = new QueueInput()
+    let called = 0
+    const { channel, written } = makeChannelWithSave(
+      input,
+      () => {
+        called += 1
+        return { ok: true, ruleId: 'r', revision: 1 }
+      },
+    )
+    const pending = channel
+      .requestApproval({
+        toolName: 'WebSearch',
+        input: { query: 'atlas' },
+        sessionId: 's-1',
+      })
+      .then(decision => ({ decision, written: [...written] }))
+    await new Promise(resolve => setTimeout(resolve, 20))
+    input.push(
+      JSON.stringify({
+        type: 'approval_decide_and_save',
+        approval_id: firstApprovalId(written) ?? '',
+        operation_id: 'wrong-operation',
+        offer_id: 'offer-1',
+        scope: 'session',
+        expected_revision: 0,
+      }),
+    )
+    // EOF 结束等待（决策未被消费——循环继续）
+    input.end()
+    await expect(pending.then(r => r.decision)).rejects.toBeInstanceOf(
+      ApprovalStreamClosedError,
+    )
+    expect(called).toBe(0)
+    expect(
+      written.find(m => m['type'] === 'approval_rule_result')!['error'],
+    ).toBe('invalid_request')
+  })
+
+  test('approval_request 附 rule_offer（v + offer 五字段展开）', async () => {
+    const input = new QueueInput()
+    const { channel, written } = makeChannelWithSave(input, () => ({
+      ok: true,
+      ruleId: 'r',
+      revision: 1,
+    }))
+    const pending = channel.requestApproval({
+      toolName: 'WebSearch',
+      input: { query: 'atlas' },
+      sessionId: 's-1',
+      ruleOffer: {
+        offer_id: 'offer-9',
+        preview: 'p',
+        scopes: ['session', 'workspace'],
+        expires_at: '2026-12-20T00:10:00.000Z',
+        revision: 2,
+      },
+    })
+    await new Promise(resolve => setTimeout(resolve, 20))
+    input.push(
+      JSON.stringify({
+        type: 'approval_response',
+        approval_id: firstApprovalId(written) ?? '',
+        decision: 'approved',
+      }),
+    )
+    await pending
+    const req = written.find(m => m['type'] === 'approval_request')
+    const offer = req!['rule_offer'] as Record<string, unknown>
+    expect(offer['v']).toBe(1)
+    expect(offer['offer_id']).toBe('offer-9')
+    expect(offer['scopes']).toEqual(['session', 'workspace'])
+    expect(offer['revision']).toBe(2)
+  })
+
+  test('decide_and_save + digest state≠complete → denied fail-closed（保存事件仍发）', async () => {
+    const input = new QueueInput()
+    const { channel, written } = makeChannelWithSave(input, () => ({
+      ok: true,
+      ruleId: 'r',
+      revision: 1,
+    }))
+    const pending = channel
+      .requestApproval({
+        toolName: 'Edit',
+        input: { file_path: '/x', old_string: 'a', new_string: 'b' },
+        sessionId: 's-1',
+      })
+      .then(decision => ({ decision, written: [...written] }))
+    await new Promise(resolve => setTimeout(resolve, 20))
+    input.push(
+      JSON.stringify({
+        type: 'approval_decide_and_save',
+        approval_id: firstApprovalId(written) ?? '',
+        operation_id: firstOperationId(written) ?? '',
+        offer_id: 'offer-1',
+        scope: 'session',
+        expected_revision: 0,
+      }),
+    )
+    const { decision } = await pending
+    expect(decision).toBe('denied')
+  })
+})
+
+/** 从已写 approval_request 中取 approval_id（测试辅助）。 */
+function firstApprovalId(
+  written: Array<Record<string, unknown>>,
+): string | undefined {
+  const req = written.find(m => m['type'] === 'approval_request')
+  return req?.['approval_id'] as string | undefined
+}
+
+function firstOperationId(
+  written: Array<Record<string, unknown>>,
+): string | undefined {
+  const req = written.find(m => m['type'] === 'approval_request')
+  return req?.['operation_id'] as string | undefined
+}

@@ -35,6 +35,18 @@ const NETWORK_TOOLS = new Set(['WebFetch', 'WebSearch'])
 
 export type ApprovalKind = 'command' | 'file' | 'network' | 'other'
 
+/**
+ * W4（0.1.156 候）：Always 候选型（approval_request.rule_offer 载荷本体；
+ * 引擎组装面在 approvalRulesStore.assembleRuleOffer——客户端只读预览）。
+ */
+export type RuleOffer = {
+  offer_id: string
+  preview: string
+  scopes: ReadonlyArray<'session' | 'workspace'>
+  expires_at: string
+  revision: number
+}
+
 /** per-tool 必需投影字段（命令=完整含末参；WebFetch=url；WebSearch=query）。 */
 function requiredFieldOf(toolName: string): string | undefined {
   if (COMMAND_TOOLS.has(toolName)) return 'command'
@@ -259,13 +271,7 @@ export class StreamJsonApprovalChannel {
      * W4（0.1.156 候）：Always 候选（default 模式普通可记忆 ask + 合约 §4
      * 合格工具才组装；print.ts 注入）。在场时 approval_request 附 rule_offer。
      */
-    ruleOffer?: {
-      offer_id: string
-      preview: string
-      scopes: ReadonlyArray<'session' | 'workspace'>
-      expires_at: string
-      revision: number
-    }
+    ruleOffer?: RuleOffer
   }): Promise<StreamJsonApprovalDecision> {
     const approvalId = randomUUID()
     const operationId = randomUUID() // 不透明 operationId（D8 绑定面）

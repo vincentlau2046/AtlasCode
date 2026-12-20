@@ -210,7 +210,16 @@ import { installStreamJsonStdoutGuard } from './streamJsonStdoutGuard'
 // 0.1.129 C1（呈批书 §1，批复 @af5684e9）：-p stream-json 审批通道
 //（approval_request stdout 事件 + approval_response stdin 决策行；
 // pending-gated / kernel 权威超时 / 禁复用 SDK control_request 面）
-import { ApprovalStreamClosedError, StreamJsonApprovalChannel } from './approvalChannel'
+import {
+  ApprovalStreamClosedError,
+  StreamJsonApprovalChannel,
+  type RuleOffer,
+} from './approvalChannel'
+import {
+  assembleRuleOffer,
+  handleDecideAndSave,
+  matchSavedRuleForCall,
+} from './approvalRulesStore'
 import { resolveHeadlessSystemPrompt } from './headlessPrompt'
 // W-ISS-C C2 格 6（#15，0.1.136）：--agents JSON 定义 headless 车道解析 +
 // 查找 fail-loud（内联实现：无 cli→tui import 先例〔boundaries 纪律〕，
@@ -1485,6 +1494,10 @@ export async function runHeadless(
           write: message =>
             structuredIO.write(message as unknown as StdoutMessage),
           input: process.stdin,
+          // W-APPROVALRULES-1 W4（0.1.156 候）：decide_and_save 处理面
+          //（offer 校验 + 持久规则事务保存；失败码八枚举——落钉 A 独立
+          // 事件 + 运行继续，审批决策不受保存失败拖累）。
+          decideAndSave: handleDecideAndSave,
         })
       : undefined
 
@@ -1740,18 +1753,52 @@ export async function runHeadless(
         reason: `auto classifier: ${classifierVerdict.reason}`,
       }
     }
+    // W4（0.1.156 候）：持久规则匹配前置腿（契约 §3——default 模式普通可
+    // 记忆 ask；命中窄规则 = 逐字参数自动放行；五值显式模式/分类器车道不触）。
+    if (verdict.ask && !autoDecide && options.permissionMode === undefined) {
+      const toolName = (tool as { name: string }).name
+      const matchedRule = await matchSavedRuleForCall({
+        toolName,
+        toolInput:
+          input !== null && typeof input === 'object' && !Array.isArray(input)
+            ? (input as Record<string, unknown>)
+            : {},
+        sessionId: getSessionEnv().getSessionId(),
+      })
+      if (matchedRule !== undefined) {
+        logForDebugging(
+          `[approval-rules] pre-leg match: ${matchedRule.rule_id} (${matchedRule.scope})`,
+        )
+        return { allowed: true }
+      }
+    }
     if (verdict.ask && approvalChannel && !autoDecide) {
       // 0.1.129 C1-b（呈批书 §1）：审批通道分支先于 SDK prompt 路由（C1-g
       // 补注册分支优先序——flag 显式 opt-in 优先）。决策映射：approved→allow
       // / denied→deny / expired→deny(reason=expired) / EOF(closed)→deny
       //（fail-closed 零悬挂——C1-e 超时唯一权威 = kernel，本通道零独立超时）。
       const toolName = (tool as { name: string }).name
+      // W4：Always 候选组装（仅 default 模式合格工具面；channel 内
+      // digest.state==='complete' fail-closed 门兜底——组装失败不阻断审批）。
+      let ruleOffer: RuleOffer | undefined
+      try {
+        ruleOffer = await assembleRuleOffer({
+          toolName,
+          toolInput: (input ?? {}) as Record<string, unknown>,
+          sessionId: getSessionEnv().getSessionId(),
+        })
+      } catch (offerError) {
+        logForDebugging(
+          `[approval-rules] offer assembly skipped: ${offerError instanceof Error ? offerError.message : String(offerError)}`,
+        )
+      }
       try {
         const decision = await approvalChannel.requestApproval({
           toolName,
           input: (input ?? {}) as Record<string, unknown>,
           // 惰性取（sessionId 常量声明在下游；审批事件在回合内必然已初始化）
           sessionId: getSessionEnv().getSessionId(),
+          ruleOffer,
         })
         if (decision === 'approved') {
           return { allowed: true }

@@ -77,3 +77,12 @@
 - headless 分类器 = 真实 provider chat 调用（role `small` 池头 + `classify_result` 工具 schema，max_tokens 4096）；`classifierAvailable` 投影 = `small` 角色池非空（配置面可解析，零网络探针）；运行中分类器故障 → per-call deny → 目标工具零执行（gate 站点在工具执行前，结构性保证）。
 - 优先序不变：强制策略 / 工具禁用 / 路径限制 / 硬拒绝先于分类器（分类器只在 gate ask 层被咨询，`autoDecide` 门禁同时封审批通道与 SDK prompt 路由）。
 - 分类计数（A03）：run 级计数器（`getHeadlessClassifierCallCount`），每次真实分类 +1，verdict + 计数走 debug 日志证据面。
+
+## 8. 落钉 C 定形（W4，0.1.156 候冻结）
+
+- **pending offer 生命周期 = 进程内存**（`Map`，`src/cli/approvalRulesStore.ts` 单源）：组装（default 模式普通可记忆 ask + §4 合格工具）即登记；`decide_and_save` 消费后标记 consumed（一次性）；**重启即失效**——decide 引用未知/已消失 `offer_id` → error **`expired`**（禁 `invalid_request`——落钉 C 语义：失效是预期路径非客户端形错）。
+- 候选有效期 = 10 min（`RULE_OFFER_TTL_MS` 单源）；过期 decide → `expired`；候选过期与持久规则寿命（§3 scope 矩阵）**分开**。
+- `decide_and_save` 校验链依序：offer 存在（unknown→expired）→ 未消费（→`already_consumed`）→ 未过期（→`expired`）→ scope ∈ offer.scopes（→`scope_denied`）→ 事务保存（revision 不符→`stale`；IO 失败→`storage_error`）。
+- 保存失败**不拖累决策**：approved + 保存失败 → 决策仍 allow（`approval_rule_result` failed 事件独立；§5 七业务码同族），禁静默——两事件都发。
+- 匹配语义：`tool_name` + **全量参数逐字 deep-equal**（stableStringify 键序无关/数组序敏感）；禁前缀/通配/子集匹配；scope 双形（session=同 workspace+session；workspace=同 workspace）。
+- 引擎生成窄规则唯一来源（§4 复申）：params 从 pending 固化（非客户端提交面）；display_name 引擎生成。
