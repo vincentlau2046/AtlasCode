@@ -77,12 +77,18 @@ export type ApprovalDigest = {
   fields: Record<string, string>
 }
 
-/** 终端控制/方向控制/不可安全显示字符拒绝（LF 多行允许）。
- *  含 bidi 嵌入/覆盖/isolate（U+202A–202E、U+2066–2069）、方向标记
- *  （U+200E/200F）、软连字符（U+00AD）——显示伪装/重排序面（安全审查
- *  finding ②；display-safe 投影单一事实源，sanitizePurpose 同源消费）。 */
+/** 终端控制/方向控制/不可安全显示字符拒绝（LF 多行允许，\t 同允许——
+ *  命令合法字符，非显示伪装面）。拒绝面（安全审查 finding ② 扩集）：
+ *  C0/C1 控制（除 LF/\t）、bidi 嵌入/覆盖/isolate（U+202A–202E）、
+ *  方向标记与零宽族（U+200B–200F）、行/段分隔符（U+2028/2029）、
+ *  ALM（U+061C）、invisible operators/word joiner 段（U+2060–206F）、
+ *  软连字符（U+00AD）——display-safe 投影单一事实源，sanitizePurpose
+ *  同源消费。 */
 const UNSAFE_DISPLAY_RE =
-  /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069\u00ad]/
+  /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060-\u206f\u00ad]/
+// 仅用于 replace 的独立全局副本（勿加 g 到上式——.test() 有状态
+// lastIndex；本对象永不参与 test）。
+const UNSAFE_DISPLAY_RE_GLOBAL = new RegExp(UNSAFE_DISPLAY_RE.source, 'g')
 
 function isSafeDisplayValue(v: string): boolean {
   return !UNSAFE_DISPLAY_RE.test(v)
@@ -133,7 +139,11 @@ export function buildApprovalDigest(
 export function sanitizePurpose(raw: unknown): string | undefined {
   if (typeof raw !== 'string') return undefined
   // 与 isSafeDisplayValue 同源字符集（display-safe 投影单一事实源）。
-  const oneLine = raw.replace(/[\n\r\t\v\f]+/g, ' ').replace(UNSAFE_DISPLAY_RE, ' ').trim()
+  // 全局副本逐匹配替换（安全审查 finding ①：非全局 replace 仅清首个匹配）。
+  const oneLine = raw
+    .replace(/[\n\r\t\v\f]+/g, ' ')
+    .replace(UNSAFE_DISPLAY_RE_GLOBAL, ' ')
+    .trim()
   if (oneLine === '') return undefined
   let out = oneLine
   while (Buffer.byteLength(out, 'utf8') > PURPOSE_MAX_BYTES) {
