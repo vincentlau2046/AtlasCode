@@ -4,6 +4,18 @@
 启动时抓取本文件缓存展示，见 `src/tui/utils/releaseNotes.ts`）。
 版本纪律：`0.1.x` 内自主递增，跨 `0.2`/`1.0` 需产品裁定。
 
+## v0.1.156（2026-12-20）
+
+**审批规则与 Auto 修复波**（W-APPROVALRULES-1；PR #47 SDD 采认；判定单 `user-e2e/reports/r-20261220-wapprovalrules1-gate.md`；canon 5876 pass 4 fail 恰基线零新红；gate f4 采认 §八 @2d67e8ae）。
+
+- **`atlascode permissions capabilities --json --version-contract 1`**：headless 权限能力契约——resolvePermissions 单源投影（五拒绝枚举 policy_denied/workspace_untrusted/model_unsupported/classifier_unavailable/scope_denied）、六键投影（capabilities/permission_mode/allowlist/classifier/rules/exclusions）。
+- **Auto 模式 fail-closed 修复**：headless `--permission-mode auto` 可识别可执行（parse choices 扩展，SDD §1 预告面）；真实分类器在档（仅 allow 判定过，非 allow 一律走审批拒绝）；分类器不可用/超时 = fail-closed（classifier_unavailable），**禁静默降级**。
+- **permission_mode 回执 v1**：work_id/workspace_id 在案；**零工具轮也发**（首次判定即发射，运行中 effective 变更先重发再调工具）；不可用模式副作用前拒绝。
+- **Always 规则生命周期（B 部）**：`-p --approval-rules-version 1` rule_offer / decide_and_save / rule_result 三消息 wire 契约；事务存储（原子写 + 代际校验）+ revoke（`not_found` rc0 + error 同形）；管理命令 `atlascode permissions rules` 三枚 D6 退出表（list/add/revoke 七业务码 rc0+error 同形、参数错 rc2 stdout 空、内部错 rc1 stdout 空）。
+- **首版排除集**：Bash 前缀/通配、写类工具、未知 MCP 工具不入规则面（fail-closed 走既有审批）。
+
+**破坏性变化（升级须知）**：无既有行为变化（新面均 opt-in / 新命令 additive；Auto 模式为 headless 修复——先前 headless 不识别即报错，现按契约执行且 fail-closed 语义收紧）。
+
 ## v0.1.155（2026-12-20）
 
 **审批预览安全加固补全**（W-ATLASWEB036 ③ 收口；gate delta @5d379f7e；安全审查 3 findings 正式重提——0.1.154 发布件遗漏面）。
