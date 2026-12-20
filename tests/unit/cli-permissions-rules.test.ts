@@ -5,6 +5,10 @@
 // / handler 源码钉（D6 rc 表 + dispatch 双命令早拦截缝位）。
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+// 源码钉路径以本文件为锚（cwd 无关——canon cd tests 形与仓根形两可）。
+const ROOT = join(import.meta.dir, '..', '..')
 import {
   RULES_USAGE,
   buildRulesListResponse,
@@ -222,7 +226,7 @@ describe('list/revoke/result 响应体', () => {
 describe('W5 缝位钉（源码断言——handler/壳接线）', () => {
   test('handler D6 三出口形（rc0 单行/rc2 usage/rc1 安全诊断）', () => {
     const src = readFileSync(
-      'src/cli/handlers/permissionsRules.ts',
+      join(ROOT, 'src/cli/handlers/permissionsRules.ts'),
       'utf8',
     )
     expect(src).toContain('process.exit(0)')
@@ -232,7 +236,7 @@ describe('W5 缝位钉（源码断言——handler/壳接线）', () => {
     expect(src).toContain('internal error')
   })
   test('bin 壳 rules 早拦截缝位（capabilities 同形）', () => {
-    const src = readFileSync('src/atlascode/cli.ts', 'utf8')
+    const src = readFileSync(join(ROOT, 'src/atlascode/cli.ts'), 'utf8')
     expect(src).toContain("argv[0] === 'permissions' && argv[1] === 'rules'")
     expect(src).toContain('dispatchPermissionsRules')
   })
