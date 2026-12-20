@@ -23,6 +23,7 @@ import {
   readPersistedWorkspaceTrust,
   readPolicyForcePromptMode,
 } from '../permissionsCapabilitiesCore'
+import { computeWorkspaceId } from '../../permissions'
 
 export async function dispatchPermissionsCapabilities(
   argv: string[],
@@ -39,7 +40,9 @@ export async function dispatchPermissionsCapabilities(
     const model = readModelFace()
     const cwd = process.cwd()
     const snapshot = buildCapabilitiesSnapshot({
-      workspaceId: cwd,
+      // workspace_id 单源 = workspaceIdentity（W2——与 permission_mode 回执
+      // v1 同一生成器：真实工作区根 + 用户隔离，跨进程稳定）。
+      workspaceId: computeWorkspaceId(cwd),
       model: model.model,
       env: {
         policyForcePromptMode: readPolicyForcePromptMode(),

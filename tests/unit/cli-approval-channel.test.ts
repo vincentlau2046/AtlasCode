@@ -465,15 +465,22 @@ describe('C1-f 补腿：flag 缺席回归 + 决策→verdict 映射契约', () =
     expect(printSrc).toContain("options.approvalChannel === 'stream-json'")
   })
 
-  test('② permission_mode 回执（W-APPROVALPREVIEW-1）：首次工具前 system subtype + requested/effective 映射（契约钉）', () => {
+  test('② permission_mode 回执 v1（W-APPROVALRULES-1 W2）：首个推理/工具动作前站点（零工具轮也发）+ v/workspace_id 契约字段 + Auto fail-closed 独立失败事件（契约钉）', () => {
     const printSrc = readFileSync(
       join(import.meta.dir, '..', '..', 'src', 'cli', 'print.ts'),
       'utf8',
     )
+    // v1 形：subtype + v + workspace_id（workspaceIdentity 单源）+ 恒发
+    // 站点（stream-json 门内 loop 装配前；0.1.154 首工具惰性站点已裁）
     expect(printSrc).toContain("subtype: 'permission_mode'")
-    expect(printSrc).toContain('permissionModeReceiptSent')
-    expect(printSrc).toContain("options.permissionMode ?? 'default'")
-    expect(printSrc).toContain("? 'bypassPermissions' : 'default'")
+    expect(printSrc).toContain('computeWorkspaceId(process.cwd())')
+    expect(printSrc).toContain('v: 1')
+    expect(printSrc).not.toContain('permissionModeReceiptSent')
+    // Auto fail-closed：判定走 W1a 单源 + 独立失败事件 + 非零退出
+    expect(printSrc).toContain("subtype: 'permission_mode_failed'")
+    expect(printSrc).toContain("requested: 'auto'")
+    expect(printSrc).toContain('resolvePermissions({')
+    expect(printSrc).toContain('process.exit(1)')
   })
 
   test('③ 决策→verdict 映射契约（print.ts checkPermission 审批分支）：approved→allow / denied→deny / expired→deny(reason=expired) / closed→deny(fail-closed)', () => {

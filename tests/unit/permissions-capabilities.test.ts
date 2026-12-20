@@ -28,6 +28,7 @@ import {
   readPersistedWorkspaceTrust,
   readClassifierAvailable,
 } from '../../src/cli/permissionsCapabilitiesCore'
+import { computeWorkspaceId } from '../../src/permissions'
 
 describe('parseCapabilitiesArgs', () => {
   test('合法形（两 flag 齐全，version-contract=1）', () => {
@@ -84,14 +85,16 @@ describe('buildCapabilitiesSnapshot（A01/A02 腿）', () => {
   }
 
   test('全可用形：六键齐 + 字段形（v/workspace_id/session_id=null/model/rules）', () => {
+    const wsId = computeWorkspaceId('/tmp/ws')
     const line = buildCapabilitiesSnapshot({
-      workspaceId: '/tmp/ws',
+      workspaceId: wsId,
       model: 'm1',
       env: fullOk,
     })
     const parsed = JSON.parse(line) as Record<string, unknown>
     expect(parsed['v']).toBe(1)
-    expect(parsed['workspace_id']).toBe('/tmp/ws')
+    // workspace_id = workspaceIdentity 单源（W2——回执 v1 同一生成器）
+    expect(parsed['workspace_id']).toBe(wsId)
     expect(parsed['session_id']).toBeNull() // 查询零会话创建——契约红线
     expect(parsed['model']).toBe('m1')
     expect(parsed['rules']).toEqual({ v: 1, scopes: ['session', 'workspace'] })

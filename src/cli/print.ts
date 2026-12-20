@@ -235,6 +235,19 @@ import {
 import { wireCliHooksDeps } from './hooksWiring'
 // K3-B1（0.1.82，上游 300 对齐）：headless 退出面 SessionEnd hooks（engine 面）
 import { runHeadlessSessionEndHooks } from './headlessSessionEnd'
+// W-APPROVALRULES-1 W2（0.1.156 候）：permission_mode 回执 v1 + Auto
+// fail-closed 判定面（W1a resolvePermissions 单源 + W1b-ii 四投影同源 +
+// workspaceIdentity workspace_id 单源）。
+import {
+  computeWorkspaceId,
+  resolvePermissions,
+} from '../permissions'
+import {
+  readClassifierAvailable,
+  readModelFace,
+  readPersistedWorkspaceTrust,
+  readPolicyForcePromptMode,
+} from './permissionsCapabilitiesCore'
 
 // ── 选项面（dispatch 侧 program.args 映射 = S-C4 回填；本文件定契约）────
 
@@ -1713,26 +1726,10 @@ export async function runHeadless(
 
   // wrapper（格 3 收口）：路由裁定后记账——allowed===false 全量入册（含
   // 直拒面最终 return verdict 分支），verdict 本体逐字透传（行为零变更）。
-  // W-APPROVALPREVIEW-1（0.1.154）：permission_mode 回执——首次工具前
-  // system subtype 事件（requested/effective 与会话关联；无显式请求
-  // default；--dangerously-skip-permissions 快捷参数按实际含义映射
-  // bypassPermissions 进 effective；stream-json 通道面恒写不经 verbose 门）。
-  let permissionModeReceiptSent = false
   const checkPermission: PermissionGate = async (tool, input, callContext) => {
-    if (approvalChannel !== undefined && !permissionModeReceiptSent) {
-      permissionModeReceiptSent = true
-      const requested = options.permissionMode ?? 'default'
-      const effective =
-        options.permissionMode ??
-        (options.dangerouslySkipPermissions ? 'bypassPermissions' : 'default')
-      await structuredIO.write({
-        type: 'system',
-        subtype: 'permission_mode',
-        requested,
-        effective,
-        session_id: getSessionEnv().getSessionId(),
-      } as unknown as StdoutMessage)
-    }
+    // W2（0.1.156 候）：0.1.154 首工具惰性回执已裁——v1 站点上移至 loop
+    // 装配前（上方 permission_mode/permission_mode_failed  emission；零
+    // 工具轮也发）。本 gate 只保留裁定 + 记账职责。
     const verdict = await routePermissionVerdict(tool, input)
     if (verdict.allowed === false) {
       permissionDenials.push({
@@ -1767,6 +1764,65 @@ export async function runHeadless(
       model: options.model,
     }),
   )
+
+  // W-APPROVALRULES-1 W2（0.1.156 候）：permission_mode 回执 v1（冻结契约
+  // §6）——首个推理或工具动作前 await 写出一次；零工具轮也发（站点在 loop
+  // 装配前，0.1.154 首工具惰性站点已裁）；resume 读最终 session_id（本站点
+  // 在 resume 块后）、fork 新 ID；v/workspace_id（workspaceIdentity 单源：
+  // 真实工作区根 + 用户隔离，跨进程稳定）；requested=本轮解析后请求（auto
+  // 可寻址——parse.ts headless choices 超集）；stream-json 通道面恒写不经
+  // verbose 门。Auto fail-closed：显式 Auto 不可用 → 推理/MCP/工具副作用前
+  // 结构化失败（permission_mode_failed 独立事件）+ 非零退出，禁静默降级
+  //（落钉 E 显文：不触任务工具族/TodoWrite 回落）。
+  if (options.outputFormat === 'stream-json') {
+    const requestedMode = options.permissionMode ?? 'default'
+    const workspaceId = computeWorkspaceId(process.cwd())
+    if (requestedMode === 'auto') {
+      // Auto fail-closed 判定走 W1a 单源（snapshot 投影 = capabilities 查询
+      // 同源四投影；classifierAvailable v1 恒 false——W3 接缝位，故 v1 形
+      // 显式 Auto 恒 fail-closed，诚实反映「分类器未接通」）。
+      const autoVerdict = resolvePermissions({
+        requested: 'auto',
+        policyForcePromptMode: readPolicyForcePromptMode(),
+        workspaceTrusted: await readPersistedWorkspaceTrust(process.cwd()),
+        modelSupported: readModelFace().modelSupported,
+        classifierAvailable: readClassifierAvailable(),
+        scopeUnambiguous: true,
+      })
+      if (autoVerdict.available === false) {
+        const reason = autoVerdict.reason ?? 'scope_denied'
+        await structuredIO.write({
+          type: 'system',
+          subtype: 'permission_mode_failed',
+          v: 1,
+          workspace_id: workspaceId,
+          session_id: sessionId,
+          requested: 'auto',
+          reason,
+        } as unknown as StdoutMessage)
+        // 非零退出（fallback-model 守卫同形先例：pre-loop fatal 直接出口；
+        // write 底座 = writeToStdoutLocal 同步直出，exit 前已落盘）。
+        process.stderr.write(
+          `[permissions] auto mode unavailable: ${reason} (see: atlascode permissions capabilities --json --version-contract 1)\n`,
+        )
+        process.exit(1)
+      }
+    }
+    const effectiveReceipt =
+      requestedMode === 'auto'
+        ? 'auto'
+        : (options.permissionMode ??
+          (options.dangerouslySkipPermissions ? 'bypassPermissions' : 'default'))
+    await structuredIO.write({
+      type: 'system',
+      subtype: 'permission_mode',
+      v: 1,
+      workspace_id: workspaceId,
+      session_id: sessionId,
+      requested: requestedMode,
+      effective: effectiveReceipt,
+    } as unknown as StdoutMessage)
+  }
   if (typeof inputPrompt === 'string' && inputPrompt.trim() !== '') {
     conversation.push(makeUserMessage(inputPrompt))
   }
