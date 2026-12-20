@@ -8,9 +8,12 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   ApprovalStreamClosedError,
-  DIGEST_VALUE_MAX_CHARS,
+  DIGEST_COMPLETE_MAX_BYTES,
+  PURPOSE_MAX_BYTES,
   StreamJsonApprovalChannel,
-  buildInputDigest,
+  buildApprovalDigest,
+  classifyApprovalKind,
+  sanitizePurpose,
 } from '../../src/cli/approvalChannel'
 import { buildHeadlessOptions } from '../../src/cli/parse'
 
@@ -59,36 +62,80 @@ function makeChannel(input: QueueInput, warns: string[] = []) {
   return { channel, written }
 }
 
-describe('buildInputDigest 白名单摘要（C1-c）', () => {
-  test('仅白名单键入摘要；非字符串/空值忽略', () => {
-    const digest = buildInputDigest({
-      file_path: '/tmp/a.ts',
-      command: 'echo hi',
-      description: 'desc',
-      url: 'https://x',
-      pattern: '*.ts',
-      content: 'SECRET-BODY-NOT-IN-DIGEST', // 非白名单 → 剔除
-      nested: { a: 1 }, // 非字符串 → 剔除
-      empty: '', // 空串 → 剔除
-    })
-    expect(digest).toEqual({
-      file_path: '/tmp/a.ts',
-      command: 'echo hi',
-      description: 'desc',
-      url: 'https://x',
-      pattern: '*.ts',
-    })
+describe('buildApprovalDigest 安全投影（D7 + 落钉 c，v2 取代 C1-c 200 截形）', () => {
+  test('kind 四类映射（command/file/network/other）', () => {
+    expect(classifyApprovalKind('Bash')).toBe('command')
+    expect(classifyApprovalKind('PowerShell')).toBe('command')
+    expect(classifyApprovalKind('Read')).toBe('file')
+    expect(classifyApprovalKind('Edit')).toBe('file')
+    expect(classifyApprovalKind('WebFetch')).toBe('network')
+    expect(classifyApprovalKind('WebSearch')).toBe('network')
+    expect(classifyApprovalKind('SomeMcpTool')).toBe('other')
   })
 
-  test('值截断 200 字符（DIGEST_VALUE_MAX_CHARS）', () => {
-    const long = 'x'.repeat(300)
-    const digest = buildInputDigest({ command: long })
-    expect(digest.command).toHaveLength(DIGEST_VALUE_MAX_CHARS)
-    expect(digest.command).toBe('x'.repeat(200))
+  test('command complete：逐字一致（LF 多行允许，禁修剪规范化）', () => {
+    const cmd = 'echo a\nls -la  trailing'
+    const d = buildApprovalDigest('Bash', { command: cmd })
+    expect(d.state).toBe('complete')
+    expect(d.fields['command']).toBe(cmd)
   })
 
-  test('undefined 输入 → 空摘要', () => {
-    expect(buildInputDigest(undefined)).toEqual({})
+  test('command >8192 UTF-8 字节 → truncated 且无 command 字段', () => {
+    const long = 'x'.repeat(DIGEST_COMPLETE_MAX_BYTES + 1)
+    const d = buildApprovalDigest('Bash', { command: long, description: 'd' })
+    expect(d.state).toBe('truncated')
+    expect(d.fields['command']).toBeUndefined()
+  })
+
+  test('落钉 c：Edit/Write/NotebookEdit 恒非 complete（reason=sensitive）', () => {
+    for (const t of ['Edit', 'Write', 'NotebookEdit']) {
+      const d = buildApprovalDigest(t, { file_path: '/tmp/a.ts', content: 'x' })
+      expect(d.state).toBe('unavailable')
+      expect(d.reason).toBe('sensitive')
+      expect(d.fields).toEqual({})
+    }
+    // Read 可 complete
+    const r = buildApprovalDigest('Read', { file_path: '/tmp/a.ts' })
+    expect(r.state).toBe('complete')
+    expect(r.fields['file_path']).toBe('/tmp/a.ts')
+  })
+
+  test('network：url 完整在场；缺 url → unavailable', () => {
+    const d = buildApprovalDigest('WebFetch', { url: 'https://example.com/path?q=1' })
+    expect(d.state).toBe('complete')
+    expect(d.fields['url']).toBe('https://example.com/path?q=1')
+    const miss = buildApprovalDigest('WebFetch', {})
+    expect(miss.state).toBe('unavailable')
+  })
+
+  test('other（未登记）→ unavailable + reason=unknown（禁批）', () => {
+    const d = buildApprovalDigest('UnknownTool', { anything: 'x' })
+    expect(d.state).toBe('unavailable')
+    expect(d.reason).toBe('unknown')
+  })
+
+  test('终端控制/方向控制字符拒绝（LF 允许）', () => {
+    const d = buildApprovalDigest('Bash', { command: 'echo [31m red' })
+    expect(d.state).toBe('truncated')
+    expect(d.fields['command']).toBeUndefined()
+    const ok = buildApprovalDigest('Bash', { command: 'echo a\necho b' })
+    expect(ok.state).toBe('complete')
+  })
+
+  test('落钉 d：purpose ≤256 UTF-8 字节单行（引擎强制脱敏）', () => {
+    expect(sanitizePurpose('line1\nline2\r\nline3')).toBe('line1 line2 line3')
+    expect(sanitizePurpose('a\x1bb')).toBe('a b')
+    const long = '意'.repeat(300)
+    const p = sanitizePurpose(long)!
+    expect(Buffer.byteLength(p, 'utf8')).toBeLessThanOrEqual(PURPOSE_MAX_BYTES)
+    expect(sanitizePurpose(undefined)).toBeUndefined()
+    expect(sanitizePurpose('   \n  ')).toBeUndefined()
+  })
+
+  test('undefined 输入 → 空 fields 投影', () => {
+    const d = buildApprovalDigest('Read', undefined)
+    expect(d.state).toBe('complete')
+    expect(d.fields).toEqual({})
   })
 })
 
@@ -97,7 +144,7 @@ describe('StreamJsonApprovalChannel 决策流（C1-b/C1-d/C1-e）', () => {
     const input = new QueueInput()
     const { channel, written } = makeChannel(input)
     const pending = channel.requestApproval({
-      toolName: 'Write',
+      toolName: 'Read',
       input: { file_path: '/tmp/a.ts' },
       sessionId: 'sess-1',
     })
@@ -106,9 +153,11 @@ describe('StreamJsonApprovalChannel 决策流（C1-b/C1-d/C1-e）', () => {
     expect(written).toHaveLength(1)
     const event = written[0]!
     expect(event.type).toBe('approval_request')
-    expect(event.tool_name).toBe('Write')
+    expect(event.tool_name).toBe('Read')
     expect(event.session_id).toBe('sess-1')
-    expect(event.input_digest).toEqual({ file_path: '/tmp/a.ts' })
+    expect(event.input_digest).toEqual({ state: 'complete', fields: { file_path: '/tmp/a.ts' } })
+    expect(event.kind).toBe('file')
+    expect(typeof event.operation_id).toBe('string')
     expect(typeof event.approval_id).toBe('string')
     // 回决策行
     input.push(
@@ -143,7 +192,7 @@ describe('StreamJsonApprovalChannel 决策流（C1-b/C1-d/C1-e）', () => {
     const input = new QueueInput()
     const warns: string[] = []
     const { channel, written } = makeChannel(input, warns)
-    const pending = channel.requestApproval({ toolName: 'Write', input: {}, sessionId: 's' })
+    const pending = channel.requestApproval({ toolName: 'Read', input: {}, sessionId: 's' })
     await Bun.sleep(5)
     input.push('not json at all')
     await Bun.sleep(5)
@@ -158,7 +207,7 @@ describe('StreamJsonApprovalChannel 决策流（C1-b/C1-d/C1-e）', () => {
     const input = new QueueInput()
     const warns: string[] = []
     const { channel, written } = makeChannel(input, warns)
-    const pending = channel.requestApproval({ toolName: 'Write', input: {}, sessionId: 's' })
+    const pending = channel.requestApproval({ toolName: 'Read', input: {}, sessionId: 's' })
     await Bun.sleep(5)
     input.push(JSON.stringify({ type: 'approval_response', approval_id: 'other-uuid', decision: 'approved' }))
     await Bun.sleep(5)
@@ -173,9 +222,9 @@ describe('StreamJsonApprovalChannel 决策流（C1-b/C1-d/C1-e）', () => {
     const input = new QueueInput()
     const warns: string[] = []
     const { channel, written } = makeChannel(input, warns)
-    const pending = channel.requestApproval({ toolName: 'Write', input: {}, sessionId: 's' })
+    const pending = channel.requestApproval({ toolName: 'Read', input: {}, sessionId: 's' })
     await Bun.sleep(5)
-    input.push(JSON.stringify({ type: 'other_event', data: 1 }))
+    input.push(JSON.stringify({ type: 'other_event' }))
     await Bun.sleep(5)
     input.push(
       JSON.stringify({ type: 'approval_response', approval_id: written[0]!.approval_id, decision: 'approved' }),
@@ -187,7 +236,7 @@ describe('StreamJsonApprovalChannel 决策流（C1-b/C1-d/C1-e）', () => {
   test('EOF（stdin 闭/未接）→ ApprovalStreamClosedError（fail-closed）', async () => {
     const input = new QueueInput()
     const { channel } = makeChannel(input)
-    const pending = channel.requestApproval({ toolName: 'Write', input: {}, sessionId: 's' })
+    const pending = channel.requestApproval({ toolName: 'Read', input: {}, sessionId: 's' })
     await Bun.sleep(5)
     input.end()
     await expect(pending).rejects.toBeInstanceOf(ApprovalStreamClosedError)
@@ -196,7 +245,7 @@ describe('StreamJsonApprovalChannel 决策流（C1-b/C1-d/C1-e）', () => {
   test('跨请求持久缓冲：多行单块到达按序消费', async () => {
     const input = new QueueInput()
     const { channel, written } = makeChannel(input)
-    const first = channel.requestApproval({ toolName: 'A', input: {}, sessionId: 's' })
+    const first = channel.requestApproval({ toolName: 'Read', input: {}, sessionId: 's' })
     await Bun.sleep(5)
     // 单块推入两行：第一行匹配本请求，第二行缓冲给下一请求
     input.push(
@@ -205,11 +254,115 @@ describe('StreamJsonApprovalChannel 决策流（C1-b/C1-d/C1-e）', () => {
         JSON.stringify({ type: 'approval_response', approval_id: 'will-not-match', decision: 'denied' }),
     )
     expect(await first).toBe('approved')
-    const second = channel.requestApproval({ toolName: 'B', input: {}, sessionId: 's' })
+    const second = channel.requestApproval({ toolName: 'Read', input: {}, sessionId: 's' })
     await Bun.sleep(5)
     // 第二请求收到的是缓冲中 stale 行（unknown id → 丢弃）后 EOF → closed
     input.end()
     await expect(second).rejects.toBeInstanceOf(ApprovalStreamClosedError)
+  })
+})
+
+// ── W-APPROVALPREVIEW-1（0.1.154 契约，D8 绑定与一次性 + 落钉 c 决策面）──
+describe('D8 绑定与一次性（wire v2 决策行校验）', () => {
+  test('额外规则字段拒绝 → warn + 丢弃，继续等待', async () => {
+    const input = new QueueInput()
+    const warns: string[] = []
+    const { channel, written } = makeChannel(input, warns)
+    const pending = channel.requestApproval({ toolName: 'Read', input: {}, sessionId: 's' })
+    await Bun.sleep(5)
+    input.push(
+      JSON.stringify({
+        type: 'approval_response',
+        approval_id: written[0]!.approval_id,
+        decision: 'approved',
+        rule: 'always-allow', // 额外规则字段 → 整行拒
+      }),
+    )
+    await Bun.sleep(5)
+    input.push(
+      JSON.stringify({ type: 'approval_response', approval_id: written[0]!.approval_id, decision: 'approved' }),
+    )
+    expect(await pending).toBe('approved')
+    expect(warns.some(l => l.includes('extra fields'))).toBe(true)
+  })
+
+  test('错会话决策拒绝（显式 session_id ≠ 本会话 → warn + 丢弃）', async () => {
+    const input = new QueueInput()
+    const warns: string[] = []
+    const { channel, written } = makeChannel(input, warns)
+    const pending = channel.requestApproval({ toolName: 'Read', input: {}, sessionId: 'sess-real' })
+    await Bun.sleep(5)
+    input.push(
+      JSON.stringify({
+        type: 'approval_response',
+        approval_id: written[0]!.approval_id,
+        decision: 'approved',
+        session_id: 'sess-other',
+      }),
+    )
+    await Bun.sleep(5)
+    input.push(
+      JSON.stringify({
+        type: 'approval_response',
+        approval_id: written[0]!.approval_id,
+        decision: 'approved',
+        session_id: 'sess-real',
+      }),
+    )
+    expect(await pending).toBe('approved')
+    expect(warns.some(l => l.includes('wrong session'))).toBe(true)
+  })
+
+  test('落钉 c：Edit approved 决策 fail-closed 映射 deny（v1 wire 无内容字段）', async () => {
+    const input = new QueueInput()
+    const warns: string[] = []
+    const { channel, written } = makeChannel(input, warns)
+    const pending = channel.requestApproval({
+      toolName: 'Edit',
+      input: { file_path: '/tmp/a.ts', old_string: 'a', new_string: 'b' },
+      sessionId: 's',
+    })
+    await Bun.sleep(5)
+    expect((written[0]!.input_digest as { state: string }).state).toBe('unavailable')
+    input.push(
+      JSON.stringify({ type: 'approval_response', approval_id: written[0]!.approval_id, decision: 'approved' }),
+    )
+    expect(await pending).toBe('denied')
+    expect(warns.some(l => l.includes('fail-closed'))).toBe(true)
+  })
+
+  test('other（未登记工具）approved 同禁批 → deny', async () => {
+    const input = new QueueInput()
+    const { channel, written } = makeChannel(input)
+    const pending = channel.requestApproval({ toolName: 'MysteryTool', input: { x: '1' }, sessionId: 's' })
+    await Bun.sleep(5)
+    input.push(
+      JSON.stringify({ type: 'approval_response', approval_id: written[0]!.approval_id, decision: 'approved' }),
+    )
+    expect(await pending).toBe('denied')
+  })
+
+  test('wire v2 事件形：kind/purpose/operation_id/input_digest 结构化', async () => {
+    const input = new QueueInput()
+    const { channel, written } = makeChannel(input)
+    const pending = channel.requestApproval({
+      toolName: 'Bash',
+      input: { command: 'cargo build --release', description: 'build the project\nsecond line' },
+      sessionId: 's',
+    })
+    await Bun.sleep(5)
+    const ev = written[0]!
+    expect(ev.kind).toBe('command')
+    expect(ev.operation_id).toBeTruthy()
+    expect(ev.purpose).toBe('build the project second line')
+    expect(ev.input_digest).toEqual({
+      state: 'complete',
+      fields: { command: 'cargo build --release', description: 'build the project\nsecond line' },
+    })
+    input.push(
+      JSON.stringify({ type: 'approval_response', approval_id: ev.approval_id, decision: 'denied' }),
+    )
+    expect(await pending).toBe('denied')
   })
 })
 
@@ -229,6 +382,17 @@ describe('C1-f 补腿：flag 缺席回归 + 决策→verdict 映射契约', () =
       'utf8',
     )
     expect(printSrc).toContain("options.approvalChannel === 'stream-json'")
+  })
+
+  test('② permission_mode 回执（W-APPROVALPREVIEW-1）：首次工具前 system subtype + requested/effective 映射（契约钉）', () => {
+    const printSrc = readFileSync(
+      join(import.meta.dir, '..', '..', 'src', 'cli', 'print.ts'),
+      'utf8',
+    )
+    expect(printSrc).toContain("subtype: 'permission_mode'")
+    expect(printSrc).toContain('permissionModeReceiptSent')
+    expect(printSrc).toContain("options.permissionMode ?? 'default'")
+    expect(printSrc).toContain("? 'bypassPermissions' : 'default'")
   })
 
   test('③ 决策→verdict 映射契约（print.ts checkPermission 审批分支）：approved→allow / denied→deny / expired→deny(reason=expired) / closed→deny(fail-closed)', () => {

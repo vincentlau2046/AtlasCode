@@ -294,6 +294,10 @@ export function buildHeadlessOptions(
     // 版本/stream-json 组合校验在 runHeadless 启动期）
     modelMetadataVersion: options.modelMetadataVersion as
       HeadlessOptions['modelMetadataVersion'],
+    // W-TASKSNAPSHOT-1（0.1.154 契约）：--task-snapshot-version 透传
+    //（版本/stream-json/不安全域组合校验在 runHeadless 启动期）
+    taskSnapshotVersion: options.taskSnapshotVersion as
+      HeadlessOptions['taskSnapshotVersion'],
     disablePersistence:
       options.sessionPersistence === false ? true : undefined,
     // ── D-5b（S-4，§8.73.2）：headless 5 高频选项 + --effort 真消费映射 ──
@@ -629,6 +633,11 @@ export function buildProgram(): CommanderCommand {
     .option(
       '--model-metadata-version <version>',
       'Add modelMetadata to the terminal result (only works with --output-format=stream-json)',
+      Number,
+    )
+    .option(
+      '--task-snapshot-version <version>',
+      'Emit task_snapshot events and enable Task tools (only works with --output-format=stream-json)',
       Number,
     )
     .addOption(

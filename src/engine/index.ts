@@ -1214,6 +1214,15 @@ export {
   type TodoItem,
   type TodoList,
 } from './tasks'
+// W-TASKSNAPSHOT-1 切片2/3：task_snapshot 事件发射面 + opt-in 状态
+export {
+  emitTaskSnapshotEvent,
+  ensureTaskSnapshotEventSubscription,
+  hasUnsafeTaskDomain,
+  resetTaskSnapshotEmitterForTesting,
+  isTaskSnapshotEventsEnabled,
+  setTaskSnapshotEventsEnabled,
+} from './tasks'
 
 // §8.56 S-D2：agent teams / swarms 总开关（messaging 域内文件，经域门面出）
 export { isAgentSwarmsEnabled } from './messaging'

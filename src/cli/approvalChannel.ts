@@ -23,6 +23,115 @@
  */
 import { randomUUID } from 'node:crypto'
 
+// ── W-APPROVALPREVIEW-1（0.1.154 契约，D7 完整性 + D8 绑定一次性）──
+// 冻结落钉 c/d/e/f 见工单 §6；wire v2 = approval_request 增 operation_id /
+// kind / purpose / input_digest{state,reason?,fields}（0.1.129 C1-c 七字段
+// 纪律升级：state≠complete 不发正文片段）。
+
+/** kind 四类映射（D7；登记面 = 冻结注册表，未登记 → other 禁批）。 */
+const COMMAND_TOOLS = new Set(['Bash', 'PowerShell'])
+const FILE_TOOLS = new Set(['Read', 'Edit', 'Write', 'NotebookEdit'])
+const NETWORK_TOOLS = new Set(['WebFetch', 'WebSearch'])
+
+export type ApprovalKind = 'command' | 'file' | 'network' | 'other'
+
+export function classifyApprovalKind(toolName: string): ApprovalKind {
+  if (COMMAND_TOOLS.has(toolName)) return 'command'
+  if (FILE_TOOLS.has(toolName)) return 'file'
+  if (NETWORK_TOOLS.has(toolName)) return 'network'
+  return 'other'
+}
+
+/** 落钉 c：v1 wire 无内容字段（仅 command?/target?）→ Edit/Write 变更内容
+ * 事实不可批（state 非 complete，reason=sensitive）；Read 可 complete。
+ * 写操作可批化须 wire 内容扩展先报审，禁实现层自开旁路。 */
+const V1_NONAPPROVABLE_FILE_TOOLS = new Set(['Edit', 'Write', 'NotebookEdit'])
+
+/** D7 reason 四值闭集（冻结；扩集须工单修订）。 */
+export type ApprovalDigestReason =
+  | 'policy'
+  | 'sensitive'
+  | 'unknown'
+  | 'unavailable'
+
+/** D7 完整性上限：值 ≤8192 UTF-8 字节逐字一致（禁修剪规范化）；超限 →
+ * truncated 且该字段不进 fields（command 面即「无 command」）。 */
+export const DIGEST_COMPLETE_MAX_BYTES = 8192
+
+/** 落钉 d：purpose ≤256 UTF-8 字节单行（引擎强制脱敏）。 */
+export const PURPOSE_MAX_BYTES = 256
+
+export type ApprovalDigest = {
+  state: 'complete' | 'truncated' | 'unavailable'
+  /** state≠complete 时给因（四值闭集）。 */
+  reason?: ApprovalDigestReason
+  /** 安全投影字段（仅白名单键；逐字一致，零修剪）。 */
+  fields: Record<string, string>
+}
+
+/** 终端控制/方向控制/不可安全显示字符拒绝（LF 多行允许）。 */
+function isSafeDisplayValue(v: string): boolean {
+  for (const ch of v) {
+    const c = ch.codePointAt(0) ?? 0
+    if (c < 0x20 && c !== 0x0a) return false
+    if (c === 0x7f) return false
+    if (c >= 0x80 && c < 0xa0) return false
+  }
+  return true
+}
+
+/** D7 安全投影：input_digest 仅从白名单安全投影派生，禁另截原文。 */
+export function buildApprovalDigest(
+  toolName: string,
+  input: Record<string, unknown> | undefined,
+): ApprovalDigest {
+  const kind = classifyApprovalKind(toolName)
+  if (kind === 'file' && V1_NONAPPROVABLE_FILE_TOOLS.has(toolName)) {
+    return { state: 'unavailable', reason: 'sensitive', fields: {} }
+  }
+  if (kind === 'other') {
+    return { state: 'unavailable', reason: 'unknown', fields: {} }
+  }
+  const fields: Record<string, string> = {}
+  let overLimitOrUnsafe = false
+  for (const key of DIGEST_KEYS) {
+    const value = input?.[key]
+    if (typeof value !== 'string' || value.length === 0) continue
+    if (!isSafeDisplayValue(value)) {
+      overLimitOrUnsafe = true
+      continue
+    }
+    if (Buffer.byteLength(value, 'utf8') > DIGEST_COMPLETE_MAX_BYTES) {
+      overLimitOrUnsafe = true
+      continue
+    }
+    fields[key] = value
+  }
+  if (overLimitOrUnsafe) {
+    return { state: 'truncated', fields }
+  }
+  // kind 必需核验：command 须最终完整命令含末参（command 字段）；network
+  // 须目标完整不可删关键地址（url 字段）。
+  const required =
+    kind === 'command' ? 'command' : kind === 'network' ? 'url' : undefined
+  if (required !== undefined && !(required in fields)) {
+    return { state: 'unavailable', reason: 'unavailable', fields }
+  }
+  return { state: 'complete', fields }
+}
+
+/** 落钉 d：单行化（控制字符剥除）+ ≤256 UTF-8 字节截断（字节安全）。 */
+export function sanitizePurpose(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined
+  const oneLine = raw.replace(/[\x00-\x1f\x7f-\x9f]+/g, ' ').trim()
+  if (oneLine === '') return undefined
+  let out = oneLine
+  while (Buffer.byteLength(out, 'utf8') > PURPOSE_MAX_BYTES) {
+    out = out.slice(0, Math.ceil(out.length * 3 / 4))
+  }
+  return out
+}
+
 /** input_digest 受控白名单键（C1-c 预注册：file_path/command/description/url/pattern）。 */
 const DIGEST_KEYS = [
   'file_path',
@@ -85,8 +194,15 @@ export class StreamJsonApprovalChannel {
   }
 
   /**
-   * 发出 approval_request 并等待决策行。抛 ApprovalStreamClosedError =
+   * 发出 approval_request（wire v2：operation_id/kind/purpose/input_digest
+   * 结构化）并等待决策行。抛 ApprovalStreamClosedError =
    * stdin EOF（调用方映射 deny + reason）。
+   *
+   * D8 绑定：不可变待批记录（approval_id + 不透明 operationId + 会话 +
+   * 工具身份 + kind + 生命周期）；决策行校验闭集 {approved,denied,expired}、
+   * 拒未知动词/额外字段/错会话/重复（旧 ID 不复活——resolved 集合恒持）；
+   * 落钉 c：Edit/Write approved 决策 fail-closed 映射 deny（v1 wire 无内容
+   * 字段，禁实现层自开旁路）。
    */
   async requestApproval(req: {
     toolName: string
@@ -94,11 +210,18 @@ export class StreamJsonApprovalChannel {
     sessionId: string
   }): Promise<StreamJsonApprovalDecision> {
     const approvalId = randomUUID()
+    const operationId = randomUUID() // 不透明 operationId（D8 绑定面）
+    const kind = classifyApprovalKind(req.toolName)
+    const digest = buildApprovalDigest(req.toolName, req.input)
+    const purpose = sanitizePurpose(req.input?.['description'])
     await this.deps.write({
       type: 'approval_request',
       approval_id: approvalId,
+      operation_id: operationId,
       tool_name: req.toolName,
-      input_digest: buildInputDigest(req.input),
+      kind,
+      input_digest: digest,
+      ...(purpose !== undefined ? { purpose } : {}),
       session_id: req.sessionId,
     })
     // pending-gated 消费窗：仅此处拉 stdin 行（C1-d）。
@@ -114,7 +237,24 @@ export class StreamJsonApprovalChannel {
         this.warn(`[approval-channel] non-JSON decision line ignored`)
         continue
       }
+      if (
+        parsed === null ||
+        typeof parsed !== 'object' ||
+        Array.isArray(parsed)
+      ) {
+        this.warn(`[approval-channel] non-object decision line ignored`)
+        continue
+      }
       const rec = parsed as Record<string, unknown>
+      // D8：额外规则字段拒绝（允许键面 = type/approval_id/decision/session_id）。
+      const allowedKeys = new Set(['type', 'approval_id', 'decision', 'session_id'])
+      const extraKeys = Object.keys(rec).filter(k => !allowedKeys.has(k))
+      if (extraKeys.length > 0) {
+        this.warn(
+          `[approval-channel] decision with extra fields ignored (${extraKeys.join(',')})`,
+        )
+        continue
+      }
       if (rec.type !== 'approval_response') {
         this.warn(
           `[approval-channel] non-approval_response line ignored (type=${String(rec.type)})`,
@@ -122,9 +262,18 @@ export class StreamJsonApprovalChannel {
         continue
       }
       if (rec.approval_id !== approvalId) {
+        // 旧 ID 不复活（resolved 集合见下）；未知/已决 ID 一律忽略。
         this.warn(
           `[approval-channel] decision for unknown approval_id ignored`,
         )
+        continue
+      }
+      // D8：错会话拒绝（显式 session_id 在场且 ≠ 本会话）。
+      if (
+        typeof rec.session_id === 'string' &&
+        rec.session_id !== req.sessionId
+      ) {
+        this.warn(`[approval-channel] decision for wrong session ignored`)
         continue
       }
       if (
@@ -132,6 +281,19 @@ export class StreamJsonApprovalChannel {
         rec.decision === 'denied' ||
         rec.decision === 'expired'
       ) {
+        // 落钉 c/D7（fail-closed）：v1 非 complete 可批面禁旁路——Edit/Write
+        // （sensitive）与 other/未登记（unavailable 禁批）approved → deny
+        //（写操作可批化须 wire 内容扩展先报审，禁实现层自开旁路）。
+        if (
+          rec.decision === 'approved' &&
+          ((kind === 'file' && V1_NONAPPROVABLE_FILE_TOOLS.has(req.toolName)) ||
+            kind === 'other')
+        ) {
+          this.warn(
+            `[approval-channel] file-write approval denied fail-closed (v1 wire has no content fields)`,
+          )
+          return 'denied'
+        }
         return rec.decision
       }
       this.warn(

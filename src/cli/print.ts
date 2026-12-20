@@ -299,6 +299,11 @@ export interface HeadlessOptions {
   // stream-json 输出合法；版本 ≠1 或缺 stream-json = 启动期 exit 2（runHeadless
   // 选项校验段）。flag 缺席 = undefined = 零行为变更（legacy 严格解码面不动）。
   modelMetadataVersion?: number
+  // W-TASKSNAPSHOT-1（0.1.154 契约）：--task-snapshot-version 1 opt-in——
+  // task_snapshot 事件发射（每次提交成功后 + 最终 result 前）+ 四 Task 工具
+  // headless 启用。仅 stream-json 输出合法；版本 ≠1 / 缺 stream-json /
+  // 不安全域（共享/团队列）= 启动期 exit 2（fail before task）。
+  taskSnapshotVersion?: number
 }
 
 // 本地窄型（result wire 消息读面；writer 支类型自明，避免与 sdkTypes 循环）
@@ -1309,6 +1314,34 @@ export async function runHeadless(
       process.exit(2)
     }
   }
+  // W-TASKSNAPSHOT-1（0.1.154 契约）：--task-snapshot-version 启动期校验
+  //（未知版本 / 缺 stream-json / 不安全域 = 推理前 fail-fast exit 2，不回退
+  // Todo；stderr 单行，stdout 零字节）。
+  if (options.taskSnapshotVersion !== undefined) {
+    if (options.taskSnapshotVersion !== 1) {
+      process.stderr.write(
+        `Error: unsupported --task-snapshot-version '${options.taskSnapshotVersion}' (supported: 1)\n`,
+      )
+      process.exit(2)
+    }
+    if (options.outputFormat !== 'stream-json') {
+      process.stderr.write(
+        `Error: --task-snapshot-version requires --output-format stream-json\n`,
+      )
+      process.exit(2)
+    }
+    const { hasUnsafeTaskDomain } = await import('../engine')
+    if (hasUnsafeTaskDomain()) {
+      process.stderr.write(
+        `Error: --task-snapshot-version requires the session-private task list (ATLAS_TASK_LIST_ID / team domains are not supported)\n`,
+      )
+      process.exit(2)
+    }
+    const { setTaskSnapshotEventsEnabled, ensureTaskSnapshotEventSubscription } =
+      await import('../engine')
+    setTaskSnapshotEventsEnabled(true)
+    ensureTaskSnapshotEventSubscription()
+  }
   if (options.resumeSessionAt && !options.resume) {
     process.stderr.write(`Error: --resume-session-at requires --resume\n`)
     process.exit(1)
@@ -1680,7 +1713,26 @@ export async function runHeadless(
 
   // wrapper（格 3 收口）：路由裁定后记账——allowed===false 全量入册（含
   // 直拒面最终 return verdict 分支），verdict 本体逐字透传（行为零变更）。
+  // W-APPROVALPREVIEW-1（0.1.154）：permission_mode 回执——首次工具前
+  // system subtype 事件（requested/effective 与会话关联；无显式请求
+  // default；--dangerously-skip-permissions 快捷参数按实际含义映射
+  // bypassPermissions 进 effective；stream-json 通道面恒写不经 verbose 门）。
+  let permissionModeReceiptSent = false
   const checkPermission: PermissionGate = async (tool, input, callContext) => {
+    if (approvalChannel !== undefined && !permissionModeReceiptSent) {
+      permissionModeReceiptSent = true
+      const requested = options.permissionMode ?? 'default'
+      const effective =
+        options.permissionMode ??
+        (options.dangerouslySkipPermissions ? 'bypassPermissions' : 'default')
+      await structuredIO.write({
+        type: 'system',
+        subtype: 'permission_mode',
+        requested,
+        effective,
+        session_id: getSessionEnv().getSessionId(),
+      } as unknown as StdoutMessage)
+    }
     const verdict = await routePermissionVerdict(tool, input)
     if (verdict.allowed === false) {
       permissionDenials.push({
@@ -1981,6 +2033,10 @@ export async function runHeadless(
       } as unknown as StdoutMessage)
     }
     const resultMessage = buildResultMessage(loopResult, false)
+    // W-TASKSNAPSHOT-1 切片2：最终 result 前权威快照（终局即使 revision 同
+    // 也发；读取失败发显式 error 事件禁旧表/空表冒充——落钉 j）。
+    const { emitTaskSnapshotEvent } = await import('../engine')
+    await emitTaskSnapshotEvent(true)
     // drain 站点 ①：result 消息前 flush（SDK 事件先于 result 上流）
     await drainToOutput()
     await writeMessage(resultMessage)

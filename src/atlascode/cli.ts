@@ -127,6 +127,18 @@ async function binMain(): Promise<void> {
     await dispatchProviderSettings(argv.slice(1))
     return
   }
+  // W-TASKSNAPSHOT-1（0.1.154 契约）：`tasks snapshot` 早拦截（models
+  // settings-* 同形：先于 TUI 前向与 getCoreDependencies——契约红线「零推理/
+  // hooks/工具/持久化/目录创建/锁文件/修复数据；stdout 恰一行 JSON」；D6
+  // 退出表见 handlers/taskSnapshot 头注）。其余 `tasks` 形维持现状
+  //（parse.ts/main.tsx 注册面承接）。
+  if (argv[0] === 'tasks' && argv[1] === 'snapshot') {
+    const { dispatchTaskSnapshot } = await import(
+      '../cli/handlers/taskSnapshotCli.js'
+    )
+    await dispatchTaskSnapshot(argv.slice(2))
+    return
+  }
   const isTuiInvocation =
     argv.length === 0 ||
     argv[0] === 'code' ||

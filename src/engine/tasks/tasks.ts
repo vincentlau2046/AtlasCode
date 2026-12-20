@@ -67,6 +67,7 @@ import {
   logForDebugging,
 } from '../../shared'
 import { getAtlasConfigHomeDir } from '../config'
+import { isTaskSnapshotEventsEnabled } from './snapshotState.js'
 import {
   createSignal,
   getTeammateContext,
@@ -254,6 +255,12 @@ async function writeHighWaterMark(
 export function isTodoV2Enabled(): boolean {
   // Force-enable tasks in non-interactive mode (e.g. SDK users who want Task tools over TodoWrite)
   if (isEnvTruthy(process.env.ATLAS_ENABLE_TASKS)) {
+    return true
+  }
+  // W-TASKSNAPSHOT-1 切片3：--task-snapshot-version 1 opt-in 启四 Task 工具
+  //（headless 面替代 ATLAS_ENABLE_TASKS env 通道；未知版本/不安全域拒绝在
+  // print.ts runHeadless 启动期校验段，推理前 fail-fast）。
+  if (isTaskSnapshotEventsEnabled()) {
     return true
   }
   return !getIsNonInteractiveSession()

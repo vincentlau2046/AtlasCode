@@ -94,11 +94,38 @@ type SessionStateChangedEvent = {
   state: 'idle' | 'running' | 'requires_action'
 }
 
+// W-TASKSNAPSHOT-1 切片2：task_snapshot 权威快照事件（每次提交成功后 +
+// 最终 result 前各一次；查询与事件同一投影器 = engine/tasks/snapshot）。
+// 结构型内联对齐 TaskSnapshotResult（发射侧结构赋值检查防漂移——shapes
+// 分叉 = 编译红）。
+type TaskSnapshotEventPayload = {
+  schemaVersion: 1
+  sessionId: string
+  mode: 'private'
+  tasks: Array<{
+    id: string
+    subject: string
+    status: string
+    owner?: string
+    blocks: string[]
+    blockedBy: string[]
+  }>
+  revision: string
+}
+
+type TaskSnapshotEvent = {
+  type: 'system'
+  subtype: 'task_snapshot'
+  snapshot?: TaskSnapshotEventPayload
+  error?: { code: string; message: string }
+}
+
 export type SdkEvent =
   | TaskStartedEvent
   | TaskProgressEvent
   | TaskNotificationSdkEvent
   | SessionStateChangedEvent
+  | TaskSnapshotEvent
 
 const MAX_QUEUE_SIZE = 1000
 const queue: SdkEvent[] = []
