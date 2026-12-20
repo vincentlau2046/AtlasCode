@@ -21,7 +21,7 @@ approval wire v2 + 0.1.155 收口形（cli-approval-channel 71 腿含 W4 新增 
 
 - **① 本波引入且已处置**：`literal-inventory configDirLiteral` 新漂移 `cli/permissionsCapabilitiesCore.ts` +1（W1b-ii trust mirror 的 legacy `.atlas.json` 字面）→ 按 fail-visible 回表先例登记 allowlist + _meta 重锚（b0d209e1），登记后单测绿。
 - **② base 预存红（非本波）**：`envPrefixLiteral`（src/kernel/utils/settings/writeTransaction.ts + cli/handlers/taskSnapshot.ts ATLAS_ env 字面命中超清单——base 恒红同形）；`D4 裸色名 ×3`（FORCE_COLOR 环境敏感族，memory 先例在案）。head 与 base 两侧同红，零处置义务归字面清单维护波。
-- **③ 顺序型隔离伪影（非波代码回归，#294 族新碰撞）**：`engine-config-settings「本地写回文件缺失+无现有缓存」`head 全量套恒红、base 全量套绿。根因勘定：全量 --isolate 语境下先序测试文件 mock 泄漏 → 该 victim 写路径分叉落真实 fs（残留 `.atlas/settings.local.json` mode 000 = Math.min(preMode=0, 0600)，载荷 = victim 自身写入）。证据链：单文件 head 33/33 恒绿（清洁后）+ base 33/33 ×2 绿；半分割（225/224 文件）两半全绿零 .atlas 生成；6 个 fs-mock 嫌疑文件 pairwise 全绿；波 src diff 零触碰 settings/kernel/shared。定谳 = **伪回归**（隔离缺陷由 +6 文件顺序移位显形），登记 #294 族处置；残留文件已清洁且不入库（.gitignore 在案）。
+- **③ 顺序型隔离伪影（非波代码回归，#294 族新碰撞）**：`engine-config-settings「本地写回文件缺失+无现有缓存」`head 全量套恒红、base 全量套绿。根因勘定：全量 --isolate 语境下先序测试文件 mock 泄漏 → 该 victim 写路径分叉落真实 fs（残留 `.atlas/settings.local.json` mode 000 = Math.min(preMode=0, 0600)，载荷 = victim 自身写入）。证据链：单文件 head 33/33 恒绿（清洁后）+ base 33/33 ×2 绿；半分割（225/224 文件）两半全绿零 .atlas 生成；6 个 fs-mock 嫌疑文件 pairwise 全绿；波 src diff 零触碰 settings/kernel/shared。定谳 = **伪回归**（隔离缺陷由 +6 文件顺序移位显形），登记 #294 族处置；残留文件已清洁且不入库（.gitignore 在案）。**f4 旁证**：f4 侧独立全量复跑 5876P·4F，fail 恰 = base 预存集（3 SGR + envPrefixLiteral），engine-config 伪影未复现——与定谳吻合。
 
 ## 4. A04 实跑腿（dist 正式包，ATLAS_CONFIG_DIR 隔离）
 
@@ -40,8 +40,8 @@ approval wire v2 + 0.1.155 收口形（cli-approval-channel 71 腿含 W4 新增 
 ## 5. §6a 预注册核验
 
 1. **bun 确定账 ±0**：`git diff d20b2f59..HEAD -- package.json bun.lock` 空（proper-lockfile 已在案 dependencies，W4 打包验证证据面）。
-2. **help/canon/载体 Δ**：permissions 命令族走 bin 壳早拦截（capabilities + rules 双命令四子形），parse.ts 零注册 → **help 面 Δ=0**；canon（字面清单）净变 1 处已回表登记（§3-①）；载体 Δ = dist 重建 18,432,427B（含本波新码），SRI 对账归段 L 实发。
-3. **双 parser 腿**：permissions 族单解析点（bin 壳独占；parse.ts/main.tsx 零注册零触碰）——无双解析冲突面，TUI 零变。
+2. **help/canon/载体 Δ**：permissions 命令族走 bin 壳早拦截（capabilities + rules 双命令四子形），parse.ts 零注册 → **主 help Δ=0；print help 一行 Δ**（`--permission-mode` choices 行新增 "auto"，同 SDD §1 预告、§6a "实施勘察后落定形" 白名单可容，记档非漏报——f4 复核折入）；canon（字面清单）净变 1 处已回表登记（§3-①）；载体 Δ = dist 重建 18,432,427B（含本波新码），SRI 对账归段 L 实发。
+3. **双 parser 腿**：permissions 命令族（capabilities/rules）单解析点（bin 壳独占；parse.ts 零注册）——无双解析冲突面。**勘误（f4 复核折入，0.1.151 lint-fixup 先例）**：parse.ts 并非零触碰——`--permission-mode` choices 扩展 `[...PERMISSION_MODES, 'auto']` 一处 hunk（~720-724，带 W2 注释），系 SDD §1 预告面、合法落码；main.tsx 零触碰属实。
 4. **既有协议回归 P0 五族**：§2 全绿（envPrefix base 预存红披露）。
 5. gate 偏差披露：§3-①（回表处置）/§3-③（隔离伪影定谳）两笔，均非行为回归。
 

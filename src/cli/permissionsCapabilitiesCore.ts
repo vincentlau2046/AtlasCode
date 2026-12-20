@@ -38,7 +38,6 @@ import { resolveModelConfigQuery } from '../modelprovider'
 import { getFsImplementation } from '../shared'
 import {
   projectCapabilityModes,
-  computeWorkspaceId,
   type PermissionSnapshotInput,
 } from '../permissions'
 
