@@ -57,3 +57,26 @@ approval wire v2 + 0.1.155 收口形（cli-approval-channel 71 腿含 W4 新增 
 - W01 面板端到端（AtlasWeb 侧消费 rule_offer/decide_and_save/回执 v1）= AtlasWeb lane 单信号移交（本波交付 wire 契约 + 单测 + 实跑证据齐）。
 - headless 分类器 delta（单动作块投影 v1 形）+ trust/config mirror 单源收敛（permissionsCapabilitiesCore 内联 getAtlasConfigHomeDir）→ W6 复核单已记，候下波 load.ts 工单。
 - 段 L：版本 0.1.156 候，SRI/CHANGELOG/双 org 发布照段 L 常规（预授权在档）。
+
+## 8. f4 gate 复核采认（2026-12-20，atlas-mainline-f4）
+
+复核对象：origin/wapprovalrules1 @519d82b5（W0–W6 十二 commits + fixup 一笔）；工作树 0 改动 → 本地实跑即提交态（仪器教训㉖ 对拍形）。
+
+**终验（f4 独立实跑）**：
+- typecheck（tsc --noEmit）：0 错 ✔
+- lint（eslint src/）：3 错 = 恰 base 基线（replayPaging.ts ×2 + session/types.ts ×1）；fixup 前第 4 错（permissionsCapabilitiesCore.ts:41 未用 import）已由 Main fixup @519d82b5 折入 ✔
+- 单测（bun run test --isolate tests/）：f4 侧 5876P·4F，fail 集恰 = base 预存集（3×SGR + envPrefixLiteral）→ **0 新红**；§3-③ engine-config 伪影未复现，与「伪回归」定谳吻合 ✔
+- build（bun run build）：rc 0 ✔
+- diff shape（master...HEAD）：28 文件 +3743 −33（fixup 后）✔
+
+**面形核对（提交树直证）**：parse.ts 触碰 1 hunk（choices 扩 'auto'）＝SDD §1 预告面、判定单勘误照实；main.tsx 零触碰 ✔；主 help Δ=0 ✔；print help 1 行 Δ＝§6a 落定形白名单记档 ✔。
+
+**红线抽核（提交树 grep 直证）**：
+- fail-closed 通用门：approvalChannel.ts:375 `decision==='approved' && state!=='complete'` 拦截在档 ✔
+- 回执双事件：print.ts permission_mode / permission_mode_failed 发射在档（含零工具轮）✔
+- wire v2 operation_id：approvalChannel.ts 契约锚在档 ✔
+- resolvePermissions 单源：capabilities 核接线在档 ✔
+
+**A04 活腿**：判定单 §4 九腿证据面采认（含 Bypass→resume default 不覆盖、Auto fail-closed rc1 零推理、真实分类器仅 allow 过）。
+
+**结论：采认通过**——gate 闭，段 L 0.1.156 放行（预授权在档：本波各版本含同波安全收口 hotfix；门禁不豁免——发布件直验三层形/SRI/双 org/CHANGELOG 照旧）。
