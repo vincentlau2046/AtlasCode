@@ -4,7 +4,17 @@
 启动时抓取本文件缓存展示，见 `src/tui/utils/releaseNotes.ts`）。
 版本纪律：`0.1.x` 内自主递增，跨 `0.2`/`1.0` 需产品裁定。
 
-## v0.1.154（2026-12-20）
+## v0.1.155（2026-12-20）
+
+**审批预览安全加固补全**（W-ATLASWEB036 ③ 收口；gate delta @5d379f7e；安全审查 3 findings 正式重提——0.1.154 发布件遗漏面）。
+
+- **fail-closed 通用门补全**：`approved` × `state≠complete` 一律 deny——闭合 0.1.154 在役面 **Bash/truncated/unavailable + approved 旁路缝**（0.1.154 仅 Edit/Write/other 受旧 kind 门保护；UNSAFE_DISPLAY_RE 单源 + per-tool WebSearch→query 必需投影同批补全）。
+- **display-safe 扩集 + 全局清除**（复核 2 findings）：sanitizePurpose 全局逐匹配清除（非仅首个）；拒绝面扩 U+061C/U+2028/2029/U+2060–206F/U+200B–200F 零宽族；订正原 range 误吞 tab（0x09）回归——LF/tab 允许带回归锁腿。
+- **0.1.154 勘误**：其 CHANGELOG「state≠complete 不发正文禁批（含伪造 approved）」宣称对本缝不成立——**请消费方升级 0.1.155**；0.1.154 已双 org deprecate。该面为 opt-in（`--approval-preview-version 1`）+ 宿主审批流，暴露条件 = 宿主对 state≠complete 的 Bash 请求发出 approved 决策。
+
+**破坏性变化（升级须知）**：无新面；安全语义收紧——state≠complete 的审批请求无论工具种类一律拒绝批准。
+
+
 
 **AtlasWeb 0.1.36 契约波**（W-APPROVALPREVIEW-1 + W-TASKSNAPSHOT-1；SDD v1.0 D4–D9；判定单 `user-e2e/reports/r-20261220-watlasweb036-gate.md`；canon 5784 pass 4 fail 恰基线零新红；冻结落钉 a–j 全就位）。
 
