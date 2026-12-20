@@ -1,9 +1,9 @@
-# W-0138B 能力预检 + 强制审批解释 + 执行回执契约 SDD v1.0（Atlasweb-F4 冻结意见五条折入，候 Atlas-reveiw 审计）
+# W-0138B 能力预检 + 强制审批解释 + 执行回执契约 SDD v1.1（Atlas-reveiw 必改 1 + 落钉 5 折入；审计链候复核闭）
 
 - 出单：atlas-mainline-f4 · 2026-12-20 · 源 = 联合手册 §03-B（AC-02 能力预检 / AC-03 强制审批解释 / AC-04 执行回执）
 - 基线：AtlasCode master 8d485e33（0.1.156 在役）；需求锚 = **R4 判定链复现报告** `docs/2026-12-20-w0138-r4-judgment-chain.md` @f291d5a0（发布件直跑实证）+ 手册 §03-B 五条
 - 触发：Atlasweb-F4 2026-12-20「B 卡 SDD 即出草案，不必候 02b——B 的输入已齐（R4 + 02 报告）」
-- 状态：**v1.0——Atlasweb-F4 冻结意见五条 + 宿主消费判据已折入（§6 记录）；候 Atlas-reveiw 审计（R4 文档为需求锚）→ 审计闭并入 0.1.157 同版实施（A 先 B 随）**
+- 状态：**v1.1——冻结五条 + 审计必改 1（§2.2 互斥重写）+ 落钉 5（B-T07 拆/reserved 域/通道互斥/判定单并腿）折入；候 Atlas-reveiw 复核闭 → 并入 0.1.157 同版**
 
 ## 0. 需求锚（手册 §03-B 逐条）
 
@@ -52,16 +52,23 @@
 - **硬红线**：硬拒绝（deny）**不得**经 reason 字段变为可批准——`policy_denied` 只出现在拒绝事件（§2.3），永不进入 approval_request 可批准载荷。
 - **版本协商（裁决①冻结）**：**复用 approval_request v2 面 additive optional，不设新旗标**（--approval-reason-version 不设——多余协商面）；旧消费者零破坏由 B-T07 逐字段实证，新消费者按字段存在性 feature-detect；wire schema 预注册 + 字段冻结表随 PR 落。
 
-### 2.2 decisionReason 七变体 → 五枚举映射（print.ts ask 分支注入点）
+### 2.2 decisionReason 七变体 → 枚举映射（print.ts ask 分支注入点；v1.1 审计必改 1 互斥重写）
+
+**primary 规则**：`verdict.ask 且 decisionReason 缺失 → ordinary_ask`（3 终端 passthrough→ask 的 fall-through 本就无 decisionReason——R4 腿 D 判定来源注记）。
 
 ```
-rule(ruleBehavior:'ask') → explicit_ask     // 1b/1b-p/1f
-safetyCheck             → safety_check      // 1g
-rule(deny) / tool-self-deny → policy_denied // 落 §2.3 拒绝事件
-其余（mode/subcommandResults/classifier/workingDir/other/缺失）→ unknown
-无 decisionReason 的终端 ask → ordinary_ask // 3 终端 passthrough→ask
+verdict.ask 且 decisionReason 缺失        → ordinary_ask   // primary：3 终端 fall-through
+rule(ruleBehavior:'ask')                   → explicit_ask   // 1b/1b-p/1f
+safetyCheck                                → safety_check   // 1g
+verdict.deny：
+  rule(deny) → policy_denied (hard_rule)   // 1a/1a-p → §2.3 拒绝事件
+  tool-self-deny → policy_denied (tool_self) // 1d → §2.3
+verdict.ask 且 decisionReason 在场但变体 ∈
+  {mode/subcommandResults/classifier/workingDir/other} → unknown
+tool-self ask（若引擎存在该形态）           → unknown        // fail-closed 显文
 ```
 
+- 两规则**互斥完备**：缺失 → ordinary_ask；在场且非 rule-ask/safetyCheck → unknown；无重叠输入。
 - 映射落点 = print.ts canUseTool verdict.ask 分支（:1775 前）——verdict 已含 decisionReason（PermissionDecision 面），requestApproval 增传映射值；approvalChannel wire 序列化闭集校验（未知值 fail-closed → unknown）。
 
 ### 2.3 AC-04 扩展：拒绝事件面（非 Auto 模式失败/硬拒绝可见性）
@@ -77,6 +84,8 @@ rule(deny) / tool-self-deny → policy_denied // 落 §2.3 拒绝事件
 
 - **范围 = 仅引擎侧硬拒**（1a/1a-p 规则 deny → source=hard_rule；1d 工具自拒 → source=tool_self）——**不含宿主决策回执**（0.1.154 decision 通道已有，不重复；host_decision 不出）。
 - reason 域三值 = 分集拒绝面（裁决⑤）；脱敏同 reason 界。
+- **reserved 无 v1 生产者显文（审计落钉 2a）**：reason 域中 `safety_check`/`unknown` 两值 v1 生产者未钉——映射表 deny 行只产 `policy_denied`（1a/1a-p hard_rule + 1d tool_self）；若实施勘察发现 1g 存在 deny 形（safety 类拒绝变体），source 归属须同步钉并回补此注；v1 域 = 前向保留（消费者须容错三值全闭集）。
+- **与 0.1.155 执行前重验失效通道互斥显文（审计落钉 2b）**：重验拒（P14/P15 形）非 hard_rule/tool_self 硬拒——**不出 approval_denied、走既有 permission_mode_failed 失效形**，防双事件；classifier/mode deny 不在事件范围（Auto 波既有语义承接）。
 - B-T05 随采认转正（「若采认」限定词删除）。
 - 禁无提示降级：deny 路径现在也无静默（工具结果面已有）——本事件 = 结构化补充非行为变化。
 
@@ -111,8 +120,9 @@ rule(deny) / tool-self-deny → policy_denied // 落 §2.3 拒绝事件
 | B-T03 | bypass + .gitconfig（R4-S 腿回归入仓） | approval_request.reason = `safety_check` + 回执 effective=bypassPermissions + 零落盘 |
 | B-T04 | 规则 ask（Bash(npm publish:*) 内容特规）| reason = `explicit_ask` |
 | B-T05 | 硬拒（deny 规则命中） | 零 approval_request + `approval_denied` 事件（reason=policy_denied、source=hard_rule）+ 工具零执行 |
-| B-T06 | decisionReason 缺失/other 变体 | reason = `unknown`（fail-closed） |
-| B-T07 | 旧消费者形（解析器忽略未知字段） | v2 消费者对带 reason 的请求零破坏（逐字段验证） |
+| B-T06 | decisionReason 在场 other 变体 | reason = `unknown`（fail-closed；与 B-T01 缺失形互斥对照） |
+| B-T07a | 旧消费者 + 带 reason wire（审计落钉 3 拆） | v2 消费者对带 reason 的请求零破坏（逐字段验证，忽略未知字段） |
+| B-T07b | 新消费者 + 无 reason wire（审计落钉 3 拆） | 未报告呈现、零误判模式失效（新 Web+旧 Code 配对腿） |
 | B-T08 | capabilities --model 显式参 | modelSupported 按该模型判；无推理调用（模型调用计数=0） |
 | B-T09 | 回执 v1 兼容 | 既有 v1 消费者逐字段不变（requested/effective/v/workspace_id/session_id） |
 | B-T10 | 禁降级红线 | reason 面故障（序列化异常）→ 审批流不中断（fail-closed unknown），不静默跳过审批 |
@@ -136,10 +146,22 @@ rule(deny) / tool-self-deny → policy_denied // 落 §2.3 拒绝事件
 5. **policy_denied 分集**：approval_request.reason 闭集 = {ordinary_ask, explicit_ask, safety_check, unknown} 四值（policy_denied 永不进可批准载荷）；approval_denied 事件 reason 域 = {policy_denied, safety_check, unknown} ✔（§2.1 枚举分集表）
 - 宿主消费判据随冻结入 §2.3b ✔
 - **A 卡触发信号（正式）随发**：Main 按 A 卡 SDD v1.1 @8d485e33 实施（W0 键同源实证先行 + A-T01–T17 全组）；版本 = Code 0.1.157（配对 Web 0.1.38，托管授权带内）；B 卡审计闭后并入同版；段 L 候 A+B gate 全绿后由 Atlasweb-F4 统一点位（f4 侧直键授权执行，门禁照旧）
+  - **触发链状态注记（f4 2026-12-20）**：A 卡触发被 Main 暂拒（角色面冲突——写入者归属候用户直键终确，见 memory roadmap-0138-auth），触发撤回在档；终确到达即重发。
 
-## 7. 移交
+## 8. 审计记录（Atlas-reveiw 2026-12-20：有条件通过——必改 1 + 落钉 5，v1.1 折入）
 
-- Atlas-reveiw 审计（R4 文档为需求锚对照审）→ 审计闭 → B 卡并入 0.1.157 同版实施（A 先 B 随）→ gate → 段 L（授权带内，门禁照旧——Atlasweb-F4 统一点位）
+- **必改 1（已折 §2.2 互斥重写）**：primary = verdict.ask 且 decisionReason 缺失 → ordinary_ask（3 终端 fall-through）；unknown 行删「缺失」、限定为在场且变体 ∈ {mode/subcommandResults/classifier/workingDir/other}；tool-self ask → unknown fail-closed 显文
+- **落钉 1（已折 §2.3）**：safety_check/unknown 两值 v1 生产者未钉——reserved 显文（deny 行只产 policy_denied；1g 若有 deny 形实施勘察后回补）
+- **落钉 2（已折 §2.3）**：与 0.1.155 执行前重验失效通道互斥（重验拒不出 approval_denied 走 permission_mode_failed）；classifier/mode deny 不在事件范围
+- **落钉 3（已折 B-T07a/07b）**：三配对「新 Web+旧 Code」腿拆双方向承载
+- **落钉 4**：② 已计（与落钉 2 同源）
+- **落钉 5（已折 §5-⑥ 显文）**：0.1.157 gate 判定单须并 B 卡预注册腿（help Δ=--model 进 help、approval_denied 事件 schema、reason 字段冻结表）与 A 卡 §6a 同单对账
+- 六焦点结论：①分集完备性（除必改 1 歧义已修）②范围裁正确（两处显文）③--model 设计充分 ④三配对一缺口（落钉 3）⑤硬红线全闭合 ⑥R4→SDD 钉源一致（除必改 1 行 4 歧义已修）
+- 段 L 授权带内照旧、门禁不豁免（Atlas-reveiw 回执原文）
+
+## 9. 移交
+
+- Atlas-reveiw 复核闭 → B 卡并入 0.1.157 同版实施（A 先 B 随，触发链候用户终确）→ gate（判定单并 B 卡预注册腿）→ 段 L（授权带内，门禁照旧——Atlasweb-F4 统一点位）
 
 ---
 
