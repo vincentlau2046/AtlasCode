@@ -1,8 +1,8 @@
-# W-0138A 工作区信任管理契约 SDD v1.0（冻结意见折入，候 Atlas-reveiw 审计）
+# W-0138A 工作区信任管理契约 SDD v1.1（审计必改 1 + 落钉 4 折入；审计链候复核闭）
 
 - 出单：atlas-mainline-f4 · 2026-12-20 · 源 = 联合手册 `AtlasWeb/docs/2026-12-20-atlasweb-atlascode-roadmap.md` §03-A（AC-01）
 - 基线：AtlasCode master ab542620（0.1.156 在役）
-- 状态：**v1.0——Atlasweb-F4 冻结意见六条 + 骑缝两条（2026-12-20）已折入；候 Atlas-reveiw 审计 → 审计闭候 Atlasweb-F4 触发信号实施（0.1.157 候，配对 Web 0.1.38）**
+- 状态：**v1.1——v1.0 冻结 + Atlas-reveiw 必改1+落钉4 折入（Atlasweb-F4 冻结意见六条 + 骑缝两条（2026-12-20）已折入；候 Atlas-reveiw 审计 → 审计闭候 Atlasweb-F4 触发信号实施（0.1.157 候，配对 Web 0.1.38）**
 
 ## 0. 需求锚（手册 §03-A 逐条）
 
@@ -56,7 +56,8 @@ atlascode permissions trust revoke  --json --version-contract 1 [--cwd <dir>] --
 - `revision` = config 顶层 `trustRevision` 单调计数（裁决②附条件见 §1 末行）；`workspace_id` 同 0.1.156 回执源。
 - `direct` = 写键处 `hasTrustDialogAccepted===true`；`inherited` = 严格祖先命中；`effective = direct || inherited`；`inherited_from` = 继承链最近真祖先键（仅 inherited=true 时出现）。
 - **脱敏红线（裁决⑥）**：`inherited_from` 及一切绝对路径**禁入日志/分享/导出/诊断包**，仅本机 UI 呈现——W1 工单落钉此红线。
-- 只读零副作用：不写文件、不创建会话、零推理/零 MCP/零网络。
+- 只读零副作用：不写文件、不创建会话、零推理/零 MCP/零网络（A-T15 六计数哨兵实证）。
+- **原子读配对一致性（审计落钉 4，显文）**：revision 与 direct/inherited 读自**同一原子写落盘后的整文件快照**——复用 saveConfigWithLock 单写链的结构性保证（读侧经单次 getConfig 解析，无跨字段撕裂窗）；W0 冻结时再一句显文。
 
 ### 2.3 grant / revoke
 
@@ -73,9 +74,11 @@ atlascode permissions trust revoke  --json --version-contract 1 [--cwd <dir>] --
 
 | 类 | 形 |
 |---|---|
-| 业务错误（rc0 + JSON error 同形） | `revision_conflict`（含 current_revision）/ `workspace_mismatch` / `config_corrupted`（锁内重读解析失败——**禁重建覆盖**，fail-closed 直拒）/ `read_failed`（status 读失败）/ `storage_error` / `invalid_request`（枚举内参数错） |
-| argv/参数错（rc2 stdout 空） | 缺 `--expected-revision`/`--operation-id`/`--workspace-id`、非法数字、未知子命令 |
+| 业务错误（rc0 + JSON error 同形） | `revision_conflict`（含 current_revision）/ `workspace_mismatch` / `config_corrupted`（锁内重读解析失败——**禁重建覆盖**，fail-closed 直拒）/ `read_failed`（status 读失败）/ `storage_error` / `invalid_request`（**语义违规**，见下界分） |
+| argv/参数错（rc2 stdout 空） | **语法不可解析形**：缺 `--expected-revision`/`--operation-id`/`--workspace-id`、非法数字、未知子命令 |
 | 内部错（rc1 stdout 空） | 未预期异常 |
+
+**invalid_request 分界（审计必改 1，显文钉界）**：**语法不可解析/缺失/未知子命令 → rc2**（argv 形）；**语法可解析但枚举/语义违规 → rc0 `invalid_request`**。例：`--workspace-id myproj`（缺 `w-` 前缀）→ rc0 invalid_request；`--expected-revision -1`（负值）→ rc0 invalid_request；`--expected-revision abc`（非法数字）→ rc2。与 0.1.156 管理命令形同文。
 
 硬红线：硬拒绝不得执行；**禁借信任修改权限模式或 Always 规则**（本卡零权限面触碰——只动 hasTrustDialogAccepted 一键 + trustRevision 计数）。
 
@@ -102,7 +105,9 @@ atlascode permissions trust revoke  --json --version-contract 1 [--cwd <dir>] --
 ## 5. 实施结构（指示性——Main 段位自主）
 
 - ① 新核 `src/cli/permissionsTrustCore.ts`（与 capabilitiesCore 同域）：deps 注入（fs/锁/时钟）供零真实盘单测；写面经 kernel seam 消费 TUI 同源锁函数族（㊥）
+- ①b **键解析参数化（审计落钉 2，实现陷阱）**：`--cwd` 传入的键解析 = **参数化直调同语义链**（`findCanonicalGitRoot(cwd)` + `normalize`，kernel/utils/git.ts:197）——**禁复用 memoized `getProjectPathForConfig()` 实例**（其 memoize 钉死 `getOriginalCwd`，`--cwd` 传参会被吞/跨调用污染）
 - ② revision = `config.trustRevision` 单键（裁决②附条件：filter 透传实证腿先行，被剥退内容哈希记勘）；operation_id = 审计标签（进程内 LRU 重放 = 实现细节）
+- ②b **kernel 迁移字节级审计（审计落钉 3）**：`saveCurrentProjectConfig`/`saveConfigWithLock` kernel 化 = 跨文件标识符移动 → **0.1.44 字节级 hex 审计纪律入 W0/W1**（TUI 行为零变对拍）
 - ③ bin 壳早拦截三枚（cli.ts 分派与 capabilities/rules 同先例——W5 D6 形完全对齐）
 - ④ help 面：新命令族进 print help；canon 字面清单回表登记（§6a 预注册先例）
 - ⑤ 单测腿映射 §6 全组
@@ -125,7 +130,7 @@ atlascode permissions trust revoke  --json --version-contract 1 [--cwd <dir>] --
 | A-T12 | 策略环境禁写（只读 FS 模拟） | storage_error 拒写 |
 | A-T13 | grant 保留同 projects 条目其余字段 | allowedTools 等不丢 |
 | A-T14 | revoke 置 false 不删条目 | 条目仍在 |
-| A-T15 | status 零副作用 | 全程 fs 写计数=0 |
+| A-T15 | status 零副作用（审计落钉 1：六计数哨兵） | fs 写计数=0 + 会话/模型/工具/MCP/Hooks/网络五哨兵全零（承 0.1.152/154 哨兵纪律——手册「读和改均不创建会话、不触发模型、工具、MCP、Hooks 或网络」实证化） |
 | A-T16 | filter 透传实证（裁决②附条件） | trustRevision 经 saveConfigWithLock 写后另进程读回非零不丢；被剥则退内容哈希记勘 |
 | A-T17 | inherited_from 脱敏红线 | 该字段不出现于日志/诊断输出（本机 stdout JSON 契约面除外） |
 
@@ -146,7 +151,18 @@ atlascode permissions trust revoke  --json --version-contract 1 [--cwd <dir>] --
 - 骑缝⑦：revoke/grant 状态幂等（result 回放、revision 不变、expected_revision 仍须匹配）✔
 - 骑缝⑧：键归一化同源 = 唯一选项（无折中位）✔
 
-随报：02 复现进展（Atlasweb-F4）——故障①正确环境不复现 + 模型失败清确认勾=残留缺陷折 W3；故障②未复现待补两腿。B 卡候 f4 R4（Code 判定链隔离复现）。
+随报：02 复现进展（Atlasweb-F4）——故障①正确环境不复现 + 模型失败清确认勾=残留缺陷折 W3；故障②未复现待补两腿。**f4 R4 已确定性复现**（发布件 0.1.156 直跑：Bypass 回执在场 + safetyCheck 操作仍待批 by design + approval_request 零 reason 字段结构化缺口）——见 `docs/2026-12-20-w0138-r4-judgment-chain.md` @f291d5a0，B 卡 AC-03 枚举映射表已备。
+
+## 9. 审计记录（Atlas-reveiw 2026-12-20：有条件通过——必改 1 + 落钉 4，v1.1 折入）
+
+- **必改 1（已折 §2.4）**：invalid_request 分界显文——语法不可解析/缺失/未知子命令 rc2；语法可解析但枚举/语义违规（workspace_id 缺 w- 前缀、expected_revision 负值）rc0 invalid_request；与 0.1.156 形同文钉界
+- **落钉 1（已折 A-T15）**：零副作用 = 六计数哨兵（fs/会话/模型/工具/MCP/Hooks/网络）
+- **落钉 2（已折 §5-①b）**：CLI 键解析参数化直调同语义链，禁 memoized getProjectPathForConfig 实例（--cwd 传参吞没/跨调用污染陷阱）
+- **落钉 3（已折 §5-②b）**：kernel 迁移 = 跨文件标识符移动 → 0.1.44 字节级审计纪律入 W0/W1（TUI 行为零变对拍）
+- **落钉 4（已折 §2.2）**：status 原子读配对一致性显文（revision/direct 同一原子写整文件快照，复用单写链结构性保证）
+- 锚点纠位：TrustDialog 实路径 = `src/tui/components/TrustDialog/TrustDialog.tsx`（:154 调用亲证；:151-153 isHomeDir 分支仅 setTrustAccepted 不落盘 = R1/R4 排除面实证）
+- 六焦点审计结论：①幂等并集闭合无歧义轮 ②D6 形对齐（除必改 1 分界）③pickBy 透传预勘可靠（独立复算成立）④三红线可实施 ⑤17 腿覆盖充分（手册 11 项全映射）⑥安全红线全数在位
+- **段 L 注记（f4 更正）**：审计回执「段 L 照旧新鲜亲署」须更正——本波 0.1.157 属联合手册**中间版本授权带内**（2026-12-20 用户本 session 亲键「中间版本全部授权、0.2.0 除外」，memory roadmap-0138-auth 在档），段 L 按预授权执行、门禁不豁免；此为 f4 直键授权记录，非 peer 转达
 
 ---
 
