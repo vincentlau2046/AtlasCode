@@ -4,7 +4,17 @@
 启动时抓取本文件缓存展示，见 `src/tui/utils/releaseNotes.ts`）。
 版本纪律：`0.1.x` 内自主递增，跨 `0.2`/`1.0` 需产品裁定。
 
-## v0.1.153（2026-12-20）
+## v0.1.154（2026-12-20）
+
+**AtlasWeb 0.1.36 契约波**（W-APPROVALPREVIEW-1 + W-TASKSNAPSHOT-1；SDD v1.0 D4–D9；判定单 `user-e2e/reports/r-20261220-watlasweb036-gate.md`；canon 5784 pass 4 fail 恰基线零新红；冻结落钉 a–j 全就位）。
+
+- **`atlas tasks snapshot --session-id <uuid> --json --schema-version 1`**：会话任务列只读快照（bin 壳早分发，help 面零变化）——私有列归属独立核对（受信会话记录，scope_denied 统一拒绝禁存在性探针）；D6 退出表：业务错误 rc0 + error 五枚举同形（invalid_request/scope_denied/unavailable/inconsistent/too_large）、参数错 rc2 stdout 空、内部错 rc1 stdout 空；投影白名单脱敏（revision = 公开投影无键 SHA-256 恒等 token，仅比较相等性）；上限冻结 1000 条/512B 标签/1MiB 快照；**禁静默回落 Todo**。
+- **`-p --task-snapshot-version 1`** opt-in 启用四 Task 工具 + system subtype `task_snapshot` 权威快照（每次提交成功后 + 终局各一次，删末发空表，终局 revision 同也发；查询与事件同一投影器）。
+- **`-p --approval-preview-version 1`** opt-in 审批完整预览 wire v2：preview 对象（kind 四类映射、state complete/redacted/truncated/unavailable、operationId 服务侧绑定）；complete 须逐字完整（≤8192 UTF-8 字节、终端控制/方向控制拒）；**state≠complete 不发正文禁批（含伪造 approved）**；v1 Edit/Write 恒非 complete（变更内容无可核验方案禁仅凭路径批写）；purpose ≤256 单行引擎脱敏 + UI 标「模型提供未经验证」；input_digest 仅从安全投影派生；decision 闭集 {approved,denied,expired} 拒未知动词/额外规则字段（D9 Always 另案缝已封）。
+- **permission_mode 回执**：首次工具前 system subtype（requested/effective，运行时五值 default/acceptEdits/bypassPermissions/dontAsk/plan）；运行中 effective 变更先重发再调工具；不可用模式副作用前拒绝不静默降级；bypass 仅本轮显式、恢复不继承。
+- **提交边界显文**（docs/task-snapshot-writers.md 冻结）：blockTask 分步写中间态容忍（非对称合法形、悬空 inconsistent）+ Hook 回滚窗短命任务记录真实列态；写端事务标记 + 单调代际 = 后续波候选义务。
+
+**破坏性变化（升级须知）**：无既有行为变化（三新面均 opt-in additive；`tasks snapshot` 为新 CLI 命令）。宿主接入须按 D6 退出表先判 error 再消费 tasks；approval 预览仅经 `--approval-preview-version 1` 显式启用，legacy digest 语义不变但不得当完整预览使用。
 
 **AtlasWeb 0.1.36 热修波**（W-TASKLIST-FIX-1 + W-BGTASK-1；SDD v1.0 D1–D3；判定单 `user-e2e/reports/r-20261220-watlasweb036-gate.md`；切点自证 tsc 0 / build 0 / 5749 pass 4 fail 恰基线）。
 
