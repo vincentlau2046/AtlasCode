@@ -243,11 +243,18 @@ import {
   resolvePermissions,
 } from '../permissions'
 import {
-  readClassifierAvailable,
   readModelFace,
   readPersistedWorkspaceTrust,
   readPolicyForcePromptMode,
 } from './permissionsCapabilitiesCore'
+// W-APPROVALRULES-1 W3（0.1.156 候）：headless Auto 分类器 wiring（真实
+// provider chat 调用——非 config 可运行投影）。
+import {
+  classifyForHeadlessAuto,
+  getHeadlessClassifierCallCount,
+  isHeadlessClassifierAvailable,
+  resetHeadlessClassifierCallCount,
+} from './permissionsAutoClassifier'
 
 // ── 选项面（dispatch 侧 program.args 映射 = S-C4 回填；本文件定契约）────
 
@@ -1662,6 +1669,9 @@ export async function runHeadless(
     reason?: string
   }> = []
 
+  // W3（0.1.156 候）：autoDecide = 显式 Auto 模式（run 级常量；routePermissionVerdict
+  // 闭包读取——ask 层交分类器，审批通道/SDK prompt 路由封禁）。
+  const autoDecide = options.permissionMode === 'auto'
   const routePermissionVerdict: PermissionGate = async (tool, input) => {
     // 单次重建门（createPermissionGate 决策体单一事实源；构建点读
     // tpcRef.current = 活 TPC，工具面 getAppState 活读）
@@ -1669,7 +1679,33 @@ export async function runHeadless(
       getAppState: () => ({ toolPermissionContext: tpcRef.current }),
     })
     const verdict = await gate(tool, input)
-    if (verdict.ask && approvalChannel) {
+    // W3：前置腿（策略/工具禁用/路径限制/硬拒绝）已在 gate 内先于 ask
+    // 发生（SDD §2.3「始终优先」）；ask 层交分类器。
+    if (verdict.ask && autoDecide) {
+      const toolName = (tool as { name: string }).name
+      const classifierVerdict = await classifyForHeadlessAuto({
+        toolName,
+        toolInput:
+          input !== null && typeof input === 'object' && !Array.isArray(input)
+            ? (input as Record<string, unknown>)
+            : {},
+        signal: abortController.signal,
+      })
+      // A03 记录实际分类次数（run 级计数器；debug 行 = 证据面）
+      logForDebugging(
+        `[auto-mode] classifier verdict: ${classifierVerdict.outcome} (${classifierVerdict.reason}); total calls=${getHeadlessClassifierCallCount()}`,
+      )
+      // 仅明确 allow 可通过；deny/超时/异常/不可解析 → 拒绝（gate 站点在
+      // 工具执行前——deny 即目标工具零执行，结构性保证）。
+      if (classifierVerdict.outcome === 'allow') {
+        return { allowed: true }
+      }
+      return {
+        allowed: false,
+        reason: `auto classifier: ${classifierVerdict.reason}`,
+      }
+    }
+    if (verdict.ask && approvalChannel && !autoDecide) {
       // 0.1.129 C1-b（呈批书 §1）：审批通道分支先于 SDK prompt 路由（C1-g
       // 补注册分支优先序——flag 显式 opt-in 优先）。决策映射：approved→allow
       // / denied→deny / expired→deny(reason=expired) / EOF(closed)→deny
@@ -1702,7 +1738,7 @@ export async function runHeadless(
         throw error
       }
     }
-    if (verdict.ask && hasPromptRoute) {
+    if (verdict.ask && hasPromptRoute && !autoDecide) {
       // SDK prompt 路由：ask 决断 → structuredIO can_use_tool control_request
       // （PermissionGate 签名 gap：tool_use_id / agent_id wire 字段缺席，
       // 前向接缝登记见文件头）
@@ -1730,6 +1766,7 @@ export async function runHeadless(
     // W2（0.1.156 候）：0.1.154 首工具惰性回执已裁——v1 站点上移至 loop
     // 装配前（上方 permission_mode/permission_mode_failed  emission；零
     // 工具轮也发）。本 gate 只保留裁定 + 记账职责。
+    // W3：autoDecide 闭包常量（run 级）——gate 保持 PermissionGate 签名。
     const verdict = await routePermissionVerdict(tool, input)
     if (verdict.allowed === false) {
       permissionDenials.push({
@@ -1777,16 +1814,18 @@ export async function runHeadless(
   if (options.outputFormat === 'stream-json') {
     const requestedMode = options.permissionMode ?? 'default'
     const workspaceId = computeWorkspaceId(process.cwd())
+    // W3：A03 分类计数器复位（run 级单点）
+    resetHeadlessClassifierCallCount()
     if (requestedMode === 'auto') {
       // Auto fail-closed 判定走 W1a 单源（snapshot 投影 = capabilities 查询
-      // 同源四投影；classifierAvailable v1 恒 false——W3 接缝位，故 v1 形
-      // 显式 Auto 恒 fail-closed，诚实反映「分类器未接通」）。
+      // 同源四投影；classifierAvailable = 'small' 池非空配置面投影——W3 真实
+      // 接线后投影；运行中分类器故障由 per-call fail-closed deny 覆盖）。
       const autoVerdict = resolvePermissions({
         requested: 'auto',
         policyForcePromptMode: readPolicyForcePromptMode(),
         workspaceTrusted: await readPersistedWorkspaceTrust(process.cwd()),
         modelSupported: readModelFace().modelSupported,
-        classifierAvailable: readClassifierAvailable(),
+        classifierAvailable: isHeadlessClassifierAvailable(),
         scopeUnambiguous: true,
       })
       if (autoVerdict.available === false) {

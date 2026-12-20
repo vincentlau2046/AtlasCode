@@ -70,6 +70,16 @@ export {
 // ── classifierShared ─────────────────────────────────────────────────────
 export { extractToolUseBlock, parseClassifierResponse } from './classifierShared'
 
+// ── classifier（W-APPROVALRULES-1 W3：headless Auto 分类器纯核；chat 注入）──
+export {
+  AUTO_CLASSIFIER_TIMEOUT_MS,
+  AUTO_CLASSIFIER_TOOL_NAME,
+  AUTO_CLASSIFIER_TOOL_SCHEMA,
+  classifyActionForAuto,
+  type AutoClassifierVerdict,
+  type AutoClassifierChatFn,
+} from './classifier'
+
 // ── rank（C1-1 hard_deny 第 4 类 severity 聚合纯逻辑面，0.1.59）────────────
 export type { AutoModeSeverity, AutoModeClassHits } from './rank'
 export { aggregateAutoModeSeverity } from './rank'

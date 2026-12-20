@@ -18,11 +18,11 @@ import {
   buildCapabilitiesSnapshot,
   CAPABILITIES_USAGE,
   parseCapabilitiesArgs,
-  readClassifierAvailable,
   readModelFace,
   readPersistedWorkspaceTrust,
   readPolicyForcePromptMode,
 } from '../permissionsCapabilitiesCore'
+import { isHeadlessClassifierAvailable } from '../permissionsAutoClassifier'
 import { computeWorkspaceId } from '../../permissions'
 
 export async function dispatchPermissionsCapabilities(
@@ -48,7 +48,7 @@ export async function dispatchPermissionsCapabilities(
         policyForcePromptMode: readPolicyForcePromptMode(),
         workspaceTrusted: await readPersistedWorkspaceTrust(cwd),
         modelSupported: model.modelSupported,
-        classifierAvailable: readClassifierAvailable(),
+        classifierAvailable: isHeadlessClassifierAvailable(),
         scopeUnambiguous: true,
       },
     })

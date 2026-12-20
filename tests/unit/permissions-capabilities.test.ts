@@ -22,11 +22,12 @@
  * 联调归 W6 正式包联调段（A01 腿以真实包 run 验证），此处只锁纯面。
  */
 import { describe, expect, test } from 'bun:test'
+import { readFileSync } from 'fs'
+import { join } from 'path'
 import {
   buildCapabilitiesSnapshot,
   parseCapabilitiesArgs,
   readPersistedWorkspaceTrust,
-  readClassifierAvailable,
 } from '../../src/cli/permissionsCapabilitiesCore'
 import { computeWorkspaceId } from '../../src/permissions'
 
@@ -221,8 +222,26 @@ describe('readPersistedWorkspaceTrust（注入 deps，零真实盘）', () => {
   })
 })
 
-describe('classifier 接缝位（W3 前诚实形）', () => {
-  test('v1 readClassifierAvailable 恒 false（SDD §2.3：不得把 auto-mode config 可运行当作分类器已接通）', () => {
-    expect(readClassifierAvailable()).toBe(false)
+describe('classifier 接缝位（W3 真实接线）', () => {
+  test('W3 后 classifierAvailable = isHeadlessClassifierAvailable（small 池配置面投影；接线面归 print.ts/permissionsAutoClassifier——真实现联调归 W6）', () => {
+    // 接缝面由 src 消费点锁定（print.ts/handler import isHeadlessClassifierAvailable）
+    const printSrc = readFileSync(
+      join(import.meta.dir, '..', '..', 'src', 'cli', 'print.ts'),
+      'utf8',
+    )
+    expect(printSrc).toContain('isHeadlessClassifierAvailable()')
+    const handlerSrc = readFileSync(
+      join(
+        import.meta.dir,
+        '..',
+        '..',
+        'src',
+        'cli',
+        'handlers',
+        'permissionsCapabilities.ts',
+      ),
+      'utf8',
+    )
+    expect(handlerSrc).toContain('isHeadlessClassifierAvailable()')
   })
 })

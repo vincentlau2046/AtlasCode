@@ -38,6 +38,7 @@ import { resolveModelConfigQuery } from '../modelprovider'
 import { getFsImplementation } from '../shared'
 import {
   projectCapabilityModes,
+  computeWorkspaceId,
   type PermissionSnapshotInput,
 } from '../permissions'
 
@@ -241,12 +242,4 @@ export function readModelFace(): { model: string | null; modelSupported: boolean
     return { model: def.ref, modelSupported: true }
   }
   return { model: null, modelSupported: false }
-}
-
-/**
- * W3 接缝位：v1 恒 false（真实分类器未接线——SDD §2.3 禁止把 auto-mode
- * config/critique 可运行当作分类器已接通）。W3 落真实投影后本函数改为真判定。
- */
-export function readClassifierAvailable(): boolean {
-  return false
 }

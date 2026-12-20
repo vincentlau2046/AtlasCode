@@ -70,3 +70,10 @@
 - 字段：`work_id` → **`workspace_id`**（对齐改定：与 scope 术语一致，避 task work 混读）+ `session_id` + `requested` + `effective` + `v`。
 - wire 层 snake_case（宿主 `permission_mode` 消费同域，实勘无键冲突）；首个推理或工具动作前 await 写出一次，**零工具轮也发**；恢复读最终 session_id、fork 新 ID。
 - Auto fail-closed：显式 Auto 不可用 → 推理/MCP/工具副作用前结构化失败 + 非零退出；禁静默降级；**不触任务工具族/TodoWrite 回落**（落钉 E 显文——TodoWrite 仅 autoMode allowlist 成员非模式级回落）。
+
+## 7. 落钉 B 定形（W3，0.1.156 候冻结）
+
+- **分类器超时值 = 30,000 ms**（`AUTO_CLASSIFIER_TIMEOUT_MS`，`src/permissions/autoMode/classifier.ts` 单源）。超时 → deny（reason=`classifier timeout`），fail-closed 与 deny/异常/不可解析同族（SDD §2.3「均拒绝并返回分类原因」）。
+- headless 分类器 = 真实 provider chat 调用（role `small` 池头 + `classify_result` 工具 schema，max_tokens 4096）；`classifierAvailable` 投影 = `small` 角色池非空（配置面可解析，零网络探针）；运行中分类器故障 → per-call deny → 目标工具零执行（gate 站点在工具执行前，结构性保证）。
+- 优先序不变：强制策略 / 工具禁用 / 路径限制 / 硬拒绝先于分类器（分类器只在 gate ask 层被咨询，`autoDecide` 门禁同时封审批通道与 SDK prompt 路由）。
+- 分类计数（A03）：run 级计数器（`getHeadlessClassifierCallCount`），每次真实分类 +1，verdict + 计数走 debug 日志证据面。

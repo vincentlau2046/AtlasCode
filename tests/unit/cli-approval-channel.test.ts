@@ -503,8 +503,9 @@ describe('C1-f 补腿：flag 缺席回归 + 决策→verdict 映射契约', () =
     expect(printSrc).toContain('error instanceof ApprovalStreamClosedError')
     expect(printSrc).toContain("'approval stream closed before decision'")
     // C1-g 优先序：审批通道分支先于 SDK prompt 路由（hasPromptRoute）
-    const approvalIdx = printSrc.indexOf('if (verdict.ask && approvalChannel)')
-    const promptIdx = printSrc.indexOf('if (verdict.ask && hasPromptRoute)')
+    //（W3：两分支加 !autoDecide 门——auto ask 层交分类器，路由分支封禁）
+    const approvalIdx = printSrc.indexOf('if (verdict.ask && approvalChannel && !autoDecide)')
+    const promptIdx = printSrc.indexOf('if (verdict.ask && hasPromptRoute && !autoDecide)')
     expect(approvalIdx).toBeGreaterThan(-1)
     expect(promptIdx).toBeGreaterThan(approvalIdx)
   })
