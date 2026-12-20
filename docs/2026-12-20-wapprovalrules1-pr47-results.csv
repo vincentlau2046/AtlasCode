@@ -1,0 +1,24 @@
+group,leg,result,evidence
+A01,capabilities argv D6 三形,PASS,单测 7 腿 + 实跑 rc0/rc2/rc2（W1b-ii）
+A01,capabilities snapshot 单行 JSON + session_id 恒 null,PASS,单测 6 腿（snapshot 形钉）
+A02,resolvePermissions 五腿单源（只门 auto + 五值恒 available + 未知 scope_denied）,PASS,tests/unit/resolve-permissions.test.ts 114 行单测
+A02,projectCapabilityModes 六键投影,PASS,同上 + capabilities snapshot 腿
+A03,真实分类器接入（role small + classify_result）,PASS,tests/unit/permissions-auto-classifier.test.ts 9 腿
+A03,落钉 B 超时 30s + fail-closed,PASS,超时腿 + 常量锚 30000
+A03,分类计数 A03,PASS,run 级计数器 + debug 证据行
+A04,回执帧先行 + 零工具轮也发,PASS,实跑 dist：stream-json 首帧 permission_mode（verdict §4）
+A04,workspace_id 跨进程稳定,PASS,实跑双跑同 w-e6b4d734889c6a84
+A04,resume 读最终 session_id / fork 新 ID,PASS,实跑 resume==原值；fork 新 ID 同 workspace
+A04,Auto fail-closed 不可信工作区,PASS,实跑 permission_mode_failed + rc1 + 零推理
+B01,rule_offer wire 形（v/五字段/scopes 展开）,PASS,cli-approval-channel W4 腿（approval_request 附 rule_offer）
+B02,approval_decide_and_save 五键 + D8 绑定,PASS,invalid_request 腿（缺 offer_id/错 operation_id）
+B03,保存事务 committed（params pending 固化）,PASS,cli-approval-rules-store committed 腿
+B03,失败码族（expired/already_consumed/scope_denied/stale/storage_error）,PASS,校验链逐腿 + TTL 测试缝腿
+B03,保存失败不拖累决策,PASS,channel failed 事件 + approved 继续腿
+B04,匹配逐字 deep-equal（键序无关/数组序敏感/禁子集）,PASS,permissions-approval-rules stableStringify 族
+B05,scope 双形（session/workspace/跨域隔离）,PASS,ruleScopeMatches 四腿
+B06,规则前置腿 default 模式自动放行,PASS,matchSavedRuleForCall 命中腿 + print.ts 接线钉
+B07,管理命令 list/revoke/result D6,PASS,W5 单测 15 腿 + 实跑三形
+B07,revoke not_found 扩展码（Ruling 登记）,PASS,W5 单测
+B08,重启 pending 失效 → expired（落钉 C）,PASS,unknown offer 腿 + 契约 §8
+W01,面板端到端（AtlasWeb 侧消费）,NOT_RUN,AtlasWeb lane 单信号移交（wire 契约+单测+实跑证据已交付）

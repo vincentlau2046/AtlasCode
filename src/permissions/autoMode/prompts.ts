@@ -91,3 +91,42 @@ export function buildDefaultExternalSystemPrompt(): string {
       (_m, defaults: string) => defaults,
     )
 }
+
+// ── W-APPROVALRULES-1 W3（0.1.156 候，安全审查 finding-3 修）：headless
+// 分类器系统提示词——per-section REPLACE 语义（TUI buildYoloSystemPrompt
+// 同形：非空 user 段**整段替换**该段缺省；空/缺段回落缺省——禁第二组
+// append：append 会让用户删除的缺省 allow 规则残留在提示词 = 策略替换
+// 旁路。安全审查 finding-3 定谳修形）。
+
+function bulletsOr(defaults: string, rules: ReadonlyArray<string>): string {
+  if (rules.length === 0) return defaults
+  return rules.map((r) => `- ${r}`).join('\n')
+}
+
+export function buildExternalSystemPromptWithRules(rules: {
+  allow: ReadonlyArray<string>
+  soft_deny: ReadonlyArray<string>
+  hard_deny: ReadonlyArray<string>
+  environment: ReadonlyArray<string>
+}): string {
+  return BASE_PROMPT.replace(
+    '<permissions_template>',
+    () => EXTERNAL_PERMISSIONS_TEMPLATE,
+  )
+    .replace(
+      /<user_allow_rules_to_replace>([\s\S]*?)<\/user_allow_rules_to_replace>/,
+      (_m, defaults: string) => bulletsOr(defaults, rules.allow),
+    )
+    .replace(
+      /<user_deny_rules_to_replace>([\s\S]*?)<\/user_deny_rules_to_replace>/,
+      (_m, defaults: string) => bulletsOr(defaults, rules.soft_deny),
+    )
+    .replace(
+      /<user_hard_deny_rules_to_replace>([\s\S]*?)<\/user_hard_deny_rules_to_replace>/,
+      (_m, defaults: string) => bulletsOr(defaults, rules.hard_deny),
+    )
+    .replace(
+      /<user_environment_to_replace>([\s\S]*?)<\/user_environment_to_replace>/,
+      (_m, defaults: string) => bulletsOr(defaults, rules.environment),
+    )
+}

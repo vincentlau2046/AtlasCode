@@ -1,0 +1,65 @@
+/* eslint-disable custom-rules/no-process-exit -- CLI 查询命令合法进程出口点（D6 退出表 rc 形；taskSnapshotCli 同款豁免先例） */
+/**
+ * permissionsCapabilities — `atlascode permissions capabilities` 进程出口
+ * （D6 退出表落地面；W-APPROVALRULES-1 W1b-ii，0.1.156 候）。
+ *
+ * rc 形（D6，taskSnapshotCli / models resolve 同形）：
+ *   - 成功 rc0 + 恰一行 JSON（snapshot；stdout 恒单行，零 banner/诊断行）；
+ *   - argv 错（缺 --json / 缺或错 --version-contract / 未知参数）→ rc2，
+ *     stdout 空，stderr 单行安全诊断 + usage；
+ *   - 未预期内部异常 rc1，stdout 空，stderr 仅安全诊断（错误类名，无消息
+ *     体回显——D7 同源数据边界纪律）。
+ *
+ * 查询核心 = ../permissionsCapabilitiesCore（契约红线见其头注：只读——
+ * 零会话创建/零规则库/零 MCP/hooks/推理/网络探测；session_id 恒 null）。
+ * 判定本体 = permissions 域 resolvePermissions/projectCapabilityModes 单源。
+ */
+import {
+  buildCapabilitiesSnapshot,
+  CAPABILITIES_USAGE,
+  parseCapabilitiesArgs,
+  readModelFace,
+  readPersistedWorkspaceTrust,
+  readPolicyForcePromptMode,
+} from '../permissionsCapabilitiesCore'
+import { isHeadlessClassifierAvailable } from '../permissionsAutoClassifier'
+import { computeWorkspaceId } from '../../permissions'
+
+export async function dispatchPermissionsCapabilities(
+  argv: string[],
+): Promise<void> {
+  const parsed = parseCapabilitiesArgs(argv)
+  // 非严格 tsconfig 布尔窄化退化坑（memory 先例）：显式 === false 判别。
+  if (parsed.ok === false) {
+    process.stderr.write(
+      `[permissions capabilities] invalid arguments (${parsed.reason})\n${CAPABILITIES_USAGE}`,
+    )
+    process.exit(2)
+  }
+  try {
+    const model = readModelFace()
+    const cwd = process.cwd()
+    const snapshot = buildCapabilitiesSnapshot({
+      // workspace_id 单源 = workspaceIdentity（W2——与 permission_mode 回执
+      // v1 同一生成器：真实工作区根 + 用户隔离，跨进程稳定）。
+      workspaceId: computeWorkspaceId(cwd),
+      model: model.model,
+      env: {
+        policyForcePromptMode: readPolicyForcePromptMode(),
+        workspaceTrusted: await readPersistedWorkspaceTrust(cwd),
+        modelSupported: model.modelSupported,
+        classifierAvailable: isHeadlessClassifierAvailable(),
+        scopeUnambiguous: true,
+      },
+    })
+    process.stdout.write(snapshot + '\n')
+    process.exit(0)
+  } catch (e) {
+    // 未预期内部错误 rc1：stdout 恒空（恰一行 JSON 契约不破），stderr 仅
+    // 安全诊断（错误类名，无消息体回显——D7 同源数据边界纪律）。
+    process.stderr.write(
+      `[permissions capabilities] internal error: ${e instanceof Error ? e.name : 'Unknown'}`,
+    )
+    process.exit(1)
+  }
+}

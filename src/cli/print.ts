@@ -210,7 +210,16 @@ import { installStreamJsonStdoutGuard } from './streamJsonStdoutGuard'
 // 0.1.129 C1（呈批书 §1，批复 @af5684e9）：-p stream-json 审批通道
 //（approval_request stdout 事件 + approval_response stdin 决策行；
 // pending-gated / kernel 权威超时 / 禁复用 SDK control_request 面）
-import { ApprovalStreamClosedError, StreamJsonApprovalChannel } from './approvalChannel'
+import {
+  ApprovalStreamClosedError,
+  StreamJsonApprovalChannel,
+  type RuleOffer,
+} from './approvalChannel'
+import {
+  assembleRuleOffer,
+  handleDecideAndSave,
+  matchSavedRuleForCall,
+} from './approvalRulesStore'
 import { resolveHeadlessSystemPrompt } from './headlessPrompt'
 // W-ISS-C C2 格 6（#15，0.1.136）：--agents JSON 定义 headless 车道解析 +
 // 查找 fail-loud（内联实现：无 cli→tui import 先例〔boundaries 纪律〕，
@@ -235,6 +244,26 @@ import {
 import { wireCliHooksDeps } from './hooksWiring'
 // K3-B1（0.1.82，上游 300 对齐）：headless 退出面 SessionEnd hooks（engine 面）
 import { runHeadlessSessionEndHooks } from './headlessSessionEnd'
+// W-APPROVALRULES-1 W2（0.1.156 候）：permission_mode 回执 v1 + Auto
+// fail-closed 判定面（W1a resolvePermissions 单源 + W1b-ii 四投影同源 +
+// workspaceIdentity workspace_id 单源）。
+import {
+  computeWorkspaceId,
+  resolvePermissions,
+} from '../permissions'
+import {
+  readModelFace,
+  readPersistedWorkspaceTrust,
+  readPolicyForcePromptMode,
+} from './permissionsCapabilitiesCore'
+// W-APPROVALRULES-1 W3（0.1.156 候）：headless Auto 分类器 wiring（真实
+// provider chat 调用——非 config 可运行投影）。
+import {
+  classifyForHeadlessAuto,
+  getHeadlessClassifierCallCount,
+  isHeadlessClassifierAvailable,
+  resetHeadlessClassifierCallCount,
+} from './permissionsAutoClassifier'
 
 // ── 选项面（dispatch 侧 program.args 映射 = S-C4 回填；本文件定契约）────
 
@@ -670,6 +699,36 @@ function makeUserMessage(text: string): Message {
     uuid: randomUUID(),
     timestamp: String(Date.now()),
   }
+}
+
+/**
+ * 会话上下文投影（W3，安全审查 finding-1 修）：近 12 消息的文本块串接
+ * （role 前缀；6KB 尾截有界）——headless Auto 分类器的 transcript/provenance
+ * 证据面（user 意图 + 先前动作）。容错抽取：content 字符串或块数组皆收。
+ */
+function buildTranscriptProjection(messages: ReadonlyArray<Message>): string {
+  const lines: string[] = []
+  for (const m of messages.slice(-12)) {
+    const content = (m as { message?: { content?: unknown } }).message?.content
+    let text = ''
+    if (typeof content === 'string') {
+      text = content
+    } else if (Array.isArray(content)) {
+      text = content
+        .map((b) =>
+          b !== null && typeof b === 'object' && (b as { type?: string }).type === 'text'
+            ? String((b as { text?: unknown }).text ?? '')
+            : '',
+        )
+        .filter((t) => t !== '')
+        .join('\n')
+    }
+    if (text === '') continue
+    const role = (m as { role?: string }).role ?? 'unknown'
+    lines.push(`[${role}] ${text}`)
+  }
+  const joined = lines.join('\n')
+  return joined.length > 6000 ? joined.slice(-6000) : joined
 }
 
 // headless 系统提示词面（base 环境块 + 注入防线 + --system/append 选择逻辑）
@@ -1435,6 +1494,10 @@ export async function runHeadless(
           write: message =>
             structuredIO.write(message as unknown as StdoutMessage),
           input: process.stdin,
+          // W-APPROVALRULES-1 W4（0.1.156 候）：decide_and_save 处理面
+          //（offer 校验 + 持久规则事务保存；失败码八枚举——落钉 A 独立
+          // 事件 + 运行继续，审批决策不受保存失败拖累）。
+          decideAndSave: handleDecideAndSave,
         })
       : undefined
 
@@ -1649,6 +1712,9 @@ export async function runHeadless(
     reason?: string
   }> = []
 
+  // W3（0.1.156 候）：autoDecide = 显式 Auto 模式（run 级常量；routePermissionVerdict
+  // 闭包读取——ask 层交分类器，审批通道/SDK prompt 路由封禁）。
+  const autoDecide = options.permissionMode === 'auto'
   const routePermissionVerdict: PermissionGate = async (tool, input) => {
     // 单次重建门（createPermissionGate 决策体单一事实源；构建点读
     // tpcRef.current = 活 TPC，工具面 getAppState 活读）
@@ -1656,18 +1722,83 @@ export async function runHeadless(
       getAppState: () => ({ toolPermissionContext: tpcRef.current }),
     })
     const verdict = await gate(tool, input)
-    if (verdict.ask && approvalChannel) {
+    // W3：前置腿（策略/工具禁用/路径限制/硬拒绝）已在 gate 内先于 ask
+    // 发生（SDD §2.3「始终优先」）；ask 层交分类器。
+    if (verdict.ask && autoDecide) {
+      const toolName = (tool as { name: string }).name
+      // 安全审查 finding-1 修：会话上下文投影（近 12 消息文本块，6KB 有界
+      // 尾截——用户意图 + 先前动作对分类器可见；resumed/multi-turn 均生效，
+      // conversation 为 run 级 let 闭包活读）。
+      const transcriptContext = buildTranscriptProjection(conversation)
+      const classifierVerdict = await classifyForHeadlessAuto({
+        toolName,
+        toolInput:
+          input !== null && typeof input === 'object' && !Array.isArray(input)
+            ? (input as Record<string, unknown>)
+            : {},
+        signal: abortController.signal,
+        transcriptContext,
+      })
+      // A03 记录实际分类次数（run 级计数器；debug 行 = 证据面）
+      logForDebugging(
+        `[auto-mode] classifier verdict: ${classifierVerdict.outcome} (${classifierVerdict.reason}); total calls=${getHeadlessClassifierCallCount()}`,
+      )
+      // 仅明确 allow 可通过；deny/超时/异常/不可解析 → 拒绝（gate 站点在
+      // 工具执行前——deny 即目标工具零执行，结构性保证）。
+      if (classifierVerdict.outcome === 'allow') {
+        return { allowed: true }
+      }
+      return {
+        allowed: false,
+        reason: `auto classifier: ${classifierVerdict.reason}`,
+      }
+    }
+    // W4（0.1.156 候）：持久规则匹配前置腿（契约 §3——default 模式普通可
+    // 记忆 ask；命中窄规则 = 逐字参数自动放行；五值显式模式/分类器车道不触）。
+    if (verdict.ask && !autoDecide && options.permissionMode === undefined) {
+      const toolName = (tool as { name: string }).name
+      const matchedRule = await matchSavedRuleForCall({
+        toolName,
+        toolInput:
+          input !== null && typeof input === 'object' && !Array.isArray(input)
+            ? (input as Record<string, unknown>)
+            : {},
+        sessionId: getSessionEnv().getSessionId(),
+      })
+      if (matchedRule !== undefined) {
+        logForDebugging(
+          `[approval-rules] pre-leg match: ${matchedRule.rule_id} (${matchedRule.scope})`,
+        )
+        return { allowed: true }
+      }
+    }
+    if (verdict.ask && approvalChannel && !autoDecide) {
       // 0.1.129 C1-b（呈批书 §1）：审批通道分支先于 SDK prompt 路由（C1-g
       // 补注册分支优先序——flag 显式 opt-in 优先）。决策映射：approved→allow
       // / denied→deny / expired→deny(reason=expired) / EOF(closed)→deny
       //（fail-closed 零悬挂——C1-e 超时唯一权威 = kernel，本通道零独立超时）。
       const toolName = (tool as { name: string }).name
+      // W4：Always 候选组装（仅 default 模式合格工具面；channel 内
+      // digest.state==='complete' fail-closed 门兜底——组装失败不阻断审批）。
+      let ruleOffer: RuleOffer | undefined
+      try {
+        ruleOffer = await assembleRuleOffer({
+          toolName,
+          toolInput: (input ?? {}) as Record<string, unknown>,
+          sessionId: getSessionEnv().getSessionId(),
+        })
+      } catch (offerError) {
+        logForDebugging(
+          `[approval-rules] offer assembly skipped: ${offerError instanceof Error ? offerError.message : String(offerError)}`,
+        )
+      }
       try {
         const decision = await approvalChannel.requestApproval({
           toolName,
           input: (input ?? {}) as Record<string, unknown>,
           // 惰性取（sessionId 常量声明在下游；审批事件在回合内必然已初始化）
           sessionId: getSessionEnv().getSessionId(),
+          ruleOffer,
         })
         if (decision === 'approved') {
           return { allowed: true }
@@ -1689,7 +1820,7 @@ export async function runHeadless(
         throw error
       }
     }
-    if (verdict.ask && hasPromptRoute) {
+    if (verdict.ask && hasPromptRoute && !autoDecide) {
       // SDK prompt 路由：ask 决断 → structuredIO can_use_tool control_request
       // （PermissionGate 签名 gap：tool_use_id / agent_id wire 字段缺席，
       // 前向接缝登记见文件头）
@@ -1713,26 +1844,11 @@ export async function runHeadless(
 
   // wrapper（格 3 收口）：路由裁定后记账——allowed===false 全量入册（含
   // 直拒面最终 return verdict 分支），verdict 本体逐字透传（行为零变更）。
-  // W-APPROVALPREVIEW-1（0.1.154）：permission_mode 回执——首次工具前
-  // system subtype 事件（requested/effective 与会话关联；无显式请求
-  // default；--dangerously-skip-permissions 快捷参数按实际含义映射
-  // bypassPermissions 进 effective；stream-json 通道面恒写不经 verbose 门）。
-  let permissionModeReceiptSent = false
   const checkPermission: PermissionGate = async (tool, input, callContext) => {
-    if (approvalChannel !== undefined && !permissionModeReceiptSent) {
-      permissionModeReceiptSent = true
-      const requested = options.permissionMode ?? 'default'
-      const effective =
-        options.permissionMode ??
-        (options.dangerouslySkipPermissions ? 'bypassPermissions' : 'default')
-      await structuredIO.write({
-        type: 'system',
-        subtype: 'permission_mode',
-        requested,
-        effective,
-        session_id: getSessionEnv().getSessionId(),
-      } as unknown as StdoutMessage)
-    }
+    // W2（0.1.156 候）：0.1.154 首工具惰性回执已裁——v1 站点上移至 loop
+    // 装配前（上方 permission_mode/permission_mode_failed  emission；零
+    // 工具轮也发）。本 gate 只保留裁定 + 记账职责。
+    // W3：autoDecide 闭包常量（run 级）——gate 保持 PermissionGate 签名。
     const verdict = await routePermissionVerdict(tool, input)
     if (verdict.allowed === false) {
       permissionDenials.push({
@@ -1767,6 +1883,69 @@ export async function runHeadless(
       model: options.model,
     }),
   )
+
+  // W-APPROVALRULES-1 W2（0.1.156 候）：permission_mode 回执 v1（冻结契约
+  // §6）——首个推理或工具动作前 await 写出一次；零工具轮也发（站点在 loop
+  // 装配前，0.1.154 首工具惰性站点已裁）；resume 读最终 session_id（本站点
+  // 在 resume 块后）、fork 新 ID；v/workspace_id（workspaceIdentity 单源：
+  // 真实工作区根 + 用户隔离，跨进程稳定）；requested=本轮解析后请求（auto
+  // 可寻址——parse.ts headless choices 超集）；stream-json 通道面恒写不经
+  // verbose 门。Auto fail-closed：显式 Auto 不可用 → 推理/MCP/工具副作用前
+  // 结构化失败（permission_mode_failed 独立事件）+ 非零退出，禁静默降级
+  //（落钉 E 显文：不触任务工具族/TodoWrite 回落）。
+  // W3：A03 分类计数器复位（run 级单点）——全输出格式（计数器为 run 级，
+  // 与事件 emission 门无关）。
+  resetHeadlessClassifierCallCount()
+  const requestedMode = options.permissionMode ?? 'default'
+  if (requestedMode === 'auto') {
+    // Auto fail-closed（安全审查 finding-2 修）：**全输出格式**统一判定——
+    // text/json 车道同样禁静默降级；事件 emission 保持 stream-json 门内。
+    const autoVerdict = resolvePermissions({
+      requested: 'auto',
+      policyForcePromptMode: readPolicyForcePromptMode(),
+      workspaceTrusted: await readPersistedWorkspaceTrust(process.cwd()),
+      modelSupported: readModelFace().modelSupported,
+      classifierAvailable: isHeadlessClassifierAvailable(),
+      scopeUnambiguous: true,
+    })
+    if (autoVerdict.available === false) {
+      const reason = autoVerdict.reason ?? 'scope_denied'
+      if (options.outputFormat === 'stream-json') {
+        await structuredIO.write({
+          type: 'system',
+          subtype: 'permission_mode_failed',
+          v: 1,
+          workspace_id: computeWorkspaceId(process.cwd()),
+          session_id: sessionId,
+          requested: 'auto',
+          reason,
+        } as unknown as StdoutMessage)
+      }
+      // 非零退出（fallback-model 守卫同形先例：pre-loop fatal 直接出口；
+      // write 底座 = writeToStdoutLocal 同步直出，exit 前已落盘）。
+      process.stderr.write(
+        `[permissions] auto mode unavailable: ${reason} (see: atlascode permissions capabilities --json --version-contract 1)\n`,
+      )
+      process.exit(1)
+    }
+  }
+  if (options.outputFormat === 'stream-json') {
+    const workspaceId = computeWorkspaceId(process.cwd())
+    const effectiveReceipt =
+      requestedMode === 'auto'
+        ? 'auto'
+        : (options.permissionMode ??
+          (options.dangerouslySkipPermissions ? 'bypassPermissions' : 'default'))
+    await structuredIO.write({
+      type: 'system',
+      subtype: 'permission_mode',
+      v: 1,
+      workspace_id: workspaceId,
+      session_id: sessionId,
+      requested: requestedMode,
+      effective: effectiveReceipt,
+    } as unknown as StdoutMessage)
+  }
   if (typeof inputPrompt === 'string' && inputPrompt.trim() !== '') {
     conversation.push(makeUserMessage(inputPrompt))
   }

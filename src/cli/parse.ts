@@ -720,7 +720,11 @@ export function buildProgram(): CommanderCommand {
     .addOption(
       new Option('--permission-mode <mode>', 'Permission mode to use for the session')
         .argParser(String)
-        .choices(PERMISSION_MODES),
+        // W-APPROVALRULES-1 W2（0.1.156 候）：headless 可识别模式与当前可
+        // 用模式分开（SDD §1）——CLI 接受面加 'auto'（可用性归 W1a
+        // resolvePermissions 运行时判定，headless Auto fail-closed 见
+        // print.ts；TUI/settings/SDK 面 PERMISSION_MODES 五值集零触碰）。
+        .choices([...PERMISSION_MODES, 'auto']),
     )
     .addOption(
       // 0.1.59 C9-3（CC 2.1.259）：--permission-prompts none = 无人值守，ask

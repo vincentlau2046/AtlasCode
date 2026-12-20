@@ -35,6 +35,18 @@ const NETWORK_TOOLS = new Set(['WebFetch', 'WebSearch'])
 
 export type ApprovalKind = 'command' | 'file' | 'network' | 'other'
 
+/**
+ * W4（0.1.156 候）：Always 候选型（approval_request.rule_offer 载荷本体；
+ * 引擎组装面在 approvalRulesStore.assembleRuleOffer——客户端只读预览）。
+ */
+export type RuleOffer = {
+  offer_id: string
+  preview: string
+  scopes: ReadonlyArray<'session' | 'workspace'>
+  expires_at: string
+  revision: number
+}
+
 /** per-tool 必需投影字段（命令=完整含末参；WebFetch=url；WebSearch=query）。 */
 function requiredFieldOf(toolName: string): string | undefined {
   if (COMMAND_TOOLS.has(toolName)) return 'command'
@@ -200,6 +212,32 @@ interface StreamJsonApprovalChannelDeps {
   input: AsyncIterable<string>
   /** warn 面（非致命异常行；缺省 stderr）。 */
   warn?(line: string): void
+  /**
+   * W-APPROVALRULES-1 W4（0.1.156 候）：decide_and_save 处理面（print.ts
+   * 注入——offer 校验 + 持久规则事务保存 + revision 绑定）。返回规则保存
+   * 结果；存储失败映射八枚举失败码（落钉 A：独立失败事件 + 运行继续）。
+   */
+  decideAndSave?: (req: {
+    approvalId: string
+    operationId: string
+    offerId: string
+    scope: 'session' | 'workspace'
+    expectedRevision: number
+  }) => Promise<
+    | { ok: true; ruleId: string; revision: number }
+    | {
+        ok: false
+        errorCode:
+          | 'invalid_request'
+          | 'scope_denied'
+          | 'expired'
+          | 'cancelled'
+          | 'already_consumed'
+          | 'stale'
+          | 'policy_denied'
+          | 'storage_error'
+      }
+  >
 }
 
 /**
@@ -229,6 +267,11 @@ export class StreamJsonApprovalChannel {
     toolName: string
     input: Record<string, unknown> | undefined
     sessionId: string
+    /**
+     * W4（0.1.156 候）：Always 候选（default 模式普通可记忆 ask + 合约 §4
+     * 合格工具才组装；print.ts 注入）。在场时 approval_request 附 rule_offer。
+     */
+    ruleOffer?: RuleOffer
   }): Promise<StreamJsonApprovalDecision> {
     const approvalId = randomUUID()
     const operationId = randomUUID() // 不透明 operationId（D8 绑定面）
@@ -243,6 +286,17 @@ export class StreamJsonApprovalChannel {
       kind,
       input_digest: digest,
       ...(purpose !== undefined ? { purpose } : {}),
+      // W4：Always 候选（§2 rule_offer 形；scopes 双形 + 候选有效期 +
+      // 规则集 revision 绑定）。
+      ...(req.ruleOffer !== undefined
+        ? {
+            rule_offer: {
+              v: 1,
+              ...req.ruleOffer,
+              scopes: [...req.ruleOffer.scopes],
+            },
+          }
+        : {}),
       session_id: req.sessionId,
     })
     // pending-gated 消费窗：仅此处拉 stdin 行（C1-d）。
@@ -267,8 +321,19 @@ export class StreamJsonApprovalChannel {
         continue
       }
       const rec = parsed as Record<string, unknown>
-      // D8：额外规则字段拒绝（允许键面 = type/approval_id/decision/session_id）。
-      const allowedKeys = new Set(['type', 'approval_id', 'decision', 'session_id'])
+      // D8：额外规则字段拒绝（允许键面 = type/approval_id/decision/session_id
+      // + W4 decide_and_save 面五键）。
+      const isDecideAndSave = rec.type === 'approval_decide_and_save'
+      const allowedKeys = isDecideAndSave
+        ? new Set([
+            'type',
+            'approval_id',
+            'operation_id',
+            'offer_id',
+            'scope',
+            'expected_revision',
+          ])
+        : new Set(['type', 'approval_id', 'decision', 'session_id'])
       const extraKeys = Object.keys(rec).filter(k => !allowedKeys.has(k))
       if (extraKeys.length > 0) {
         this.warn(
@@ -276,7 +341,7 @@ export class StreamJsonApprovalChannel {
         )
         continue
       }
-      if (rec.type !== 'approval_response') {
+      if (rec.type !== 'approval_response' && !isDecideAndSave) {
         this.warn(
           `[approval-channel] non-approval_response line ignored (type=${String(rec.type)})`,
         )
@@ -314,6 +379,69 @@ export class StreamJsonApprovalChannel {
           return 'denied'
         }
         return rec.decision
+      }
+      // W4：decide_and_save 分支（契约 §2——审批 + 保存一消息；禁附带旧
+      // decision 字段已由 allowedKeys 面保证）。保存结果独立回执（落钉 A：
+      // 失败事件 + 运行继续）；审批决策不受规则保存失败拖累（approved 继续）。
+      if (isDecideAndSave) {
+        const scope = rec.scope
+        const expectedRevision = rec.expected_revision
+        if (
+          this.deps.decideAndSave === undefined ||
+          typeof rec.offer_id !== 'string' ||
+          rec.operation_id !== operationId ||
+          (scope !== 'session' && scope !== 'workspace') ||
+          typeof expectedRevision !== 'number'
+        ) {
+          await this.deps.write({
+            type: 'approval_rule_result',
+            v: 1,
+            approval_id: approvalId,
+            operation_id: operationId,
+            status: 'failed',
+            error: 'invalid_request',
+          })
+          continue
+        }
+        const result = await this.deps.decideAndSave({
+          approvalId,
+          operationId,
+          offerId: rec.offer_id,
+          scope,
+          expectedRevision,
+        })
+        // 非严格 tsconfig 布尔窄化退化坑（memory 先例）：显式 === true 判别。
+        if (result.ok === true) {
+          await this.deps.write({
+            type: 'approval_rule_result',
+            v: 1,
+            approval_id: approvalId,
+            operation_id: operationId,
+            status: 'committed',
+            rule_id: result.ruleId,
+            scope,
+            revision: result.revision,
+          })
+        } else {
+          // 落钉 A：失败 = 独立事件 + 运行继续（八枚举失败码）
+          await this.deps.write({
+            type: 'approval_rule_result',
+            v: 1,
+            approval_id: approvalId,
+            operation_id: operationId,
+            status: 'failed',
+            error: result.errorCode,
+          })
+        }
+        // 保存失败不拖累决策：视为 approved 继续（digest fail-closed 门
+        // 同样适用——complete 前置不变）。
+        if (digest.state !== 'complete') {
+          this.warn(
+            `[approval-channel] file-write approval denied fail-closed (v1 wire has no content fields)`,
+          )
+          return 'denied'
+        }
+        return 'approved'
       }
       this.warn(
         `[approval-channel] malformed decision value ignored (${String(rec.decision)})`,
