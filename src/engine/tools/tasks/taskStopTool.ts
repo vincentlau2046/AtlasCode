@@ -51,6 +51,12 @@ import {
   type ValidationResult,
 } from '../../../shared'
 import { stopTask } from '../../coordinator/tasks'
+import { StopTaskError } from '../../coordinator/tasks/stopTask'
+import {
+  resolveBackgroundTask,
+  stopBackgroundTask,
+  BackgroundTaskStopError,
+} from '../bash/backgroundTaskRegistry'
 import { TASK_STOP_TOOL_NAME } from '../toolNames'
 import { DESCRIPTION } from './taskStopPrompt'
 import type {
@@ -135,6 +141,19 @@ export const TaskStopTool: Tool = {
     const task = appState.tasks?.[id]
 
     if (!task) {
+      // W-BGTASK-1（D2 统一注册）：appState.tasks 未命中 → 后台 Bash 注册表
+      // 回退（仅本会话条目；禁按外部 PID 停进程）。
+      const bg = resolveBackgroundTask(id)
+      if (bg) {
+        if (bg.done) {
+          return {
+            result: false,
+            message: `Task ${id} is not running (status: ${bg.endStatus ?? 'done'})`,
+            errorCode: 3,
+          }
+        }
+        return { result: true }
+      }
       return {
         result: false,
         message: `No task found with ID: ${id}`,
@@ -168,6 +187,28 @@ export const TaskStopTool: Tool = {
     const result = await stopTask(id, {
       getAppState: ctx.getAppState,
       setAppState: ctx.setAppState,
+    }).catch((err: unknown) => {
+      // W-BGTASK-1（D2 统一注册）：框架任务未命中（not_found）→ 后台 Bash
+      // 注册表回退；注册表 also 未命中 → 原 StopTaskError 重抛。
+      if (err instanceof StopTaskError && err.code === 'not_found') {
+        const bg = resolveBackgroundTask(id)
+        if (bg) {
+          return stopBackgroundTask(id)
+            .then(r => ({
+              taskId: r.taskId,
+              taskType: 'local_bash',
+              command: r.command,
+            }))
+            .catch((e: unknown) => {
+              // 注册表错误归一 TaskStop 工具错误契约（StopTaskError）。
+              if (e instanceof BackgroundTaskStopError) {
+                throw new StopTaskError(e.message, e.code)
+              }
+              throw e
+            })
+        }
+      }
+      throw err
     })
 
     return {
