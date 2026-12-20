@@ -1,0 +1,72 @@
+# AtlasWeb permission modes & approval rules — 冻结契约 v1
+
+- 波：W-APPROVALRULES-1（0.1.156 候）· 契约稿 @d5fb3fea 扩冻 · 2026-12-20
+- 对齐：AtlasCode Main ↔ AtlasWeb main 双向（2026-12-20，SDD「先对齐再交付」讫）——采纳面/缺面补齐/命名改定均经消费面立场回复定谳
+- 上游锚：PR #47 SDD v1 + 工单 v1.1 @d20b2f59 + 0.1.155 approval wire v2（完整预览前置）
+
+## 1. 前置与门
+
+- `--approval-rules-version 1` opt-in，依赖 stream-json 审批通道 + 0.1.155 完整预览在役。
+- 仅 default 模式下普通可记忆 ask 提供 offer 候选；强制人工确认/敏感输入/预览不完整（state≠complete）/身份范围不可验证不提供；伪造拒。
+- 旧 approval wire v2 决策语义零变：旧 approved 仍只批一次；禁附带旧 decision 字段触发一次性批准。
+
+## 2. 三消息形（字段冻结）
+
+### 2.1 rule_offer（engine → host，pending 时到达）
+
+| 字段 | 形 | 说明 |
+|---|---|---|
+| `type` | `'rule_offer'` | |
+| `v` | `1` | schema 自述 |
+| `rule_id` | string | engine 生成不透明 |
+| `display_name` | string | **engine 生成 human-readable**（对齐缺面补齐：如 `WebSearch q="foo" · workspace`）——管理 list/revoke 面可读目标必需 |
+| `operation_id` | string | 绑定当前 pending，一次性消费锚 |
+| `approval_id` | string | 关联待批决策 |
+| `kind` | `command\|file\|network\|other` | 沿用 approval wire v2 四类 |
+| `preview` | object | 复用 approval wire v2 digest 投影；`state=complete` 才可 offer |
+| `scopes` | `Array<{id:'session'\|'workspace'}>` | 候选集；差异描述由宿主按 §3 渲染 |
+| `expiry` | — | 沿用 pending 既有超时权威，宿主零新计时器 |
+| `match` | `{tool, params}` | **逐字参数键值窄匹配**（v1 禁通配/前缀/Bash 前缀/写入类） |
+
+### 2.2 approval_decide_and_save（host → engine 决策行）
+
+`{type:'approval_decide_and_save', approval_id, operation_id, scope:'session'|'workspace', expected_revision, session_id}`
+
+- **禁附带旧 decision 字段**（一次性批准语义隔离）。
+- 宿主侧 workspace 确认义务：**分步确认形**（workspace 规则确认卡独立于 session 决策卡呈现；workspace offer 可作独立事件晚于 approval_request 到达——契约不保证同帧）。
+
+### 2.3 approval_rule_result（engine → host）
+
+- 成功：`{type:'approval_rule_result', v:1, rule_id, scope, revision}`
+- 失败：`{type:'approval_rule_result', v:1, error:{code, message}}`
+- 失败码八枚举：`invalid_request/scope_denied/expired/cancelled/already_consumed/stale/policy_denied/storage_error`（stale=过时可重试 / already_consumed=勿重复操作 / expired=过期重建——宿主 UI 三区分必需）。
+
+### 2.4 回执失败事件形（落钉 A 定形，对齐选定）
+
+- 回执校验不过（work_id/workspace_id/session_id 绑定不符等）→ **独立失败事件**（engine→host）+ **运行继续**——静默 = saved-rule 权限幻觉（安全反模式）；决策本身不受规则保存失败拖累。宿主消费：决策卡/rules 面即时回执失败码。
+
+## 3. scope 双形（语义冻结）
+
+| scope | 匹配域 | 继承 | 确认形 |
+|---|---|---|---|
+| `session` | 同用户同工作区同会话 | resume 有效；fork/新会话不继承 | 随决策卡 |
+| `workspace` | 同用户同工作区新会话 + fork 可重新匹配 | 禁跨工作区 | **单独明示确认（分步）**；差异写入授权预览 |
+
+## 4. v1 可批准工具清单（落钉 D 冻结）
+
+- **入**：`WebSearch`（逐字参数）；身份明确（trust 注册）MCP 服务器只读具名工具（逐字参数）。
+- **不入**：任意 Bash/PowerShell 前缀、通配符、写入类（Edit/Write/NotebookEdit）、身份不明 MCP；**WebFetch v1 不入**（url 逐字匹配复用价值低，留 v2 观察——对齐定谳）。
+- 客户端禁提交规则文本/替换参数/扩 scope（engine 生成窄规则唯一来源）。
+
+## 5. 管理命令（D6 形冻结）
+
+`atlascode permissions rules list|revoke|result --version-contract 1 --json`
+
+- 七业务码（scope_denied/expired/cancelled/already_consumed/stale/policy_denied/storage_error）= **rc0 + `{"v":1,"error":code,…}` 同形响应**；argv 形 invalid_request = rc2 stdout 空；意外内部 = rc1 stdout 空。
+- 只出安全预览（含 `display_name`），禁原始敏感参数；第二进程可调。
+
+## 6. permission_mode 回执 v1 增字段（对齐改定）
+
+- 字段：`work_id` → **`workspace_id`**（对齐改定：与 scope 术语一致，避 task work 混读）+ `session_id` + `requested` + `effective` + `v`。
+- wire 层 snake_case（宿主 `permission_mode` 消费同域，实勘无键冲突）；首个推理或工具动作前 await 写出一次，**零工具轮也发**；恢复读最终 session_id、fork 新 ID。
+- Auto fail-closed：显式 Auto 不可用 → 推理/MCP/工具副作用前结构化失败 + 非零退出；禁静默降级；**不触任务工具族/TodoWrite 回落**（落钉 E 显文——TodoWrite 仅 autoMode allowlist 成员非模式级回落）。
