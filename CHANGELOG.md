@@ -4,7 +4,15 @@
 启动时抓取本文件缓存展示，见 `src/tui/utils/releaseNotes.ts`）。
 版本纪律：`0.1.x` 内自主递增，跨 `0.2`/`1.0` 需产品裁定。
 
-## v0.1.152（2026-12-18）
+## v0.1.153（2026-12-20）
+
+**AtlasWeb 0.1.36 热修波**（W-TASKLIST-FIX-1 + W-BGTASK-1；SDD v1.0 D1–D3；判定单 `user-e2e/reports/r-20261220-watlasweb036-gate.md`；切点自证 tsc 0 / build 0 / 5749 pass 4 fail 恰基线）。
+
+- **修 `/tasklist` TUI 崩**（0.1.152 实机双平台复现）：共享 `Dialog` 壳把非 string subtitle（FileTaskDialog filterTabs Box）外包 `<Text>` 触发 Box-in-Text 崩——壳侧根修（布局节点移出 Text，纯文本样式逐字保留）；inputGuide 非 string 消费者同险一并消除；isTextSafeNode 递归判定 + 非 string 消费者清单回归。
+- **修后台 Bash 作业只 spawn 不可停不可读**（工具描述双承诺落空）：模块级 Map ↔ appState.tasks 双注册表域缝隙根修——运行时任务注册表统一持有本会话 ID/句柄/输出/终态；**注册可见后才返回 ID**（闭合拿 ID 即不可停窗口）；TaskStop/TaskOutput 可达（非阻塞读运行中输出、终态本进程可查）；停止幂等、终态恰一次；登记失败回收已建子进程。
+- **安全回收**：headless 正常结束/取消/可捕获异常/终止信号均清理本会话后台作业及派生进程（SIGTERM → 2s 有界等待 → SIGKILL，清理失败可观测）。
+
+**破坏性变化（升级须知）**：① headless 进程退出即清理本会话未结束后台作业（有界等待后强制回收）——**长驻后台作业请勿依赖 headless 进程存活**；② 未结束作业**不跨进程续跑，`--resume` 不复活作业**；③ 后台 Bash 开始发 `task_started`/终态系统事件（既有事件种、新增触发域）——**strict consumer 须容忍新触发域**。
 
 **Provider 设置与显式连接测试波**（W-PROVIDERSETTINGS-1；契约 PR #44 @00bda71a + SDD v1.1 五裁决 D1–D5；工单 v1.1 @c6d4a69a 审计先行闭；判定单 `user-e2e/reports/r-20261218-providersettings1-gate.md`；canon 基线 5738/6 → 终账 5735/4，负控 0 新红且净修复 0.1.151 潜伏红 ×2 + tsc ×2；安全三轮 16 findings 12 修 4 认受）。
 
