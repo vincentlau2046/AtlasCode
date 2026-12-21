@@ -54,6 +54,8 @@ const CAPABILITIES_RULES = { v: 1, scopes: ['session', 'workspace'] } as const
 export type CapabilitiesArgs = {
   json: true
   versionContract: '1'
+  /** W-0138B（SDD §2.4）：显式模型 ref（additive optional）。 */
+  model?: string
 }
 
 export type ParseCapabilitiesResult =
@@ -61,12 +63,13 @@ export type ParseCapabilitiesResult =
   | { ok: false; reason: string }
 
 export const CAPABILITIES_USAGE =
-  'Usage: atlascode permissions capabilities --json --version-contract 1\n'
+  'Usage: atlascode permissions capabilities --json --version-contract 1 [--model <id>]\n'
 
 /** binMain 早拦截 argv 手解析（严格形；拒绝一切未知/缺失/错值）。 */
 export function parseCapabilitiesArgs(argv: string[]): ParseCapabilitiesResult {
   let json = false
   let versionContract: string | undefined
+  let model: string | undefined
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === undefined) continue
@@ -78,6 +81,17 @@ export function parseCapabilitiesArgs(argv: string[]): ParseCapabilitiesResult {
       versionContract = argv[++i]
       if (versionContract === undefined) {
         return { ok: false, reason: '--version-contract requires a value' }
+      }
+      continue
+    }
+    // W-0138B（0.1.157 候，SDD §2.4）：--model 可选参（additive——v1 旧
+    // 调用零新增必填，version-contract 1 不动）。缺值 = 语法形 rc2；
+    // 值不可解析（requested unavailable）= 语义形 rc0 invalid_request
+    //（handler 层判，A 卡同文分界）。
+    if (a === '--model') {
+      model = argv[++i]
+      if (model === undefined) {
+        return { ok: false, reason: '--model requires a value' }
       }
       continue
     }
@@ -96,7 +110,7 @@ export function parseCapabilitiesArgs(argv: string[]): ParseCapabilitiesResult {
       reason: `unsupported version contract '${versionContract}' (supported: ${PERMISSIONS_CAPABILITIES_VERSION})`,
     }
   }
-  return { ok: true, args: { json: true, versionContract: '1' } }
+  return { ok: true, args: { json: true, versionContract: '1', model } }
 }
 
 /**
@@ -222,11 +236,27 @@ export function buildCapabilitiesSnapshot(
 }
 
 /**
- * 正式执行同源模型投影：resolveModelConfigQuery({}) effectiveDefault
- * （`models resolve` 同一解析单源——ref canonicalize + 门 + source 归属）。
- * resolved → { model: ref, modelSupported: true }；unavailable → null/false。
+ * 正式执行同源模型投影。缺省（无 ref）= resolveModelConfigQuery({})
+ * effectiveDefault（`models resolve` 同一解析单源——ref canonicalize + 门 +
+ * source 归属）；--model 显式参（W-0138B §2.4）= resolveModelConfigQuery({ref})
+ * requested 投影——resolved → { model: ref, modelSupported: true }；
+ * unavailable → invalidRequest 标记（handler 层 rc0 invalid_request，A 卡
+ * 同文分界——语义违规不出 snapshot）。
  */
-export function readModelFace(): { model: string | null; modelSupported: boolean } {
+export function readModelFace(ref?: string): {
+  model: string | null
+  modelSupported: boolean
+  /** --model 显式参不可解析标记（SDD §2.5 rc0 invalid_request）。 */
+  invalidRequest?: boolean
+} {
+  if (ref !== undefined) {
+    const response = resolveModelConfigQuery({ ref })
+    const requested = response.requested
+    if (requested !== undefined && requested.status === 'resolved') {
+      return { model: requested.ref, modelSupported: true }
+    }
+    return { model: null, modelSupported: false, invalidRequest: true }
+  }
   const response = resolveModelConfigQuery({})
   const def = response.effectiveDefault
   if (def.status === 'resolved') {
