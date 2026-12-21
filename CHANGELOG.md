@@ -4,6 +4,17 @@
 启动时抓取本文件缓存展示，见 `src/tui/utils/releaseNotes.ts`）。
 版本纪律：`0.1.x` 内自主递增，跨 `0.2`/`1.0` 需产品裁定。
 
+## v0.1.158（2026-12-21）
+
+**fork × forced session-id 转录继承解耦**（W-D1-RIDER 快版小波；D1 宿主接收面缺陷的引擎侧配套修形；判定单 user-e2e/reports/r-20261221-d1rider-gate.md §4 合并采认）。
+
+- **fork 分支双形化**（`src/engine/session/restore.ts`）：`--session-id <预派> --resume <父> --fork-session` 组合——预派 id 生效（switchSession + resetSessionFilePointer 配对）+ **父消息链全量继承落新转录**（recordTranscript 首写语义；撞号形 = 部分继承 by UUID dedup）+ contentReplacements 播种落对文件；空父链零写零挂。
+- **调用点分义**（`print.ts`）：fork 形 sessionIdOverride = --session-id 预派 id；非 fork 形 = 父 id（resume 语义零变）——修 plan defect（直采 SDD 字面 = fork 写穿父转录）。
+- 非 forced-id fork（现役形）逐字保留（FROZEN 防注释在位）；TUI 车道零触碰。
+- 用途：AtlasWeb 宿主修形 A（fork 首轮 kernel runTurn 全链）复用面——d1 腿（派生会话审批流）转绿的引擎前提。
+
+**破坏性变化（升级须知）**：无既有行为变化（fork+forced id 为 0.1.157 新现组合无在役消费者；非 fork resume 与非 forced-id fork 零动）。
+
 ## v0.1.157（2026-12-21）
 
 **工作区信任管理 + 审批解释契约波**（W-0138 A+B 一版两卡；联合手册 0.1.38 配套；判定单 user-e2e/reports/r-20261220-w0138a-gate.md §8+§10 合并采认；canon 5932/3 fail 恰环境红零交集）。
