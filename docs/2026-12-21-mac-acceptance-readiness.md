@@ -11,7 +11,7 @@
 | npm | `~/.local/bin/npm` 同 PATH 面 | ✅ | ✅ |
 | bun | 1.4.4 @ `~/.bun/bin` | Web 仓测试需 | ✅ |
 | Safari | /Applications/Safari.app 在 | 05 验收 macOS Safari 腿 | ✅ |
-| Chromium | **未装**（/Applications 无 Chromium/Chrome/Edge） | 05 验收 macOS Chromium 腿 | ⚠️ **裁定在案（Atlasweb-F4 2026-12-21）**：a 主 = Mac 装 Chromium + b 补充 = Playwright chromium headless 允用于自动化稳定性腿但**记录显标「headless」不与 headed 混记**（headless Chromium = 真 Chromium on macOS 非模拟，UI 可见性/焦点判据以 headed 为准）；c 不采。**执行态 = 候用户亲键**：f4 侧安装尝试被 auto 分类器拦截（远程 Mac 写入 + agent 自选外部下载源不达亲署标准——Atlasweb-F4 复核裁定拦截正确维持）；路径 = 用户亲键一句解阻 or Mac 侧人工装（装后 f4 复探登记版本；已列 Atlasweb-F4 呈用户清单） |
+| Chromium/Chrome | **复探勘正（2026-12-21 深探）**：用户裁定「不在 Mac 装任何东西——Mac 现有 Chrome 直接用」。复探实况：**/Applications 与 ~/Applications 均无 Chrome**（find+mdfind 全未命中——用户说法与实况不符，以实况为准）；**但 Playwright 自带件在 `~/Library/Caches/ms-playwright/` 全装**：chromium-1259 = **Chrome for Testing v160.0.8195.19**（chrome-mac-arm64 完整 app，含 headed 可跑）+ chromium-1255 = v159.0.8154.6 + chromium_headless_shell 三代 + ffmpeg | 05 验收 macOS Chromium 列 | ✅ **落 b+ 形**：Playwright 自带 Chrome for Testing **headed 可跑**（非纯 headless——完整 .app 在位）+ headless shell 分列；**记录规则 = headed 腿显标「Chrome for Testing vX via Playwright」、headless 腿显标「headless」**——零安装动作（用户「不装」裁定满足）；若验收要求品牌版 Chrome 则该列仍空（用户自查其机器）。**T01-T12 macOS 列 = Safari（WebKit）+ Chrome for Testing（Blink）双真浏览器**，Ubuntu = Chromium，三引擎面覆盖不变 |
 | atlascode CLI | 0.1.152 @ ~/.local/bin（`atlas`/`atlascode` 均在） | **0.1.157**（0.1.38 配对） | ⚠️ 验收触发时升级：`npm i -g @atlaswork/atlascode@0.1.157 --registry https://registry.npmjs.org`（@atlaswork 面先例） |
 | atlasweb CLI | 0.1.37 在 | **0.1.38 候选件**（其段 L 后） | ⚠️ 候选 tgz 装入（非 latest——空缓存拉明确版本形，手册 07-3） |
 | AtlasCode repo | /Users/apple/Projects/Atlaswork/AtlasCode @master 6b05f777（**落后 master 32ec12fd 一段——非验收阻塞**：Mac 侧若仅装 npm 件验收则 repo 不必同步；若需源码对拍先 fetch） | 视验收形 | 记档 |
@@ -37,6 +37,6 @@
 
 ## 5. 触发前缺口清单（候 Atlasweb-F4）
 
-1. Mac Chromium 候裁（§1 三选一）
+1. ~~Mac Chromium 候裁~~ **已勘正闭案**（2026-12-21：用户「不装」裁定 + 复探 Chrome 无装 + Playwright 自带 Chrome for Testing v160 headed 在位 = b+ 形零安装——§1 落表）
 2. Mac atlascode 0.152→0.1.157 升级 + atlasweb 0.1.38 候选件装入（验收触发时执行——@atlaswork 面、空缓存明确版本形）
 3. B v1.1（G2 --session-id 面）是否随 0.1.38 验收前出（预判：否——验收用 0.1.157 现役面；G2 属 P39 波）
