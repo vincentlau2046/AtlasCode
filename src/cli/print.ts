@@ -251,6 +251,9 @@ import {
   computeWorkspaceId,
   resolvePermissions,
 } from '../permissions'
+// W-0138B（0.1.157 候）：approval_request.reason 映射（ask 分支注入）+
+// approval_denied 事件映射（引擎侧硬拒判别）。
+import { mapAskReason, mapDenyEvent } from './permissionsApprovalReason'
 import {
   readModelFace,
   readPersistedWorkspaceTrust,
@@ -1722,6 +1725,26 @@ export async function runHeadless(
       getAppState: () => ({ toolPermissionContext: tpcRef.current }),
     })
     const verdict = await gate(tool, input)
+    // W-0138B（0.1.157 候）：approval_denied 事件（SDD §2.3）——引擎侧硬
+    // 拒回执。发射点 = gate 裁定原始态（本站点唯一无歧义：审批通道 deny /
+    // auto 分类器 deny / SDK prompt deny 均为下游车道改写后的新 verdict，
+    // 不经此处；mapDenyEvent 判别 1a/1a-p rule-deny→hard_rule、1d 裸形
+    // dr 缺失→tool_self、mode/hook/classifier 等其他 dr 变体→null 范围外
+    // 不出）。stream-json 门内 emission；禁挂 permission_mode_failed（独立
+    // subtype，落钉 2b——本写点不触碰该 subtype 保证）。
+    const denyEvent = mapDenyEvent(verdict)
+    if (denyEvent !== null && options.outputFormat === 'stream-json') {
+      await structuredIO.write({
+        type: 'system',
+        subtype: 'approval_denied',
+        v: 1,
+        workspace_id: computeWorkspaceId(process.cwd()),
+        session_id: getSessionEnv().getSessionId(),
+        tool_name: (tool as { name: string }).name,
+        reason: denyEvent.reason,
+        source: denyEvent.source,
+      } as unknown as StdoutMessage)
+    }
     // W3：前置腿（策略/工具禁用/路径限制/硬拒绝）已在 gate 内先于 ask
     // 发生（SDD §2.3「始终优先」）；ask 层交分类器。
     if (verdict.ask && autoDecide) {
@@ -1799,6 +1822,9 @@ export async function runHeadless(
           // 惰性取（sessionId 常量声明在下游；审批事件在回合内必然已初始化）
           sessionId: getSessionEnv().getSessionId(),
           ruleOffer,
+          // W-0138B（§2.2 映射 primary）：dr 缺失→ordinary_ask / rule ask→
+          // explicit_ask / safetyCheck→safety_check / 在场其他→unknown。
+          reason: mapAskReason(verdict),
         })
         if (decision === 'approved') {
           return { allowed: true }
