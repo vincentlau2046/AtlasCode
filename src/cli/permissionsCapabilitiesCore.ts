@@ -10,10 +10,10 @@
  *
  * snapshot 组装面（W1b-ii v1 形；各投影 = 正式执行同源）：
  *  - workspaceTrusted → readPersistedWorkspaceTrust：持久信任投影——读全局
- *    config 文件（kernel getGlobalClaudeFile 路径）projects[].
- *    hasTrustDialogAccepted 逐级上溯（键规范化 mirror tui/utils/path
- *    normalizePathForConfigKey——tui 域 cli 不可 import，域内 mirror 并注记，
- *    漂移面由 W3 复核）；任何读/解析异常 fail-closed = untrusted（false）。
+ *    config 文件（kernel getGlobalClaudeFile 单源，W-0138A W0 收敛）
+ *    projects[].hasTrustDialogAccepted 逐级上溯（键规范化 kernel
+ *    normalizePathForConfigKey 单源同上；任何读/解析异常 fail-closed =
+ *    untrusted（false））。
  *  - policyForcePromptMode → readPolicyForcePromptMode：policySettings 源
  *    （engine getSettingsForSource('policySettings')，企业管控单文件支）
  *    permissions.defaultMode ∈ {default, plan}（强制人工确认语义）→ true。
@@ -29,10 +29,14 @@
  * （W1a 单源；本模块只做配置投影，不复制判定逻辑）。
  */
 
-import { homedir } from 'os'
-import { join, normalize as pathNormalize, resolve as resolvePath } from 'path'
+import { resolve as resolvePath } from 'path'
 
-import { getConfigDirName } from '../shared'
+// W-0138A W0（0.1.157 候）：trust/config mirror 单源收敛（W6 合并义务）——
+// getGlobalClaudeFile / normalizePathForConfigKey 镜像换 kernel 真实现
+// （cli→kernel allow 边随本切片登记 eslint.config.mjs，cli 域扩 allow 先例
+// 同型 S-C3 modelprovider / S3a tui→kernel）。
+import { getGlobalClaudeFile } from '../kernel/utils/env.js'
+import { normalizePathForConfigKey } from '../kernel/utils/pathKey.js'
 import { getSettingsForSource } from '../engine'
 import { resolveModelConfigQuery } from '../modelprovider'
 import { getFsImplementation } from '../shared'
@@ -96,22 +100,12 @@ export function parseCapabilitiesArgs(argv: string[]): ParseCapabilitiesResult {
 }
 
 /**
- * 全局 config 文件路径投影——mirror kernel/utils/env getGlobalClaudeFile
- *（kernel 域 cli 不可 import——boundaries cli allow 面无 kernel；mirror 面
- * 已登记 W3/W6 复核清单，真实现漂移由 `models resolve` 同仓单源消费面兜底）：
- *   - legacy：join(getAtlasConfigHomeDir(), '.config.json') 存在即用；
- *   - 否则 join(ATLAS_CONFIG_DIR ?? homedir(), '.atlas.json')。
- * getAtlasConfigHomeDir = ATLAS_CONFIG_DIR ?? join(homedir(), getConfigDirName())
- *（shared configDir 单一事实源）。
+ * 全局 config 文件路径投影——W-0138A W0 单源收敛：kernel/utils/env
+ * getGlobalClaudeFile（memoized；legacy .config.json 存在即用，否则
+ * join(ATLAS_CONFIG_DIR ?? homedir(), '.atlas.json')）。原 cli 域内
+ * globalConfigFilePaths 候选列表 mirror 整裁——语义等价（存在性门 vs
+ * 读失败落空，fail-closed 出口同形）。
  */
-function globalConfigFilePaths(): string[] {
-  const configHome =
-    process.env.ATLAS_CONFIG_DIR ?? join(homedir(), getConfigDirName())
-  return [
-    join(configHome, '.config.json'),
-    join(process.env.ATLAS_CONFIG_DIR ?? homedir(), '.atlas.json'),
-  ]
-}
 
 /**
  * 持久信任投影：dir 或其任一祖先在全局 config projects[] 记有
@@ -130,14 +124,11 @@ export async function readPersistedWorkspaceTrust(
     resolve: (...segments) => resolvePath(...segments),
   },
 ): Promise<boolean> {
-  // 路径序 = getGlobalClaudeFile mirror：legacy .config.json 优先（缺 =
-  // readTextFile null 落空），否则 .atlas.json（readTextFile ENOENT → null）。
+  // 路径序 = getGlobalClaudeFile 单源（W-0138A W0 收敛）：legacy 门在
+  // kernel memoize 内判定，此处单路径读取（ENOENT → null）。
   let raw: string | null = null
   try {
-    for (const p of globalConfigFilePaths()) {
-      raw = await deps.readTextFile(p)
-      if (raw !== null) break
-    }
+    raw = await deps.readTextFile(getGlobalClaudeFile())
   } catch {
     return false
   }
@@ -183,9 +174,10 @@ function defaultReadTextFile(path: string): Promise<string | null> {
 }
 
 function defaultNormalizeKey(path: string): string {
-  // mirror tui/utils/path normalizePathForConfigKey（tui 域 cli 不可 import；
-  // 两步语义：node normalize 解 . / .. → 反斜杠统一正斜杠）。
-  return pathNormalize(path).replace(/\\/g, '/')
+  // W-0138A W0 单源收敛：kernel/utils/pathKey normalizePathForConfigKey
+  //（原 cli 域内两步 mirror 整裁——语义逐字同：node normalize 解 . / .. →
+  // 反斜杠统一正斜杠）。
+  return normalizePathForConfigKey(path)
 }
 
 /** policySettings 源强制人工确认投影（v1 形：defaultMode ∈ {default, plan}）。 */
