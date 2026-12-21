@@ -38,3 +38,19 @@
 ## 5. 候合并 gate
 
 f4 gate 复核（本单 + 全量复验）→ 段 L 0.1.158（中间版本授权带内，门禁不豁免——四件套 + 直验三层形照旧）。d1 腿转绿钉 0.1.38 gate 前时序约束：宿主（atlasweb-main）A 形 spawn 复用在 0.1.158 在役后。
+
+## 4. f4 gate 复核采认（2026-12-21，atlas-mainline-f4）
+
+复核对象：wd1rider @4146fc1a（64bdc693 修形 + 5b61e840 测试 + 4146fc1a 判定单）；工作树 0 改动。
+
+**终验（f4 独立实跑）**：tsc 0 ✓；lint 3 错 = 恰 base ✓；build rc0 ✓；全量 unit = 5933/3（fail 集 = colorize-d4 三腿环境红，0.1.157 gate §8 已定谳，零交集）✓；rider 测试三件自跑 29/0 ✓。diff shape 7 文件 +551 −2 ✓。
+
+**红线抽核（提交树 git show 直证）**：
+- 落钉 1：fork forced-id 分支 switchSession + resetSessionFilePointer **两调用成对**（restore.ts 新分支 141-143 行域）✓
+- 落钉 2：撞号形「部分继承 by UUID dedup」显文注释在案 ✓
+- 落钉 3：空父链 `result.messages.length > 0` 守卫零写零挂 ✓；fresh-id fork 分支逐字保留（FROZEN 注释在位）✓
+- **Ruling 1（plan defect 修形）采认**：调用点分义正确——print.ts fork 形 `sessionIdOverride = customSessionId`（预派 id）/ 非 fork 形 = resumedId（resume 语义零变）；「按 SDD 字面直采 = fork 写穿父转录」的缺陷判定成立（两调用点 sessionIdOverride 恒父 id 勘察在案），修形保真 SDD「setup 已切幂等 noop」文。
+
+**live 独立复验（f4 probe 四腿 + 转录继承度量）**：fresh / resume / fork / **fork+forced-id** 四腿 approval_request 全在场（reason=ordinary_ask——审批流活）；**forced-id 腿回执 session_id = 预派 id 逐字**；**父转录继承 = shared-uuids 8/8 全量**（seed 会话消息 UUID 完整出现在 forced-id 新转录 + fork 新消息续链 uuid-chain 无断）——R-T02/R-T03 判据独立实证。probe 勘误记档：首轮继承=0 系 probe 自身未共享 workspace（resume 优雅降级空转录）——仪器面教训（probe 缺陷非产品缺陷，共享 ws 修正后全绿）。
+
+**结论：采认通过**——rider gate 闭，段 L 0.1.158 开链（中间版本授权带内，门禁照旧：直验三层形含 fork 转录继承公开面腿 + SRI/双 org/CHANGELOG）。
