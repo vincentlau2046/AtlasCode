@@ -93,9 +93,24 @@ export function createPermissionGate(
       }
     }
     if (decision.behavior === 'deny') {
-      return { allowed: false, reason: decision.message }
+      // W-0138B（0.1.157 候）：deny 支携带 decisionReason（additive）——
+      // approval_denied 事件生产点判定来源（1a/1a-p rule-deny vs 1d 工具
+      // 自拒裸形判别面）；消费面 = print.ts deny 记账层，旧消费者零破坏。
+      return {
+        allowed: false,
+        reason: decision.message,
+        decisionReason: decision.decisionReason,
+      }
     }
     // ask → fail-closed（prompt 面残留守，§8.36 3 值 verdict 裁定）
-    return { allowed: false, ask: true, reason: decision.message }
+    // W-0138B：ask 支携带 decisionReason（additive）——approval_request
+    // reason 映射注入面（SDD §2.2 primary = 缺失 → ordinary_ask；缺失态
+    // 即本门原样 undefined 透传，映射核判别）。
+    return {
+      allowed: false,
+      ask: true,
+      reason: decision.message,
+      decisionReason: decision.decisionReason,
+    }
   }
 }

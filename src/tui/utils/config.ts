@@ -1,6 +1,10 @@
 /* eslint-disable custom-rules/no-sync-fs -- W4 全量 lint 复原（§8.74.21）：legacy-debt 豁免（sync→async 改写违行为零改动纪律，W-opt 波再议） */
 import { feature } from 'src/shared'
 import { findMemoryFile, getConfigDirNameForProject } from '../../kernel/utils/configDir.js'
+// W-0138A W0：键解析同源 + 写核参数化（kernel 单源消费）
+import { resolveProjectConfigKey, writeConfigWithLockCore } from '../../kernel/utils/configWriteCore.js'
+// W-0138A W0：getConfigBackupDir / findMostRecentBackup 已字节级迁移至 kernel/utils/configBackup.ts（此处 kernel 单源消费，行为零变）
+import { findMostRecentBackup, getConfigBackupDir } from '../../kernel/utils/configBackup.js'
 import { randomBytes } from 'crypto'
 import { unwatchFile, watchFile } from 'fs'
 import memoize from 'lodash-es/memoize.js'
@@ -19,10 +23,8 @@ import { getAtlasConfigHomeDir, isEnvTruthy } from '../../kernel/utils/envUtils.
 import { ConfigParseError, getErrnoCode } from '../../kernel/utils/errors.js'
 import { writeFileSyncAndFlush_DEPRECATED } from './file.js'
 import { getFsImplementation } from '../../kernel/utils/fsOperations'
-import { findCanonicalGitRoot } from '../../kernel/utils/git.js'
 import { safeParseJSON } from '../../kernel/utils/json.js'
 import { stripBOM } from '../../kernel/utils/jsonRead.js'
-import * as lockfile from '../../kernel/utils/lockfile.js'
 import { logError } from '../../kernel/utils/log.js'
 import type { MemoryType } from './memory/types.js'
 import { normalizePathForConfigKey } from './path.js'
@@ -1053,173 +1055,30 @@ function saveConfig<A extends object>(
  * (no changes, or auth-loss guard tripped). Callers use this to decide
  * whether to invalidate the cache -- invalidating after a skipped write
  * destroys the good cached state the auth-loss guard depends on.
+ *
+ * W-0138A W0：写核已参数化迁移至 kernel/utils/configWriteCore.ts（TUI 车道薄壳，行为零变——
+ * 全局文件注入 authLossGuard/陈写基线/写计数；项目文件零注入）。
  */
 function saveConfigWithLock<A extends object>(
   file: string,
   createDefault: () => A,
   mergeFn: (current: A) => A,
 ): boolean {
-  const defaultConfig = createDefault()
-  const dir = dirname(file)
-  const fs = getFsImplementation()
-
-  // Ensure directory exists (mkdirSync is already recursive in FsOperations)
-  fs.mkdirSync(dir)
-
-  let release
-  try {
-    const lockFilePath = `${file}.lock`
-    const startTime = Date.now()
-    release = lockfile.lockSync(file, {
-      lockfilePath: lockFilePath,
-      onCompromised: err => {
-        // Default onCompromised throws from a setTimeout callback, which
-        // becomes an unhandled exception. Log instead -- the lock being
-        // stolen (e.g. after a 10s event-loop stall) is recoverable.
-        logForDebugging(`Config lock compromised: ${err}`, { level: 'error' })
-      },
-    })
-    const lockTime = Date.now() - startTime
-    if (lockTime > 100) {
-      logForDebugging(
-        'Lock acquisition took longer than expected - another Atlas instance may be running',
-      )
-    }
-
-    // Check for stale write - file changed since we last read it
-    // Only check for global config file since lastReadFileStats tracks that specific file
-    if (lastReadFileStats && file === getGlobalClaudeFile()) {
-      try {
-        const currentStats = fs.statSync(file)
-        if (
-          currentStats.mtimeMs !== lastReadFileStats.mtime ||
-          currentStats.size !== lastReadFileStats.size
-        ) {
+  return writeConfigWithLockCore<A>({
+    file,
+    createDefault,
+    mergeFn,
+    readConfig: f => getConfig(f, createDefault),
+    ...(file === getGlobalClaudeFile()
+      ? {
+          authLossGuard: wouldLoseAuthState,
+          staleCheckStats: lastReadFileStats,
+          onWritten: () => {
+            globalConfigWriteCount++
+          },
         }
-      } catch (e) {
-        const code = getErrnoCode(e)
-        if (code !== 'ENOENT') {
-          throw e
-        }
-        // File doesn't exist yet, no stale check needed
-      }
-    }
-
-    // Re-read the current config to get latest state. If the file is
-    // momentarily corrupted (concurrent writes, kill-during-write), this
-    // returns defaults -- we must not write those back over good config.
-    const currentConfig = getConfig(file, createDefault)
-    if (file === getGlobalClaudeFile() && wouldLoseAuthState(currentConfig)) {
-      logForDebugging(
-        'saveConfigWithLock: re-read config is missing auth that cache has; refusing to write to avoid wiping ~/getConfigDirNameForProject().json. See GH #3117.',
-        { level: 'error' },
-      )
-      return false
-    }
-
-    // Apply the merge function to get the updated config
-    const mergedConfig = mergeFn(currentConfig)
-
-    // Skip write if no changes (same reference returned)
-    if (mergedConfig === currentConfig) {
-      return false
-    }
-
-    // Filter out any values that match the defaults
-    const filteredConfig = pickBy(
-      mergedConfig,
-      (value, key) =>
-        jsonStringify(value) !== jsonStringify(defaultConfig[key as keyof A]),
-    )
-
-    // Create timestamped backup of existing config before writing
-    // We keep multiple backups to prevent data loss if a reset/corrupted config
-    // overwrites a good backup. Backups are stored in ~/getConfigDirName()/backups/ to
-    // keep the home directory clean.
-    try {
-      const fileBase = basename(file)
-      const backupDir = getConfigBackupDir()
-
-      // Ensure backup directory exists
-      try {
-        fs.mkdirSync(backupDir)
-      } catch (mkdirErr) {
-        const mkdirCode = getErrnoCode(mkdirErr)
-        if (mkdirCode !== 'EEXIST') {
-          throw mkdirErr
-        }
-      }
-
-      // Check existing backups first -- skip creating a new one if a recent
-      // backup already exists. During startup, many saveGlobalConfig calls fire
-      // within milliseconds of each other; without this check, each call
-      // creates a new backup file that accumulates on disk.
-      const MIN_BACKUP_INTERVAL_MS = 60_000
-      const existingBackups = fs
-        .readdirStringSync(backupDir)
-        .filter(f => f.startsWith(`${fileBase}.backup.`))
-        .sort()
-        .reverse() // Most recent first (timestamps sort lexicographically)
-
-      const mostRecentBackup = existingBackups[0]
-      const mostRecentTimestamp = mostRecentBackup
-        ? Number(mostRecentBackup.split('.backup.').pop())
-        : 0
-      const shouldCreateBackup =
-        Number.isNaN(mostRecentTimestamp) ||
-        Date.now() - mostRecentTimestamp >= MIN_BACKUP_INTERVAL_MS
-
-      if (shouldCreateBackup) {
-        const backupPath = join(backupDir, `${fileBase}.backup.${Date.now()}`)
-        fs.copyFileSync(file, backupPath)
-      }
-
-      // Clean up old backups, keeping only the 5 most recent
-      const MAX_BACKUPS = 5
-      // Re-read if we just created one; otherwise reuse the list
-      const backupsForCleanup = shouldCreateBackup
-        ? fs
-            .readdirStringSync(backupDir)
-            .filter(f => f.startsWith(`${fileBase}.backup.`))
-            .sort()
-            .reverse()
-        : existingBackups
-
-      for (const oldBackup of backupsForCleanup.slice(MAX_BACKUPS)) {
-        try {
-          fs.unlinkSync(join(backupDir, oldBackup))
-        } catch {
-          // Ignore cleanup errors
-        }
-      }
-    } catch (e) {
-      const code = getErrnoCode(e)
-      if (code !== 'ENOENT') {
-        logForDebugging(`Failed to backup config: ${e}`, {
-          level: 'error',
-        })
-      }
-      // No file to backup or backup failed, continue with write
-    }
-
-    // Write config file with secure permissions - mode only applies to new files
-    writeFileSyncAndFlush_DEPRECATED(
-      file,
-      jsonStringify(filteredConfig, null, 2),
-      {
-        encoding: 'utf-8',
-        mode: 0o600,
-      },
-    )
-    if (file === getGlobalClaudeFile()) {
-      globalConfigWriteCount++
-    }
-    return true
-  } finally {
-    if (release) {
-      release()
-    }
-  }
+      : {}),
+  })
 }
 
 // Flag to track if config reading is allowed
@@ -1247,69 +1106,6 @@ export function enableConfigs(): void {
   logForDiagnosticsNoPII('info', 'enable_configs_completed', {
     duration_ms: Date.now() - startTime,
   })
-}
-
-/**
- * Returns the directory where config backup files are stored.
- * Uses ~/getConfigDirName()/backups/ to keep the home directory clean.
- */
-function getConfigBackupDir(): string {
-  return join(getAtlasConfigHomeDir(), 'backups')
-}
-
-/**
- * Find the most recent backup file for a given config file.
- * Checks ~/getConfigDirName()/backups/ first, then falls back to the legacy location
- * (next to the config file) for backwards compatibility.
- * Returns the full path to the most recent backup, or null if none exist.
- */
-function findMostRecentBackup(file: string): string | null {
-  const fs = getFsImplementation()
-  const fileBase = basename(file)
-  const backupDir = getConfigBackupDir()
-
-  // Check the new backup directory first
-  try {
-    const backups = fs
-      .readdirStringSync(backupDir)
-      .filter(f => f.startsWith(`${fileBase}.backup.`))
-      .sort()
-
-    const mostRecent = backups.at(-1) // Timestamps sort lexicographically
-    if (mostRecent) {
-      return join(backupDir, mostRecent)
-    }
-  } catch {
-    // Backup dir doesn't exist yet
-  }
-
-  // Fall back to legacy location (next to the config file)
-  const fileDir = dirname(file)
-
-  try {
-    const backups = fs
-      .readdirStringSync(fileDir)
-      .filter(f => f.startsWith(`${fileBase}.backup.`))
-      .sort()
-
-    const mostRecent = backups.at(-1) // Timestamps sort lexicographically
-    if (mostRecent) {
-      return join(fileDir, mostRecent)
-    }
-
-    // Check for legacy backup file (no timestamp)
-    const legacyBackup = `${file}.backup`
-    try {
-      fs.statSync(legacyBackup)
-      return legacyBackup
-    } catch {
-      // Legacy backup doesn't exist
-    }
-  } catch {
-    // Ignore errors reading directory
-  }
-
-  return null
 }
 
 function getConfig<A>(
@@ -1456,19 +1252,10 @@ function getConfig<A>(
 }
 
 // Memoized function to get the project path for config lookup
-export const getProjectPathForConfig = memoize((): string => {
-  const originalCwd = getOriginalCwd()
-  const gitRoot = findCanonicalGitRoot(originalCwd)
-
-  if (gitRoot) {
-    // Normalize for consistent JSON keys (forward slashes on all platforms)
-    // This ensures paths like C:\Users\... and C:/Users/... map to the same key
-    return normalizePathForConfigKey(gitRoot)
-  }
-
-  // Not in a git repo
-  return normalizePathForConfigKey(resolve(originalCwd))
-})
+// W-0138A W0：body 逐字迁移至 kernel resolveProjectConfigKey（memoize wrapper 保留，行为零变）
+export const getProjectPathForConfig = memoize((): string =>
+  resolveProjectConfigKey(getOriginalCwd()),
+)
 
 export function getCurrentProjectConfig(): ProjectConfig {
   if (process.env.NODE_ENV === 'test') {

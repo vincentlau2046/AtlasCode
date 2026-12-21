@@ -22,6 +22,8 @@
  *     不悬挂不误判——kernel 权威）。
  */
 import { randomUUID } from 'node:crypto'
+// W-0138B：审批触发原因映射面（§2.1/§2.5——wire 序列化闭集校验）。
+import { serializeApprovalRequestReason, type ApprovalRequestReason } from './permissionsApprovalReason'
 
 // ── W-APPROVALPREVIEW-1（0.1.154 契约，D7 完整性 + D8 绑定一次性）──
 // 冻结落钉 c/d/e/f 见工单 §6；wire v2 = approval_request 增 operation_id /
@@ -272,6 +274,13 @@ export class StreamJsonApprovalChannel {
      * 合格工具才组装；print.ts 注入）。在场时 approval_request 附 rule_offer。
      */
     ruleOffer?: RuleOffer
+    /**
+     * W-0138B（0.1.157 候）：审批触发原因（SDD §2.1 additive optional——
+     * 复用 v2 面不设新旗标；print.ts ask 分支 mapAskReason 注入）。wire
+     * 序列化经闭集校验（未知值 fail-closed → unknown，§2.5/B-T10——审批流
+     * 不因 reason 面中断）。硬红线：policy_denied 永不入本载荷（分集）。
+     */
+    reason?: ApprovalRequestReason
   }): Promise<StreamJsonApprovalDecision> {
     const approvalId = randomUUID()
     const operationId = randomUUID() // 不透明 operationId（D8 绑定面）
@@ -286,6 +295,9 @@ export class StreamJsonApprovalChannel {
       kind,
       input_digest: digest,
       ...(purpose !== undefined ? { purpose } : {}),
+      // W-0138B：reason additive（§2.1——闭集校验 fail-closed unknown；恒发
+      // 确定性形，旧消费者 feature-detect 零破坏 B-T07）。
+      reason: serializeApprovalRequestReason(req.reason),
       // W4：Always 候选（§2 rule_offer 形；scopes 双形 + 候选有效期 +
       // 规则集 revision 绑定）。
       ...(req.ruleOffer !== undefined

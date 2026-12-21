@@ -167,6 +167,18 @@ async function binMain(): Promise<void> {
     await dispatchPermissionsRules(argv.slice(2))
     return
   }
+  // W-0138A W2（0.1.157 候）：`permissions trust` 三命令早拦截（rules 同形
+  // D6——先于 TUI 前向与组合根；契约 = SDD v1.1 @8d485e33 §2：status 只读
+  // 零副作用 / grant-revoke 经 kernel 写核同锁同原子写 / 写键与 TUI 完全
+  // 同源；退出表见 handlers/permissionsTrust 头注）。其余 `permissions` 形
+  // 维持现状（parse.ts/main.tsx 注册面承接）。
+  if (argv[0] === 'permissions' && argv[1] === 'trust') {
+    const { dispatchPermissionsTrust } = await import(
+      '../cli/handlers/permissionsTrust.js'
+    )
+    await dispatchPermissionsTrust(argv.slice(2))
+    return
+  }
   const isTuiInvocation =
     argv.length === 0 ||
     argv[0] === 'code' ||

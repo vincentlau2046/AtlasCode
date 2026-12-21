@@ -265,6 +265,14 @@ export default tseslint.config(
                 // 0.1.120 件 2：cost 域消费边（print headless result 装配
                 // aggregateResultUsage → pricing.ts resolvePricing）
                 "cost",
+                // W-0138A W0（0.1.157 候）：kernel 单源消费边——键同源收敛
+                // （permissionsCapabilitiesCore readPersistedWorkspaceTrust
+                // 镜像 getGlobalClaudeFile/normalizePathForConfigKey 镜像换
+                // kernel 真 implement；W6 trust/config mirror 单源收敛合并
+                // 义务）+ trustCore（W1）写核 configWriteCore 消费。cli 域
+                // 扩 allow 先例同型（S-C3 modelprovider / S3a tui→kernel），
+                // 消费文件头注同登记。
+                "kernel",
               ],
             },
             // tui (§8.72 TUI 壳波 Slice A→B): TUI 域 — 旧仓 UI 闭包 C-7 原样搬

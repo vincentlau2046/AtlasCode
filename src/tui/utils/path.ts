@@ -145,11 +145,7 @@ export { sanitizePath } from './sessionStoragePortable.js'
  *
  * @param path - The path to normalize
  * @returns The normalized path with consistent forward slashes
+ *
+ * W-0138A W0：本体已字节级迁移至 kernel/utils/pathKey.ts（此处 re-export 单源消费，行为零变）
  */
-export function normalizePathForConfigKey(path: string): string {
-  // First use Node's normalize to resolve . and .. segments
-  const normalized = normalize(path)
-  // Then convert all backslashes to forward slashes for consistent JSON keys
-  // This is safe because forward slashes work in Windows paths for most operations
-  return normalized.replace(/\\/g, '/')
-}
+export { normalizePathForConfigKey } from '../../kernel/utils/pathKey.js'

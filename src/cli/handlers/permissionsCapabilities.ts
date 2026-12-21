@@ -37,7 +37,16 @@ export async function dispatchPermissionsCapabilities(
     process.exit(2)
   }
   try {
-    const model = readModelFace()
+    // W-0138B（0.1.157 候，SDD §2.4/§2.5）：--model 显式参 → requested 投影；
+    // 不可解析 = 语义违规 → rc0 invalid_request（A 卡同文分界——语法形已在
+    // parse 层 rc2，语义形此处恰一行 JSON stdout）。
+    const model = readModelFace(parsed.args.model)
+    if (model.invalidRequest === true) {
+      process.stdout.write(
+        JSON.stringify({ v: 1, error: 'invalid_request' }) + '\n',
+      )
+      process.exit(0)
+    }
     const cwd = process.cwd()
     const snapshot = buildCapabilitiesSnapshot({
       // workspace_id 单源 = workspaceIdentity（W2——与 permission_mode 回执
