@@ -94,6 +94,18 @@ describe('processResumedConversation（slim）', () => {
     expect(getSessionEnv().getSessionId()).toBe('fresh-startup')
   })
 
+  test('W-D1-RIDER forced-id fork：预派 id 采纳（env 翻到 override）+ 空父链零异常（R-T07 单测面；空 messages = 零盘纪律保持）', async () => {
+    getSessionEnv().switchSession('fresh-startup')
+    const out = await processResumedConversation(
+      { messages: [], sessionId: 'orig-1' },
+      { forkSession: true, sessionIdOverride: 'forced-id' },
+    )
+    // 落钉 1 采纳面：fork 分支显式 switchSession(预派)——env 翻到预派 id
+    //（生产形 = runCliSetup 已切，此处幂等；本测直接证采纳腿存在且生效）
+    expect(getSessionEnv().getSessionId()).toBe('forced-id')
+    expect(out.messages).toEqual([])
+  })
+
   test('onWorktreeRestore 接缝：非 fork 恰调一次 / fork 不调', async () => {
     // 值透传（以 result.worktreeSession 调用）断言归 func 层（带
     // worktreeSession 的非 fork 路会经 restoreSessionMetadata 置 worktree

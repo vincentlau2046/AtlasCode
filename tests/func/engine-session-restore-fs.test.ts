@@ -203,3 +203,112 @@ describe('P-S5 fork seed：content-replacement entry 落新会话文件', () => 
     })
   })
 })
+
+// ── W-D1-RIDER（0.1.158 候）：fork × forced session-id 转录继承解耦 ────────
+
+describe('W-D1-RIDER forced-id fork（SDD v1.1 @44f4956b §2）', () => {
+  const recs: ContentReplacementRecord[] = [
+    { kind: 'tool-result', toolUseId: 't1', replacement: 'stub' },
+  ]
+
+  test('R-T02+T03+T04 forced-id fork：预派 id 生效 + 父消息链落新转录（L1 形可独立重建）+ CR 戳 = 预派 id', async () => {
+    // 阶段 1：源会话写父消息链 + content replacement（真实可继承/可 seed）
+    switchTo('d1src')
+    await recordTranscript([
+      userMsg('p-u1', 'parent question'),
+      asstMsg('p-a1', 'parent answer', 'a-1'),
+    ])
+    await recordContentReplacement(recs)
+    await flushSessionStorage()
+
+    // 阶段 2：模拟 forced-id fork（runCliSetup 已 switchSession(预派)——
+    // env 当前 id = 预派 id；调用点 print.ts fork 形传 sessionIdOverride =
+    // 预派 id）
+    resetProjectForTesting()
+    clearSessionMessagesCache()
+    switchTo('forced-1')
+    const out = await processResumedConversation(
+      {
+        messages: [
+          userMsg('p-u1', 'parent question'),
+          asstMsg('p-a1', 'parent answer', 'a-1'),
+        ],
+        contentReplacements: recs,
+        sessionId: 'func-restore-d1src',
+      },
+      { forkSession: true, sessionIdOverride: 'forced-1' },
+    )
+    await flushSessionStorage()
+
+    // 预派 id 生效（采纳 + 配对 reset——env 恒为预派 id）
+    expect(getSessionEnv().getSessionId()).toBe('forced-1')
+    expect(out.contentReplacements).toBe(recs)
+
+    // R-T02：新转录文件含父消息链 UUID（新文件 UUID 集空 = 全量继承）
+    const newFile = getTranscriptPath()
+    expect(existsSync(newFile)).toBe(true)
+    const lines = readFileSync(newFile, 'utf-8').trim().split('\n')
+    expect(lines.some(l => l.includes('"p-u1"'))).toBe(true)
+    expect(lines.some(l => l.includes('"p-a1"'))).toBe(true)
+
+    // R-T03（宿主 L1 形承载）：新转录文件可独立重建父上下文——
+    // loadTranscriptFile(新文件) 恢复出父消息（transcriptContext 数据源）
+    const reloaded = await loadTranscriptFile(newFile)
+    expect(reloaded.messages.has('p-u1')).toBe(true)
+    expect(reloaded.messages.has('p-a1')).toBe(true)
+
+    // R-T04：content-replacement entry 戳 = 预派 id（落对文件）
+    const crLine = lines.find(l => l.includes('"content-replacement"'))
+    expect(crLine).toBeDefined()
+    expect(JSON.parse(crLine!)).toMatchObject({
+      type: 'content-replacement',
+      sessionId: 'forced-1',
+    })
+  })
+
+  test('R-T01 fresh-id fork：现役零动锚（env 不翻转 + 父链不播种零写）', async () => {
+    switchTo('d1src2')
+    await recordTranscript([userMsg('q-u1', 'parent')])
+    await flushSessionStorage()
+
+    resetProjectForTesting()
+    clearSessionMessagesCache()
+    switchTo('fork-fresh')
+    await processResumedConversation(
+      { messages: [userMsg('q-u1', 'parent')], sessionId: 'func-restore-d1src2' },
+      { forkSession: true },
+    )
+    await flushSessionStorage()
+
+    // 现役语义：env 保留 fresh startup id
+    expect(getSessionEnv().getSessionId()).toBe('func-restore-fork-fresh')
+    // 零动锚：restore 不播种父链（现役形 = 消费面 recordTranscript 全量首写）
+    expect(existsSync(getTranscriptPath())).toBe(false)
+  })
+
+  test('R-T06 fresh-id fork 无 contentReplacements：跳播种零错', async () => {
+    resetProjectForTesting()
+    clearSessionMessagesCache()
+    switchTo('fork-fresh2')
+    const out = await processResumedConversation(
+      { messages: [], sessionId: 'any' },
+      { forkSession: true },
+    )
+    expect(out.contentReplacements).toBeUndefined()
+    expect(existsSync(getTranscriptPath())).toBe(false)
+  })
+
+  test('R-T07 forced-id fork + 空父链：播种零消息零错（零写零挂零异常）', async () => {
+    resetProjectForTesting()
+    clearSessionMessagesCache()
+    switchTo('forced-2')
+    await processResumedConversation(
+      { messages: [], sessionId: 'any' },
+      { forkSession: true, sessionIdOverride: 'forced-2' },
+    )
+    await flushSessionStorage()
+    expect(getSessionEnv().getSessionId()).toBe('forced-2')
+    // 空父链 → recordTranscript 不触发 → 新文件零物化（零写零挂）
+    expect(existsSync(getTranscriptPath())).toBe(false)
+  })
+})

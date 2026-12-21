@@ -54,6 +54,7 @@ import { getSessionEnv } from './env'
 import {
   adoptResumedSessionFile,
   recordContentReplacement,
+  recordTranscript,
   resetSessionFilePointer,
   restoreSessionMetadata,
   saveMode,
@@ -141,8 +142,36 @@ export async function processResumedConversation(
       getSessionEnv().switchSession(sid)
       await resetSessionFilePointer()
     }
+  } else if (opts.sessionIdOverride) {
+    // W-D1-RIDER（0.1.158 候，SDD v1.1 @44f4956b §1）：fork × forced
+    // session-id 转录继承解耦——forced id 形（0.1.157 宿主修形 A 新现组合：
+    // `--session-id <预派> --resume <p> --fork-session`；无在役消费者）。
+    // ① forced id 采纳（审计落钉 1：switchSession + resetSessionFilePointer
+    // 两调用成对——非 fork 分支同形为证；switchSession 单独不重挂转录指
+    // 针，单腿实现 = 「未挂」根因本体复活。setup.ts:134 已切预派 id 则此
+    // 处幂等 noop）。
+    getSessionEnv().switchSession(opts.sessionIdOverride)
+    await resetSessionFilePointer()
+    // ② 转录播种结构化：父消息链经既有写面 recordTranscript 落当前（新）
+    // 会话转录——等价 TUI fork mount 的 useLogMessages recordTranscript
+    // 全量首写语义。新文件 UUID 集空 = 全量继承；撞号形（审计落钉 2）=
+    // forced id 撞非空既有文件，首 record 按 UUID 去重 = 部分继承——分配
+    // 规则现役不含排除撞号，语义注明「部分继承 by UUID dedup」，实施不
+    // 排除不扩裁。空父链（审计落钉 3）= 零消息不触发 insertMessageChain，
+    // 零写零挂零异常（R-T07）。写点在 resetSessionFilePointer 之后——
+    // 指针已挂新文件（惰性物化），播种落对文件。
+    if (result.messages.length > 0) {
+      await recordTranscript(result.messages)
+    }
+    // ③ contentReplacements 播种（FROZEN 误分类防注释见下方 fresh 分支
+    // 逐字块——同 write 面同 rationale；forced id 形下 getSessionId() =
+    // 预派 id，盖章随当前 id，loadTranscriptFile 键控查找匹配）。
+    if (result.contentReplacements?.length) {
+      await recordContentReplacement(result.contentReplacements)
+    }
   } else if (result.contentReplacements?.length) {
-    // --fork-session keeps the fresh startup session ID. useLogMessages will
+    // --fork-session（fresh-id 现役形——R-T01/R-T06 零动锚，逐字保留）
+    // keeps the fresh startup session ID. useLogMessages will
     // copy source messages into the new JSONL via recordTranscript, but
     // content-replacement entries are a separate entry type only written by
     // recordContentReplacement (which query.ts calls for newlyReplaced, never
