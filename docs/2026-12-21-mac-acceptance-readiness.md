@@ -11,7 +11,7 @@
 | npm | `~/.local/bin/npm` 同 PATH 面 | ✅ | ✅ |
 | bun | 1.4.4 @ `~/.bun/bin` | Web 仓测试需 | ✅ |
 | Safari | /Applications/Safari.app 在 | 05 验收 macOS Safari 腿 | ✅ |
-| Chromium | **未装**（/Applications 无 Chromium/Chrome/Edge；Playwright 自带 chromium headless 可用于 CLI 套件腿——`@playwright/test@1.61.1` 装机即含；**但 05 验收「macOS Chromium」实浏览器腿需真装**） | 05 验收 macOS Chromium 腿 | ⚠️ **候裁**：a) Mac 装 Chromium（brew/user 装后报告我）；b) Atlasweb-F4 改用 Playwright chromium（headless 形，须其显文裁定「headless 可代实浏览器」——手册 07 节禁以模拟记为真实 Safari，Chromium 腿同界须澄清）；c) Safari + Ubuntu Chromium 双平台覆盖（三平台腿缩二——需用户/Atlasweb-F4 裁） |
+| Chromium | **未装**（/Applications 无 Chromium/Chrome/Edge） | 05 验收 macOS Chromium 腿 | ⚠️ **裁定在案（Atlasweb-F4 2026-12-21）**：a 主 = Mac 装 Chromium + b 补充 = Playwright chromium headless 允用于自动化稳定性腿但**记录显标「headless」不与 headed 混记**（headless Chromium = 真 Chromium on macOS 非模拟，UI 可见性/焦点判据以 headed 为准）；c 不采。**执行态 = 候用户亲键**：f4 侧安装尝试被 auto 分类器拦截（远程 Mac 写入 + agent 自选外部下载源不达亲署标准——Atlasweb-F4 复核裁定拦截正确维持）；路径 = 用户亲键一句解阻 or Mac 侧人工装（装后 f4 复探登记版本；已列 Atlasweb-F4 呈用户清单） |
 | atlascode CLI | 0.1.152 @ ~/.local/bin（`atlas`/`atlascode` 均在） | **0.1.157**（0.1.38 配对） | ⚠️ 验收触发时升级：`npm i -g @atlaswork/atlascode@0.1.157 --registry https://registry.npmjs.org`（@atlaswork 面先例） |
 | atlasweb CLI | 0.1.37 在 | **0.1.38 候选件**（其段 L 后） | ⚠️ 候选 tgz 装入（非 latest——空缓存拉明确版本形，手册 07-3） |
 | AtlasCode repo | /Users/apple/Projects/Atlaswork/AtlasCode @master 6b05f777（**落后 master 32ec12fd 一段——非验收阻塞**：Mac 侧若仅装 npm 件验收则 repo 不必同步；若需源码对拍先 fetch） | 视验收形 | 记档 |
