@@ -288,6 +288,9 @@ export function buildHeadlessOptions(
     agent: options.agent as HeadlessOptions['agent'],
     // W-ISS-C C2 格 5（#14）：--fork-session 透传（仅 resume/continue 消费）
     forkSession: options.forkSession === true ? true : undefined,
+    // W-D1-RIDER（0.1.158 候）：--session-id 预派 id 透传（fork 形消费面；
+    // runCliSetup customSessionId 同源映射）
+    customSessionId: options.sessionId as HeadlessOptions['customSessionId'],
     // W-ISS-C C2 格 6（#15）：--agents JSON 原串透传（print.ts 内联解析 fail-loud）
     agents: options.agents as HeadlessOptions['agents'],
     // W-MODELCFG-1（0.1.148 候）：--model-metadata-version 透传（Number 折转；

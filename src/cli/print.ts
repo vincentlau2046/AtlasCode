@@ -323,6 +323,12 @@ export interface HeadlessOptions {
   // 时消费；engine processResumedConversation fork 分支 = fresh startup session
   // ID + contentReplacements 播种）。flag 缺席 = undefined = 原行为零变。
   forkSession?: boolean
+  // W-D1-RIDER（0.1.158 候）：--session-id 预派 id 透传（runCliSetup 已
+  // switchSession 前置生效；本字段仅 fork 形消费——loadResumedMessages 调
+  // processResumedConversation 时 fork 分支采纳预派 id + 转录播种；非 fork
+  // 形 sessionIdOverride 恒 = 被恢复父 id 不变）。flag 缺席 = undefined =
+  // fresh-id fork 现役零动锚（R-T01/R-T06）。
+  customSessionId?: string
   // W-ISS-C C2 格 6（#15，0.1.136）：--agents JSON 定义（print.ts 内联解析，
   // fail-loud；flag 缺席 = undefined = 原行为零变）。
   agents?: string
@@ -2815,7 +2821,16 @@ async function loadResumedMessages(
       >[0]['messages'],
       sessionId: resumedId,
     },
-    { forkSession: options.forkSession ?? false, sessionIdOverride: resumedId },
+    // W-D1-RIDER（0.1.158 候）：fork 形 sessionIdOverride = --session-id
+    // 预派 id（engine fork 分支采纳 + 转录播种；缺席 = fresh-id fork 现役
+    // 零动锚 R-T01/R-T06——本调用点两 lane 原恒传 resumedId=父 id，fork
+    // 分支原不消费故无害；新增 forced-id 采纳后必须分义，否则 switch 到
+    // 父 id = fork 写穿父转录）；非 fork 形 = resumedId（resume 语义零变）。
+    {
+      forkSession: options.forkSession ?? false,
+      sessionIdOverride:
+        options.forkSession === true ? options.customSessionId : resumedId,
+    },
   )
   return conversation as unknown as Message[]
 }
