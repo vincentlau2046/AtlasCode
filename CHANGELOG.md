@@ -4,6 +4,16 @@
 启动时抓取本文件缓存展示，见 `src/tui/utils/releaseNotes.ts`）。
 版本纪律：`0.1.x` 内自主递增，跨 `0.2`/`1.0` 需产品裁定。
 
+## v0.1.157（2026-12-21）
+
+**工作区信任管理 + 审批解释契约波**（W-0138 A+B 一版两卡；联合手册 0.1.38 配套；判定单 user-e2e/reports/r-20261220-w0138a-gate.md §8+§10 合并采认；canon 5932/3 fail 恰环境红零交集）。
+
+- **A 卡·`atlascode permissions trust status|grant|revoke --json --version-contract 1`**：工作区信任管理契约 v1——expected_revision 乐观并发（跨进程幂等主担）+ 状态幂等（重复 revoke/grant = result 回放 revision 不变）+ operation_id 审计标签 echo + trustRevision 单键单调计数；六错误枚举（revision_conflict 含 current_revision / workspace_mismatch / config_corrupted / read_failed / storage_error / invalid_request——rc0 业务形、rc2 语法形、rc1 内部形）；写链复用 TUI 同源锁写核（kernel seam 参数化 + 键同源收敛——canonical git root 归并，CLI/Web/TUI 信任同键）；首写 ENOENT-only {} 种子。
+- **B 卡·approval_request 增 `reason`（wire v2 加性 optional，旧消费者零破坏）**：四值闭集 ordinary_ask/explicit_ask/safety_check/unknown——修复 R4 定谳缺口（0.1.156 approval_request 零 reason 字段，宿主无从分辨 Bypass 失效 vs 设计拦截）；**approval_denied 事件**（引擎侧硬拒 hard_rule/tool_self 结构化可见性，三值域 policy_denied/safety_check/unknown）；**capabilities `--model` 可选参**（实际模型判定零推理）。硬红线：policy_denied 永不进可批准载荷（分集）。
+- W6 残留「trust/config mirror 单源收敛」随 A 卡 W0 销项；literal 回表欠账两笔补齐。
+
+**破坏性变化（升级须知）**：无既有行为变化（新命令族 + wire 加性 optional + 可选参全 additive；TUI 零变对拍）。
+
 ## v0.1.156（2026-12-20）
 
 **审批规则与 Auto 修复波**（W-APPROVALRULES-1；PR #47 SDD 采认；判定单 `user-e2e/reports/r-20261220-wapprovalrules1-gate.md`；canon 5876 pass 4 fail 恰基线零新红；gate f4 采认 §八 @2d67e8ae）。
