@@ -57,3 +57,7 @@ macOS /var ↔ /private/var 目录别名双形：同一直录可产生两种持�
 - **F2 [MED] = 接受风险 + 显文**：可变 symlink 批准后重指向 = path-string 信任模型固有面（rm+重建同类；realpath 重指向未扩权）；身份钉死（dev+ino）= 独立卡候需求出现，本卡不做。
 - 回归腿增：revoke 经 canonical 后 alias 侧 status 验伪 direct=false + 反向分叉腿 + grant 侧最小面腿；T-03b「别名记录零触碰」断言废止换新形。
 - gate §6 相应面加批注（T-03b 采认被本回裁 supersede——诚实入档）。
+
+## 7. v1.3 显文增补（F1' 回裁，2026-12-22）
+
+- **F1'（悬空别名复活洞）= 登记接受风险 + 残留面显文**：revoke 时 realpath 失败的 granted 记录不入清扫组（不可证等价）→ revoke 后路径恢复记录复活。残留面 = 悬空+granted 记录复活窗（条件性窄窗；「删+重建信任存活」本体为 F2 接受面）。**不可解析记录身份不可知——清扫越界风险（误清无关工作区 grant，卸载卷例）> 窄窗复活**；收权从严适用域 = 可证等价面。**dev+ino 身份钉死独立卡 scope 并 F2/F1' 两面**（需求出现再启动）。
