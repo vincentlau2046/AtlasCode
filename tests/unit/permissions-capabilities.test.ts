@@ -69,10 +69,10 @@ describe('parseCapabilitiesArgs', () => {
     expect(r.ok).toBe(false)
   })
 
-  test('未知参数 → 拒', () => {
-    const r = parseCapabilitiesArgs(['--json', '--version-contract', '1', '--session-id', 'x'])
+  test('未知参数 → 拒（fixture 换真未知参——W-P39-1 G2 起 --session-id 转正 additive）', () => {
+    const r = parseCapabilitiesArgs(['--json', '--version-contract', '1', '--advisor', 'x'])
     expect(r.ok).toBe(false)
-    if (!r.ok) expect(r.reason).toContain('--session-id')
+    if (!r.ok) expect(r.reason).toContain('--advisor')
   })
 })
 

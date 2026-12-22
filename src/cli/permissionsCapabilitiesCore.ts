@@ -29,16 +29,25 @@
  * （W1a 单源；本模块只做配置投影，不复制判定逻辑）。
  */
 
-import { resolve as resolvePath } from 'path'
+import { join, resolve as resolvePath } from 'path'
 
 // W-0138A W0（0.1.157 候）：trust/config mirror 单源收敛（W6 合并义务）——
 // getGlobalClaudeFile / normalizePathForConfigKey 镜像换 kernel 真实现
 // （cli→kernel allow 边随本切片登记 eslint.config.mjs，cli 域扩 allow 先例
 // 同型 S-C3 modelprovider / S3a tui→kernel）。
+import { stat as statPromise, open as openPromise } from 'fs/promises'
 import { getGlobalClaudeFile } from '../kernel/utils/env.js'
 import { normalizePathForConfigKey } from '../kernel/utils/pathKey.js'
 import { getSettingsForSource } from '../engine'
-import { resolveModelConfigQuery } from '../modelprovider'
+import { resolveModelConfigQuery, type ModelConfigResolution } from '../modelprovider'
+// W-P39-1 G2（0.1.159 候）：cli→engine session 子路径直连（engine barrel 未
+// 导出 session/load；web runtimeDefault.ts scoped entry-point 先例同型——
+// eslint.config.mjs 本文件 scoped 块登记 + 头注同记）。cli 域 allow 面已含
+// engine 域。
+import { loadSessionFile } from '../engine/session/load.js'
+import { getProjectDir } from '../engine/session/paths.js'
+import { getSessionEnv } from '../engine/session/env.js'
+import type { TranscriptMessage } from '../engine/session/types.js'
 import { getFsImplementation } from '../shared'
 import {
   projectCapabilityModes,
@@ -56,6 +65,10 @@ export type CapabilitiesArgs = {
   versionContract: '1'
   /** W-0138B（SDD §2.4）：显式模型 ref（additive optional）。 */
   model?: string
+  /** W-P39-1 G2（SDD §0）：会话持久态只读投影（additive optional；uuid
+   * 语义违规 = 语义形 rc0 invalid_request——handler/core 层判，语法缺值
+   * 才 rc2）。 */
+  sessionId?: string
 }
 
 export type ParseCapabilitiesResult =
@@ -63,13 +76,14 @@ export type ParseCapabilitiesResult =
   | { ok: false; reason: string }
 
 export const CAPABILITIES_USAGE =
-  'Usage: atlascode permissions capabilities --json --version-contract 1 [--model <id>]\n'
+  'Usage: atlascode permissions capabilities --json --version-contract 1 [--model <id>] [--session-id <uuid>]\n'
 
 /** binMain 早拦截 argv 手解析（严格形；拒绝一切未知/缺失/错值）。 */
 export function parseCapabilitiesArgs(argv: string[]): ParseCapabilitiesResult {
   let json = false
   let versionContract: string | undefined
   let model: string | undefined
+  let sessionId: string | undefined
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === undefined) continue
@@ -95,6 +109,17 @@ export function parseCapabilitiesArgs(argv: string[]): ParseCapabilitiesResult {
       }
       continue
     }
+    // W-P39-1 G2（0.1.159 候，SDD §0）：--session-id 可选参（additive——
+    // 同 --model 先例形）。缺值 = 语法形 rc2；值非 uuid 形 = 语义违规
+    //（rc0 invalid_request——readSessionFace 判，与 --model 语义形同文
+    // 分界：语法归 parse，语义归 core/handler）。
+    if (a === '--session-id') {
+      sessionId = argv[++i]
+      if (sessionId === undefined) {
+        return { ok: false, reason: '--session-id requires a value' }
+      }
+      continue
+    }
     return { ok: false, reason: `unknown argument '${a}'` }
   }
   if (!json) return { ok: false, reason: "missing required flag '--json'" }
@@ -110,7 +135,7 @@ export function parseCapabilitiesArgs(argv: string[]): ParseCapabilitiesResult {
       reason: `unsupported version contract '${versionContract}' (supported: ${PERMISSIONS_CAPABILITIES_VERSION})`,
     }
   }
-  return { ok: true, args: { json: true, versionContract: '1', model } }
+  return { ok: true, args: { json: true, versionContract: '1', model, sessionId } }
 }
 
 /**
@@ -218,21 +243,30 @@ export type CapabilitiesSnapshotInputs = {
 /**
  * snapshot 单行 JSON 组装（判定走 W1a projectCapabilityModes 单源；本函数
  * 不复制判定逻辑）。session_id 恒 null（本命令零会话创建——契约红线）。
+ * W-P39-1 G2：session 块仅显式 --session-id 在场时出现（additive optional
+ * ——旧消费者零破坏，P-T04 键集冻结单测锁）。
  */
 export function buildCapabilitiesSnapshot(
   inputs: CapabilitiesSnapshotInputs,
+  session?: CapabilitiesSessionBlock,
 ): string {
   const modes = projectCapabilityModes(inputs.env)
-  return (
-    JSON.stringify({
-      v: 1,
-      workspace_id: inputs.workspaceId,
-      session_id: null,
-      model: inputs.model,
-      modes,
-      rules: CAPABILITIES_RULES,
-    }) ?? ''
-  )
+  const payload: Record<string, unknown> = {
+    v: 1,
+    workspace_id: inputs.workspaceId,
+    session_id: null,
+    model: inputs.model,
+    modes,
+    rules: CAPABILITIES_RULES,
+  }
+  if (session !== undefined) {
+    payload['session'] = {
+      session_id: session.sessionId,
+      model: session.model,
+      permission_mode: session.permissionMode,
+    }
+  }
+  return JSON.stringify(payload) ?? ''
 }
 
 /**
@@ -263,4 +297,157 @@ export function readModelFace(ref?: string): {
     return { model: def.ref, modelSupported: true }
   }
   return { model: null, modelSupported: false }
+}
+
+// ── W-P39-1 G2（0.1.159 候，SDD v1.0 @077188de §0 + W0 勘察 @c83c91a2）──
+//
+// session 块只读投影：读路径 = loadSessionFile（W0-① 纯读
+// `<projectsDir>/<sanitized originalCwd>/<sid>.jsonl`，零写零宿主 scope
+// 面）；路径键 = 发起进程自身 workspace（getSessionEnv().getOriginalCwd()）
+// ——他 workspace/他用户的 session id 解析到本 scope 内不存在的路径，与
+// 无记录同形（W0-② 钉形：跨域并入 session_not_found，防存在性探针——
+// v1 零 scope_denied）。
+//
+// session.model 投影源 = 转录末位 assistant 记录 message.model（历史事实
+// ——最后落档回合实收模型，W0-③：resume 显式 --model 重解析胜出、会话
+// 原模型不锁，投影非 resume 期预测）。投影经 resolveModelConfigQuery({ref})
+// 同一披露门（门拒 → unavailable/policy_denied，ref 不发——SDD 必改 1b
+// 行为钉）。形 = 冻结契约 ModelConfigResolution 逐字（docs/
+// model-config-schema-v1.md 单源；Ruling 1——SDD 括注里 resolved 形的
+// reasonCode/credentialStatus 为对契约类型的转写误，契约是 binding
+// authority，「零自创第二形」红线：resolved 形 = {status, ref, source}）。
+//
+// session.permission_mode v1 恒 null（W0-① 钉形：engine 转录零 permission
+// 模式记录——transcript type:'mode' 记录 = coordinator|normal 工作台态
+// （session/types.ts ModeEntry），非权限模式；fail-closed 不猜）。
+//
+// 失败闭集（SDD 必改 2b，rc0 业务形）：
+//   invalid_request（uuid 语义违规）| session_not_found（ENOENT，跨域
+//   并入）| read_failed（在档但 stat 异常/读/解析失败——与 not_found
+//   互斥拆分）。
+
+/** session 块 wire 形（snapshot.session；仅 --session-id 在场出现）。 */
+export type CapabilitiesSessionBlock = {
+  sessionId: string
+  /** 契约 v1 Resolution 逐字；转录零 assistant 模型记录 → null（Ruling
+   * 2——SDD 未覆盖空转录边，fail-closed 不猜）。 */
+  model: ModelConfigResolution | null
+  /** v1 恒 null（W0 钉形，Ruling 3）。 */
+  permissionMode: null
+}
+
+export type SessionFaceResult =
+  | { kind: 'ok'; projection: CapabilitiesSessionBlock }
+  | { kind: 'invalid_request' }
+  | { kind: 'session_not_found' }
+  | { kind: 'read_failed' }
+
+/** uuid 规范形判别（P-T05 语义违规核；大小写不敏感）。 */
+export function isWellFormedSessionId(v: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+    v,
+  )
+}
+
+/**
+ * 转录文件存在性 + 读可达性三态判别核。
+ *
+ * ★loadTranscriptFile 吞错语义锚（load.ts catch：域定型错 TooLarge/
+ * ChangedDuringRead 上抛，**其余读取失败吞为空载**——EACCES/损坏均落空
+ * Map）：read_failed 不可经装载异常触达，必须在本探针判定——stat ok 后
+ * 追加 openSync('r') 读可达探测（零内容读取，副作用面 = open+close 一对
+ * fd；读失败 fail-closed → read_failed，杜绝「不可读混映 ok+空投影」——
+ * SDD 必改 2a 禁形）。ENOENT → missing（跨域并入同值，W0-②）。
+ */
+type SessionFileStat = 'ok' | 'missing' | 'unreadable'
+
+async function defaultSessionFileExists(sessionId: string): Promise<SessionFileStat> {
+  const file = join(
+    getProjectDir(getSessionEnv().getOriginalCwd()),
+    `${sessionId}.jsonl`,
+  )
+  try {
+    await statPromise(file)
+  } catch (e) {
+    return (e as { code?: string }).code === 'ENOENT' ? 'missing' : 'unreadable'
+  }
+  let handle: Awaited<ReturnType<typeof openPromise>>
+  try {
+    handle = await openPromise(file, 'r')
+  } catch (e) {
+    if ((e as { code?: string }).code === 'ENOENT') return 'missing'
+    return 'unreadable'
+  }
+  await handle.close()
+  return 'ok'
+}
+
+/** 转录装载（W0-① 勘察读路径单源 = loadSessionFile）。 */
+async function defaultLoadSessionMessages(
+  sessionId: string,
+): Promise<Map<string, TranscriptMessage>> {
+  const loaded = await loadSessionFile(sessionId)
+  return loaded.messages
+}
+
+/**
+ * session 块只读投影核。deps 注入面供单测（零真实盘；readPersistedWorkspace
+ * Trust 先例同型）——resolveRequested 缺省 = resolveModelConfigQuery({ref})
+ * .requested 单源单行委托（注入仅测试缝，行为面单源不复制）。
+ */
+export async function readSessionFace(
+  sessionId: string,
+  deps: {
+    isWellFormed(v: string): boolean
+    sessionFileExists(sessionId: string): Promise<SessionFileStat>
+    loadSessionMessages(sessionId: string): Promise<Map<string, TranscriptMessage>>
+    resolveRequested(ref: string): ModelConfigResolution | undefined
+  } = {
+    isWellFormed: isWellFormedSessionId,
+    sessionFileExists: defaultSessionFileExists,
+    loadSessionMessages: defaultLoadSessionMessages,
+    resolveRequested: ref => resolveModelConfigQuery({ ref }).requested,
+  },
+): Promise<SessionFaceResult> {
+  if (!deps.isWellFormed(sessionId)) return { kind: 'invalid_request' }
+  const stat = await deps.sessionFileExists(sessionId)
+  if (stat === 'missing') return { kind: 'session_not_found' }
+  if (stat === 'unreadable') return { kind: 'read_failed' }
+  let messages: Map<string, TranscriptMessage>
+  try {
+    messages = await deps.loadSessionMessages(sessionId)
+  } catch {
+    return { kind: 'read_failed' }
+  }
+  // 末位 assistant 记录 message.model（Map 迭代序 = 装载序 = 文件行序——
+  // 历史事实取「最后落档回合」）。
+  let rawModel: string | undefined
+  for (const m of messages.values()) {
+    if (m.type !== 'assistant') continue
+    const inner = (m as { message?: { model?: unknown } }).message
+    if (
+      inner !== undefined &&
+      inner !== null &&
+      typeof inner === 'object' &&
+      typeof (inner as { model?: unknown }).model === 'string'
+    ) {
+      const v = (inner as { model: string }).model
+      if (v.length > 0) rawModel = v
+    }
+  }
+  // Ruling 2：无 assistant 模型记录（空转录/纯 user 记录）→ null（fail-
+  // closed 不猜）；披露门经 resolveRequested（resolveModelConfigQuery 单源
+  // ——门拒 unavailable/policy_denied 逐字透传，ref 不发）。
+  const model =
+    rawModel === undefined
+      ? null
+      : (deps.resolveRequested(rawModel) ?? null)
+  return {
+    kind: 'ok',
+    projection: {
+      sessionId,
+      model,
+      permissionMode: null,
+    },
+  }
 }

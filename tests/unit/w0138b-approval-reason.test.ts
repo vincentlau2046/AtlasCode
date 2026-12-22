@@ -213,16 +213,16 @@ describe('parseCapabilitiesArgs --model（§2.4 additive）', () => {
     if (r.ok) expect(r.args.model).toBeUndefined()
   })
 
-  test('未知参数仍拒（严格形不放松）', () => {
+  test('未知参数仍拒（严格形不放松；fixture 换真未知参——W-P39-1 G2 起 --session-id 转正 additive）', () => {
     const r = parseCapabilitiesArgs([
       '--json',
       '--version-contract',
       '1',
-      '--session-id',
+      '--advisor',
       'x',
     ])
     expect(r.ok).toBe(false)
-    if (!r.ok) expect(r.reason).toContain('--session-id')
+    if (!r.ok) expect(r.reason).toContain('--advisor')
   })
 
   test('help usage Δ：--model 进 usage（§5-⑥ 预注册）', () => {

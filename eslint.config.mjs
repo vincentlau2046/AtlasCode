@@ -471,6 +471,27 @@ export default tseslint.config(
       ]),
     },
   },
+  // W-P39-1 G2（0.1.159 候）：capabilities session 块只读投影——cli 域
+  // permissionsCapabilitiesCore 直连 engine session 四子模块（load/paths/
+  // env/types；engine barrel 未导出 session/load，窄 spine 不加 re-export；
+  // web runtimeDefault scoped 先例同型。消费文件头注同登记）。
+  {
+    files: ["src/cli/permissionsCapabilitiesCore.ts"],
+    rules: {
+      "boundaries/entry-point": scopedEntryPoint([
+        {
+          target: "engine",
+          allow: [
+            "index.ts",
+            "session/load.ts",
+            "session/paths.ts",
+            "session/env.ts",
+            "session/types.ts",
+          ],
+        },
+      ]),
+    },
+  },
   // S0-R4 件 A（呈批书 L1/L5，f4 §10 @7ecf0fa4 批复）：readonlyRuntime 搜索
   // 装配 import engine/session/search（搜索文本面真体复用，载体闭包允许面）。
   // follow.ts/readonlyRuntime.ts 的 session/readonly.ts 允许为既有缺漏补登记
