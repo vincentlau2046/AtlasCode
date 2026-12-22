@@ -18,6 +18,7 @@ import {
   afterEach,
 } from 'bun:test'
 import { mkdtempSync } from 'fs'
+import { basename } from 'path'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import {
@@ -79,10 +80,17 @@ describe('存储域路径面（纯路径计算，零 I/O）', () => {
     expect(sanitizePathComponent('team/name x.json')).toBe('team-name-x-json')
   })
 
-  test('getTasksDir/getTaskPath 走 ATLAS_CONFIG_DIR（调用期读 env）', () => {
+  test('getTasksDir/getTaskPath 走 ATLAS_CONFIG_DIR（调用期读 env）+ 列目录名单射（AC-07 安全修形）', () => {
     process.env.ATLAS_CONFIG_DIR = CONFIG_TMP
-    expect(getTasksDir('team/name')).toBe(join(CONFIG_TMP, 'tasks', 'team-name'))
+    // 恒等形（sanitize 无损——session UUID/安全名族）：直改名空间零变
     expect(getTaskPath('abc', '7')).toBe(join(CONFIG_TMP, 'tasks', 'abc', '7.json'))
+    expect(getTasksDir('tasklist-01_x')).toBe(join(CONFIG_TMP, 'tasks', 'tasklist-01_x'))
+    // 有损形（键含分隔符族——workspace canonical 键）：哈希目录名
+    //（-h + sha256 前 24 hex；修 sanitize 碰撞漏洞，安全 review #1）
+    const lossy = getTasksDir('team/name')
+    expect(basename(lossy)).toMatch(/^-h[0-9a-f]{24}$/)
+    // 碰撞对单射：sanitize 同折的两键目录互异
+    expect(getTasksDir('x/a-b')).not.toBe(getTasksDir('x/a/b'))
   })
 })
 
