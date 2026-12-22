@@ -4,6 +4,20 @@
 启动时抓取本文件缓存展示，见 `src/tui/utils/releaseNotes.ts`）。
 版本纪律：`0.1.x` 内自主递增，跨 `0.2`/`1.0` 需产品裁定。
 
+## v0.1.159（2026-12-22）
+
+**会话持久态只读投影**（W-P39-1 G2 最小波；SDD v1.0 @077188de 审计链闭 + W0 三勘察 @c83c91a2；判定单 worktree 判定单 §3 rulings + §7 f4 gate 采认 @a829ea67 + §8 Atlas-reveiw 审计通过 @a3994ad1）。
+
+- **`permissions capabilities --json --version-contract 1 --session-id <uuid>` 新可选参**：会话持久态只读投影——additive `session` 块（v1 六键全兼容，无参调用逐字段零变 P-T04 双承载）：
+  - `session.model` = 契约 v1 Resolution 逐字（`{status:'resolved',ref,source}|{status:'unavailable',reasonCode}`；经 resolveModelConfigQuery 同一披露门——门拒 → unavailable/policy_denied ref 不发）；
+  - `session.permission_mode` 恒 null（v1 fail-closed：engine 转录零权限模式记录，不猜）；
+  - 无 assistant 模型记录（空转录/纯 user）→ model null（同构 fail-closed）。
+- **失败枚举闭集**（与 A 卡 §2.4 同文）：invalid_request（uuid 语义违规）| session_not_found（uuid 合法无记录，**跨域并入**——防存在性探针，零 scope_denied）| read_failed（在档但读不可达——stat+open('r') 读可达探针判定，杜绝不可读混映 ok+空投影）；rc0 业务形 / rc2 语法形 / rc1 内部形三形分界。
+- **查询只读红线保持**：读路径 = loadSessionFile 纯读（workspace 作用域路径按构造）；P-T07 哨兵（transcript/settings mtime/清单/锁文件 + gateway calls=0）零变实证；威胁模型边界显文（uuid 判别核拒穿越 + 路径恒派生；symlink/hardlink 同用户面在外）。
+- 判读序：判定单 > SDD §0 括注（括注 credentialStatus/reasonCode 系审计转写误，双源裁决契约 binding authority；审计链自纠在案）。
+
+**破坏性变化（升级须知）**：无既有行为变化（additive optional 参 + additive 键；TUI/其余命令零触碰）。
+
 ## v0.1.158（2026-12-21）
 
 **fork × forced session-id 转录继承解耦**（W-D1-RIDER 快版小波；D1 宿主接收面缺陷的引擎侧配套修形；判定单 user-e2e/reports/r-20261221-d1rider-gate.md §4 合并采认）。
