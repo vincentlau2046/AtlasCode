@@ -210,6 +210,12 @@ export function parseTasksWriteArgs(argv: string[]): ParsedTasksWriteArgs {
       reason: `invalid --status (expected one of ${TASK_STATUSES.join('|')})`,
     }
   }
+  // update --subject 同 create 非空规约（安全 review #3：空/空白 subject
+  // 落盘会毒化快照投影面——safeText('')→null→inconsistent 整读）。
+  const updateSubject = getString('--subject')
+  if (updateSubject !== undefined && updateSubject.trim() === '') {
+    return { ok: false, reason: 'invalid --subject (must be non-empty)' }
+  }
   return {
     ok: true,
     verb: 'update',
@@ -375,7 +381,14 @@ export async function runTasksUpdate(
     updates.status = args.status as (typeof TASK_STATUSES)[number]
   }
   if (args.owner !== undefined) updates.owner = args.owner
-  if (args.subject !== undefined) updates.subject = args.subject
+  if (args.subject !== undefined) {
+    // 直调面双防（parse 面同规约前置；安全 review #3——空 subject 落盘 =
+    // 快照投影 inconsistent 毒化，invalid_request 拒绝零写入）。
+    if (args.subject.trim() === '') {
+      return { ok: false, code: 'invalid_request' }
+    }
+    updates.subject = args.subject
+  }
   if (args.description !== undefined) updates.description = args.description
   if (Object.keys(updates).length === 0) {
     return { ok: false, code: 'invalid_request' }

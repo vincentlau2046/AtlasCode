@@ -413,4 +413,81 @@ describe('W-P40 AC-07 核验腿矩阵', () => {
     expect(coreSource.includes('fetch(')).toBe(false)
     expect(coreSource.includes('queryAgentLoop')).toBe(false)
   })
+
+  test('T-13 列目录单射映射（安全 review #1）：sanitize 碰撞对（a-b vs a/b）独立列零互踩', async () => {
+    const base = mkdtempSync(join(tmpdir(), 'ac07-coll-'))
+    try {
+      const wsDash = join(base, 'a-b')
+      const wsSlash = join(base, 'a', 'b')
+      mkdirSync(wsSlash, { recursive: true })
+      seedTrust(wsDash, true)
+      seedTrust(wsSlash, true)
+      const d = deps()
+      const c1 = await runTasksCreate({ cwd: wsDash, subject: 'in dash' }, d)
+      const c2 = await runTasksCreate({ cwd: wsSlash, subject: 'in slash' }, d)
+      expect(c1.ok).toBe(true)
+      expect(c2.ok).toBe(true)
+      const keyDash = resolveProjectConfigKey(wsDash)
+      const keySlash = resolveProjectConfigKey(wsSlash)
+      expect(keyDash).not.toBe(keySlash)
+      // 有损 sanitize 碰撞对 → 目录名哈希形单射互异（零同列）
+      expect(getTasksDir(keyDash)).not.toBe(getTasksDir(keySlash))
+      // 跨列零互踩：dash 列 update 不触 slash 列
+      const u = await runTasksUpdate(
+        { cwd: wsDash, taskId: '1', expectedRevision: 1, status: 'in_progress' },
+        d,
+      )
+      expect(u.ok).toBe(true)
+      expect((await getTask(keyDash, '1'))?.subject).toBe('in dash')
+      expect((await getTask(keyDash, '1'))?.status).toBe('in_progress')
+      expect((await getTask(keySlash, '1'))?.subject).toBe('in slash')
+      expect((await getTask(keySlash, '1'))?.status).toBe('pending')
+    } finally {
+      rmSync(base, { recursive: true, force: true })
+    }
+  })
+
+  test('T-14 update 空 subject 拒绝（安全 review #3）：parse rc2 判别 + 直调 invalid_request + 快照面无毒化', async () => {
+    seedTrust(workspaceA, true)
+    expect(
+      parseTasksWriteArgs([
+        'update', '--json', '--version-contract', '1', '--cwd', workspaceA,
+        '--task-id', '1', '--expected-revision', '1', '--subject', '   ',
+      ]).ok,
+    ).toBe(false)
+    const created = await runTasksCreate({ cwd: workspaceA, subject: 't' }, deps())
+    if (created.ok !== true) throw new Error('create failed')
+    const outcome = await runTasksUpdate(
+      { cwd: workspaceA, taskId: '1', expectedRevision: 1, subject: '' },
+      deps(),
+    )
+    expect(outcome.ok).toBe(false)
+    if (outcome.ok !== false) return
+    expect(outcome.code).toBe('invalid_request')
+    // 零写入 + 读侧投影面仍一致（无毒化）
+    expect(await readTaskListRevision(resolveProjectConfigKey(workspaceA))).toBe(1)
+    const snapshot = await readTaskSnapshotFromDir(
+      getTasksDir(resolveProjectConfigKey(workspaceA)),
+      '00000000-0000-4000-8000-000000000000',
+    )
+    expect(snapshot.kind).toBe('result')
+  })
+
+  test('T-15 revision 损坏 fail-closed（安全 review #6）：损坏计数器 → storage_error 零写入 + expected=0 不被放行', async () => {
+    seedTrust(workspaceA, true)
+    await runTasksCreate({ cwd: workspaceA, subject: 't' }, deps())
+    const listDir = getTasksDir(resolveProjectConfigKey(workspaceA))
+    const taskPath = join(listDir, '1.json')
+    const before = readFileSync(taskPath, 'utf-8')
+    writeFileSync(join(listDir, '.revision'), 'garbage!')
+    const outcome = await runTasksUpdate(
+      { cwd: workspaceA, taskId: '1', expectedRevision: 0, status: 'in_progress' },
+      deps(),
+    )
+    expect(outcome.ok).toBe(false)
+    if (outcome.ok !== false) return
+    expect(outcome.code).toBe('storage_error')
+    // 零写入（任务文件字节级不变）
+    expect(readFileSync(taskPath, 'utf-8')).toBe(before)
+  })
 })

@@ -53,7 +53,8 @@
  * 容错支逐字）/ unassignTeammateTasks 消费面（shell·swarm 波 TeamDelete）/
  * onTasksUpdated TUI 即时刷新消费（TUI 波）。
  */
-import { mkdir, readdir, readFile, unlink, writeFile } from 'fs/promises'
+import { mkdir, readdir, readFile, rename, unlink, writeFile } from 'fs/promises'
+import { createHash } from 'crypto'
 import { join } from 'path'
 import {
   getIsNonInteractiveSession,
@@ -354,11 +355,26 @@ export function sanitizePathComponent(input: string): string {
   return input.replace(/[^a-zA-Z0-9_-]/g, '-')
 }
 
+/**
+ * 列目录名单射映射（安全 review #1 修形）：sanitize 对键含 `/` `.` 等分隔
+ * 符族（workspace canonical 键形——`/tmp/x/a-b` 与 `/tmp/x/a/b` 同折）有损
+ * → 换哈希目录名（`-h` + sha256 前 24 hex；`-h` 前缀与直改名空间零交且
+ * 相互单射）。UUID/session-id 族 sanitize 恒等 → 0.1.154 读侧落钉路径
+ * 零变（快照读侧 f(session_id) 同形不受影响）。
+ */
+function taskListDirName(taskListId: string): string {
+  const safe = sanitizePathComponent(taskListId)
+  if (safe === taskListId) {
+    return safe
+  }
+  return `-h${createHash('sha256').update(taskListId).digest('hex').slice(0, 24)}`
+}
+
 export function getTasksDir(taskListId: string): string {
   return join(
     getAtlasConfigHomeDir(),
     'tasks',
-    sanitizePathComponent(taskListId),
+    taskListDirName(taskListId),
   )
 }
 
@@ -526,25 +542,46 @@ function getTaskListRevisionPath(taskListId: string): string {
   return join(getTasksDir(taskListId), TASK_LIST_REVISION_FILE)
 }
 
-/** 列级计数器读（文件缺席 = 0——trustRevision 首写形对齐）。 */
+/**
+ * 列级计数器读（安全 review #6 修形——fail-closed）：文件缺席（ENOENT）=
+ * 0（trustRevision 首写形）；I/O/权限故障与损坏/非法形（NaN/负/小数/非
+ * 规约十进制串）→ 抛（调用方 storage_error——禁 0 回退放行 expected=0
+ * CAS 绕过）。对 trustRevision 先例的 delta：trust 读面 0 回退保留（其
+ * CAS 面有 config_corrupted 独立判别），本域经此函数直通 CAS 对面故收紧。
+ */
 export async function readTaskListRevision(
   taskListId: string,
 ): Promise<number> {
+  let content: string
   try {
-    const content = (
-      await readFile(getTaskListRevisionPath(taskListId), 'utf-8')
-    ).trim()
-    const value = parseInt(content, 10)
-    return isNaN(value) ? 0 : value
-  } catch {
-    return 0
+    content = await readFile(getTaskListRevisionPath(taskListId), 'utf-8')
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+      return 0
+    }
+    throw e
   }
+  const trimmed = content.trim()
+  const value = Number.parseInt(trimmed, 10)
+  if (
+    !/^\d+$/.test(trimmed) ||
+    !Number.isSafeInteger(value) ||
+    String(value) !== trimmed
+  ) {
+    throw new Error(
+      `corrupt task list revision file (content ${JSON.stringify(trimmed)})`,
+    )
+  }
+  return value
 }
 
-/** 计数器单调推进（调用方持列锁；读旧值 +1 落盘，返回新值）。 */
+/** 计数器单调推进（调用方持列锁；读旧值 +1 原子落盘 tmp+rename，返回新值）。 */
 async function bumpTaskListRevisionLocked(taskListId: string): Promise<number> {
   const next = (await readTaskListRevision(taskListId)) + 1
-  await writeFile(getTaskListRevisionPath(taskListId), String(next))
+  const revPath = getTaskListRevisionPath(taskListId)
+  const tmpPath = `${revPath}.tmp`
+  await writeFile(tmpPath, String(next))
+  await rename(tmpPath, revPath)
   return next
 }
 
@@ -588,9 +625,11 @@ export type UpdateTaskWithRevisionOutcome =
 
 /**
  * CLI 写面 update（AC-07）：expected_revision CAS（trust 先例逐字序）——
- * ① 列锁内新鲜重读计数器 ≠ expected → revision_conflict（携带 current）；
- * ② 目标态已达（updates 全部 no-op diff）→ 幂等呈现 {changed:false,
- * revision 不变}；③ 实际变更 → updateTaskUnsafe 写 + 计数器 +1。
+ * ① 锁内新鲜读任务（存在性先于 CAS：不存在实体的 revision 冲突无意义）；
+ * ② 锁内新鲜重读计数器 ≠ expected → revision_conflict（携带 current）；
+ * ③ 目标态已达（updates 全部 no-op diff）→ 幂等呈现 {changed:false,
+ * revision 不变}；④ 实际变更 → updateTaskUnsafe 写 + 计数器 +1。
+ * 全部读/判在列锁内新鲜执行（安全 review #5a——零锁外陈旧态进 diff）。
  */
 export async function updateTaskWithRevision(
   taskListId: string,
@@ -598,34 +637,37 @@ export async function updateTaskWithRevision(
   updates: Partial<Omit<Task, 'id'>>,
   expectedRevision: number,
 ): Promise<UpdateTaskWithRevisionOutcome> {
-  // 存在性前置（proper-lockfile 对不存在的目标文件会抛——updateTask 同形
-  // 前置检查；task_not_found 独立值，禁混 session_not_found）。
-  const taskBeforeLock = await getTask(taskListId, taskId)
-  if (!taskBeforeLock) {
-    return { ok: false, code: 'task_not_found' }
-  }
   const lockPath = await ensureTaskListLockFile(taskListId)
 
   let release: (() => Promise<void>) | undefined
   try {
     release = await lock(lockPath, LOCK_OPTIONS)
-    // CAS ①：锁内新鲜重读（并发/陈旧 expected 至多一笔生效，败者携带
-    // current_revision——trust 裁决①同形）。
+    // ① 锁内新鲜读任务（存在性先于 CAS——不存在实体的 revision 冲突无
+    // 意义，task_not_found 独立值禁混 session_not_found；proper-lockfile
+    // 对不存在目标文件会抛故 null 先判）。
+    const taskCurrent = await getTask(taskListId, taskId)
+    if (!taskCurrent) {
+      return { ok: false, code: 'task_not_found' }
+    }
+    // ② CAS：锁内新鲜重读计数器（并发/陈旧 expected 至多一笔生效，败者
+    // 携带 current_revision——trust 裁决①同形；损坏/IO 故障抛 → 调用方
+    // storage_error，零写入）。
     const currentRevision = await readTaskListRevision(taskListId)
     if (currentRevision !== expectedRevision) {
       return { ok: false, code: 'revision_conflict', currentRevision }
     }
-    // CAS ②：目标态已达判定（no-op diff——updates 与现值逐字段比对面）。
+    // ③ no-op diff（安全 review #5a 修形——diff 对面 = 锁内现值非锁外
+    // 陈旧前置读，消灭锁外读→锁内写窗口的覆盖面）。
     const effectiveUpdates: Partial<Omit<Task, 'id'>> = {}
     for (const [key, value] of Object.entries(updates)) {
-      if (taskBeforeLock[key as keyof Task] !== value) {
+      if (taskCurrent[key as keyof Task] !== value) {
         ;(effectiveUpdates as Record<string, unknown>)[key] = value
       }
     }
     if (Object.keys(effectiveUpdates).length === 0) {
       return {
         ok: true,
-        task: taskBeforeLock,
+        task: taskCurrent,
         revision: currentRevision,
         changed: false,
       }
