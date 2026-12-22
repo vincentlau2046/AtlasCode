@@ -523,6 +523,33 @@ export default tseslint.config(
     },
   },
 
+  // W-P40-2 AC-07（tasks 写命令）：CLI 写核 import engine/tasks/tasks 域函数
+  //（createTaskWithRevision/updateTaskWithRevision 写核单源——零旁路直写）
+  // + hooks/taskHooks（TaskCreated/TaskCompleted hook 语义零变消费面——引擎
+  // 工具同源）。纯函数域 + hook runner，零 bootstrap 拉桶（trust-gate 经
+  // permissionsTrustCore 同文件单源）。
+  {
+    files: ["src/cli/handlers/tasksWriteCore.ts"],
+    rules: {
+      "boundaries/entry-point": scopedEntryPoint([
+        { target: "engine", allow: ["tasks/tasks.ts"] },
+        { target: "hooks", allow: ["taskHooks.ts"] },
+      ]),
+    },
+  },
+
+  // W-P40-2 AC-07（tasks 写命令进程出口）：headless hooks bootstrap 注入窗
+  //（一次性 CLI 进程组合根——hooks 域信任门按 isNonInteractive 官方语义
+  // 跳过钩子，引擎工具面语义零变；仅 bootstrap-env 注入窗口，零 runner 拉桶）。
+  {
+    files: ["src/cli/handlers/tasksWriteCli.ts"],
+    rules: {
+      "boundaries/entry-point": scopedEntryPoint([
+        { target: "hooks", allow: ["bootstrap-env.ts"] },
+      ]),
+    },
+  },
+
   // ── tests 门面收口（#2: tests import src 必须走域根 index.ts）──
   // tests/ 不受 DEP/element-types/no-unknown 约束（tests 间 import + fixtures/helpers 不管），
   // 只受 STR-1 entry-point 约束：import src 域时 target 必须是 index.ts（防 reach 内部文件）。

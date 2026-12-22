@@ -28,6 +28,13 @@ export {
   updateTask,
   deleteTask,
   listTasks,
+  // W-P40-2 AC-07：CLI 写面 revision 计数器 + CAS 动词（工单 v1.0
+  // @05563dae 必改 1——写侧独立命名空间计数器，D5 digest 双面并存）。
+  readTaskListRevision,
+  createTaskWithRevision,
+  updateTaskWithRevision,
+  type CreateTaskWithRevisionResult,
+  type UpdateTaskWithRevisionOutcome,
   // C 桶 ③ shell·swarm 波 S-E2d 扩面：TeamCreate call 面（任务列表目录
   // 创建，resetTaskList 后位）首消费者
   ensureTasksDir,

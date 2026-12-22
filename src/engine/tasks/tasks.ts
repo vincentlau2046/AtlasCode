@@ -213,6 +213,14 @@ function validateTask(data: unknown): Task | null {
 // High water mark file name - stores the maximum task ID ever assigned
 const HIGH_WATER_MARK_FILE = '.highwatermark'
 
+// W-P40-2 AC-07（工单 v1.0 @05563dae 必改 1）：CLI 写面 CAS 计数器——列级
+// 独立命名空间单调键（trustRevision 先例同族，W2 分命名空间裁定正解）。
+// 双面并存显文：本计数器 = 写侧乐观并发 token（expected_revision 比对面）；
+// snapshot D5 revision（无键 SHA-256）= 读侧投影等值 token——两域异物非两套
+// 乐观锁互踩（工具面写不 bump 本计数器，跨面变更可见性由 D5 digest 承担）。
+// 首写形对齐 trustRevision：文件缺席 = 0，首写 → 1。
+const TASK_LIST_REVISION_FILE = '.revision'
+
 // Lock options: retry with backoff so concurrent callers (multiple Claudes
 // in a swarm) wait for the lock instead of failing immediately. The sync
 // lockSync API blocked the event loop; the async API needs explicit retries
@@ -501,6 +509,138 @@ export async function updateTask(
   try {
     release = await lock(path, LOCK_OPTIONS)
     return await updateTaskUnsafe(taskListId, taskId, updates)
+  } finally {
+    await release?.()
+  }
+}
+
+// ── W-P40-2 AC-07 CLI 写面（revision 计数器 + CAS 动词）───────────────
+// 工单 v1.0 @05563dae 必改 1 + 预注 2：expected_revision 乐观并发 = trust
+// 0.1.157 先例逐字（锁内新鲜重读 revision ≠ expected → conflict 败者携带
+// current_revision；目标态已达 → 幂等呈现 revision 不变；operation_id 仅
+// 审计 echo 非去重键——CLI 面职责，域内不感知）。锁形 = 列级 lock（本域
+// 既有 ensureTaskListLockFile + LOCK_OPTIONS；全部写核链持列锁——与工具面
+// taskPath 锁无逆序，零死锁面）。
+
+function getTaskListRevisionPath(taskListId: string): string {
+  return join(getTasksDir(taskListId), TASK_LIST_REVISION_FILE)
+}
+
+/** 列级计数器读（文件缺席 = 0——trustRevision 首写形对齐）。 */
+export async function readTaskListRevision(
+  taskListId: string,
+): Promise<number> {
+  try {
+    const content = (
+      await readFile(getTaskListRevisionPath(taskListId), 'utf-8')
+    ).trim()
+    const value = parseInt(content, 10)
+    return isNaN(value) ? 0 : value
+  } catch {
+    return 0
+  }
+}
+
+/** 计数器单调推进（调用方持列锁；读旧值 +1 落盘，返回新值）。 */
+async function bumpTaskListRevisionLocked(taskListId: string): Promise<number> {
+  const next = (await readTaskListRevision(taskListId)) + 1
+  await writeFile(getTaskListRevisionPath(taskListId), String(next))
+  return next
+}
+
+export type CreateTaskWithRevisionResult = {
+  id: string
+  revision: number
+}
+
+/**
+ * CLI 写面 create（AC-07）：与 createTask 同核（列锁内 high water mark 扫描
+ * + 写任务文件）+ 计数器同锁推进——task↔revision 配对原子（禁分锁交错）。
+ * 返回 {id, revision}（revision = 本列计数器新值，trust 首写形 rev 1 起）。
+ */
+export async function createTaskWithRevision(
+  taskListId: string,
+  taskData: Omit<Task, 'id'>,
+): Promise<CreateTaskWithRevisionResult> {
+  const lockPath = await ensureTaskListLockFile(taskListId)
+
+  let release: (() => Promise<void>) | undefined
+  try {
+    release = await lock(lockPath, LOCK_OPTIONS)
+    const highestId = await findHighestTaskId(taskListId)
+    const id = String(highestId + 1)
+    const task: Task = { id, ...taskData }
+    await writeFile(getTaskPath(taskListId, id), jsonStringify(task, 2))
+    const revision = await bumpTaskListRevisionLocked(taskListId)
+    notifyTasksUpdated()
+    return { id, revision }
+  } finally {
+    if (release) {
+      await release()
+    }
+  }
+}
+
+export type UpdateTaskWithRevisionOutcome =
+  | { ok: true; task: Task; revision: number; changed: boolean }
+  | { ok: false; code: 'task_not_found' }
+  | { ok: false; code: 'revision_conflict'; currentRevision: number }
+
+/**
+ * CLI 写面 update（AC-07）：expected_revision CAS（trust 先例逐字序）——
+ * ① 列锁内新鲜重读计数器 ≠ expected → revision_conflict（携带 current）；
+ * ② 目标态已达（updates 全部 no-op diff）→ 幂等呈现 {changed:false,
+ * revision 不变}；③ 实际变更 → updateTaskUnsafe 写 + 计数器 +1。
+ */
+export async function updateTaskWithRevision(
+  taskListId: string,
+  taskId: string,
+  updates: Partial<Omit<Task, 'id'>>,
+  expectedRevision: number,
+): Promise<UpdateTaskWithRevisionOutcome> {
+  // 存在性前置（proper-lockfile 对不存在的目标文件会抛——updateTask 同形
+  // 前置检查；task_not_found 独立值，禁混 session_not_found）。
+  const taskBeforeLock = await getTask(taskListId, taskId)
+  if (!taskBeforeLock) {
+    return { ok: false, code: 'task_not_found' }
+  }
+  const lockPath = await ensureTaskListLockFile(taskListId)
+
+  let release: (() => Promise<void>) | undefined
+  try {
+    release = await lock(lockPath, LOCK_OPTIONS)
+    // CAS ①：锁内新鲜重读（并发/陈旧 expected 至多一笔生效，败者携带
+    // current_revision——trust 裁决①同形）。
+    const currentRevision = await readTaskListRevision(taskListId)
+    if (currentRevision !== expectedRevision) {
+      return { ok: false, code: 'revision_conflict', currentRevision }
+    }
+    // CAS ②：目标态已达判定（no-op diff——updates 与现值逐字段比对面）。
+    const effectiveUpdates: Partial<Omit<Task, 'id'>> = {}
+    for (const [key, value] of Object.entries(updates)) {
+      if (taskBeforeLock[key as keyof Task] !== value) {
+        ;(effectiveUpdates as Record<string, unknown>)[key] = value
+      }
+    }
+    if (Object.keys(effectiveUpdates).length === 0) {
+      return {
+        ok: true,
+        task: taskBeforeLock,
+        revision: currentRevision,
+        changed: false,
+      }
+    }
+    // CAS ③：实际变更（列锁已持——updateTaskUnsafe 免重锁）。
+    const updated = await updateTaskUnsafe(
+      taskListId,
+      taskId,
+      effectiveUpdates,
+    )
+    if (!updated) {
+      return { ok: false, code: 'task_not_found' }
+    }
+    const revision = await bumpTaskListRevisionLocked(taskListId)
+    return { ok: true, task: updated, revision, changed: true }
   } finally {
     await release?.()
   }
