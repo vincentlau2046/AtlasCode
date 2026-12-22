@@ -83,3 +83,12 @@ Mac 宿主复联后于真机跑（worktree /tmp/trpmac + 隔离 cfg/HOME；真�
 - **F1a mac**：realpath cwd revoke（rev 2）→ **ALIAS cwd status = direct:false effective:false**——撤销完备性于真别名成立。
 - **T-05 mac**：悬空路径键在场 → 不命中、零错误值（fail-closed 真机形）。
 - **结论：平台矩阵闭合（Linux symlink 全组 + macOS 真别名四腿全绿）→ 段 L 解阻（0.1.160 候，授权带内门禁照旧）。**
+
+## 9. 第二轮安全 findings 处置记档（commit 2ee11615，2026-12-22）
+
+- **F3 [MED] 实锤 + 修形落码（属已采纳「收权从严」原则内收紧）**：非布尔残值 differential——外部/宿主写入面可致 `hasTrustDialogAccepted` 为 truthy 非布尔（如 `1`）；TUI 松散真值消费面（`tui/utils/config.ts:630/641/667` `if (projectConfig?.hasTrustDialogAccepted)`）视之为**信任**，CLI status `=== true` 面 fail-closed **不可见**，revoke 修形前 `anyGranted === true` 会 **skip**——残值经 TUI 存活且 revoke 报成功。
+  - 修形：revoke 分支需清扫判定从「恰 ===true」收紧为「entry 在场且值非 undefined 非 false」——truthy 残值入清扫域（置 false 后 TUI 松散面亦归不可信，differential 闭合）；status 读侧 `=== true` 保持零动（fail-closed 不变）；grant 侧零动（最小面）。
+  - TDD：F3 腿 RED 实证（alias 残值 `1` → status direct=false + revoke 修形前 skip revision 不变 = 洞形）→ GREEN 20/20 + A 卡 W1/W2 30/30 零变 + tsc 0 + eslint 0。
+  - 骑缝⑦幂等判据同步收窄：等价面全为恰 false / 缺席 → skip；残值在场 → 实际变更 revision 单调。
+- **F2' = F2 重述（已裁定，零动作）**：symlink TOCTOU = 第一轮 F2 同洞形（path-string 信任模型固有面），引用 f4 已定谳「接受风险 + dev+ino 身份钉死独立卡候选」，不重复处置。
+- **F1' [MED] 候回裁（未落码，越出等价面域）**：悬空别名复活洞——revoke 时 realpath 失败的 granted 记录不入清扫组（fail-closed 不可判等价），revoke 报成功后**路径恢复 → 记录复活信任**。候选修形 = revoke 隔离不可解析的 granted 记录（如显式置 false 或标记不可信），属收权从严延伸但**扩操作域至等价面之外**（不可解析键无法证等价，写入即触碰非等价记录）——候 f4 裁定：采纳 / 登记接受风险 / 独立卡。
