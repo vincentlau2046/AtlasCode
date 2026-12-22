@@ -27,3 +27,8 @@ C3（写目标清单绑定）、C4（写版本读源与旧写入口并发保护�
 
 - master lint 3 errors（`replayPaging.ts`×2 boundaries/entry-point 溯源 2a353f7e F6-PAGE S1；`engine/session/types.ts`×1 溯源 c059be37）= 既有债非 P40 波——独立环境红小修候选（colorize-d4 先例形），不入本单验收面。
 - PR #48 保持 draft 候作者 mark ready（f4 不代转正）；合并后本单引用路径生效。
+
+
+## 附记（2026-12-22，Atlasweb-F4 三链采认 + fallback 精化）
+
+三链并版采认（C1 双缺口实跑实证 HIGH 在役 = 第三链必入非可选）。**fallback 精化生效**：原条件③（AC-05 阻塞超一循环 → 拆版）升级为**安全链优先序**——任一链阻塞超一循环 → 0.1.164 = 安全双链（C1 + 硬化 rider）先行独立版，AC-05 随后 0.1.165——理由 = C1 HIGH 在役 + 碰撞面 HIGH 在役 vs AC-05 功能增量，安全链不被功能链日程挟持。
