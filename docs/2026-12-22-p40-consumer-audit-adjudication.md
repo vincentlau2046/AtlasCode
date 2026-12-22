@@ -1,0 +1,29 @@
+# P40 联调审计补单——f4 裁定单（2026-12-22）
+
+对象 = PR #48《P40 联调审计｜补 AC-06 两个失败用例和 AC-07 写入前置条件》所附消费端审计补单（C1–C5）。f4 对可测指控实跑复核，裁定如下。**本单不改变既有冻结面；C1 处置为 0.1.164 第三链（与硬化 rider + AC-05 并版，verdict 三链分节记账）。**
+
+## C1 · 答案校验双缺口——实跑实证成立 → 0.1.164 第三链（修复）
+
+f4 以补单复现脚本对 master 树（= 0.1.162 在役面）直跑：**C1a `session_id:42` → reads=1 FAIL；C1b `'constructor'`+空 answers → reads=1 FAIL**。码位：`askChannel.ts:178`（`typeof rec['session_id'] === 'string'` 门使 present-but-wrong-type 视同省略放行）+ `:207`（`!(t in answers)` 原型链判定使 prototype 名问题缺答不结算）。
+
+裁定：
+- **C1b [HIGH]**：答案结算原子性破口——问题文本含 `constructor`/`toString` 等 Object.prototype 名即绕全覆盖校验。修法 = 逐题 `Object.hasOwn` 自有属性核验；多问题任一缺答不结算。
+- **C1a [MED]**：fail-closed 纪律收紧——closed set 内字段 present-but-invalid ≠ absent：`session_id` 在场须为与待答会话相同的字符串，否则该行跳过继续读（D8 镜像同向从严）。
+- 修复随 0.1.164 第三链（`p40-ac06-c1` 分支，两缺口 + 回归腿：非字符串值/未知键/错 ask_id/注记非闭集/重复投递/EOF + prototype 名问题全组负控——补单 C1 表全收）。测试固化进 `tests/unit/wp40ac06-ask-channel.test.ts`。
+- 派单：Main（askChannel.ts 单文件，与 AC-05 approvalChannel/print 无交叠，可并行）。
+
+## C2 · 三模式提问路由——采认为 0.1.164 直验/gate 腿（验证，非修复）
+
+`routePermissionVerdict` 条件序（Auto 分类在前/Bypass 直许）下 AskUserQuestion 三模式行为 = 待实测风险，采认。处置：0.1.164 gate/直验加三模式活体腿（default/auto/bypass 各驱动一次真 CLI 脚本化提问，断言 request 次数 + 答案闭合 + 取消/EOF 不产生「已回答」）。若实测有模式跳过提问 → 独立报裁（禁自动批准续跑）；Web 能力边界由裁定结果知会。
+
+## C3–C5 · AC-07 写面前置问题——采认为钉形卡输入（W-P40-4 候裁）
+
+C3（写目标清单绑定）、C4（写版本读源与旧写入口并发保护）、C5（create 丢回执重放区分）= 对在役写面契约的真实设计问题，采认为 **W-P40-4 写面契约钉形卡** 的 SDD 输入（一次一卡，排 0.1.164 收口后）。期间姿态：
+- **Web 宿主 Task 写路由维持只读**（与补单「C3–C5 未签认且正式件未验收前 Web 只读 Task」一致——亦与宿主写路由随行卡未开工现态相符）。
+- C4 指出的旧写入口（engine TaskCreate/Agent 工具/TUI）绕新 revision 计数器面 = 钉形卡必答题（计数器列级独立命名空间的写者清单收敛）。
+- C5 的 create 绑 expected_revision 建议方向 = 钉形卡候裁形（等效并发证明为替代路径）。
+
+## 巡检附记
+
+- master lint 3 errors（`replayPaging.ts`×2 boundaries/entry-point 溯源 2a353f7e F6-PAGE S1；`engine/session/types.ts`×1 溯源 c059be37）= 既有债非 P40 波——独立环境红小修候选（colorize-d4 先例形），不入本单验收面。
+- PR #48 保持 draft 候作者 mark ready（f4 不代转正）；合并后本单引用路径生效。
