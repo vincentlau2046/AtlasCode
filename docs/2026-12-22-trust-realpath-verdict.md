@@ -64,3 +64,12 @@
   - F1d：revoke via alias cwd（canonical realpath 形 absent）→ alias 清扫 false + realpath 侧读经等价命中 direct=false（canonical 无既有记录不建条目 = 零写放大；撤销一致性不依赖条目创建）。
 - **F2 = 接受风险显文**（f4 定谳）：path-string 信任模型固有面——rm+重建同类、realpath 重指向未扩权；身份钉死（dev+ino）= 独立卡候需求出现，本卡不做。
 - 验证：19/19（16 原腿含 T-03b 换形 + F1a–d）+ A 卡 W1/W2 回归 30/30 零变 + tsc 0 + eslint 0。
+
+## 7. f4 gate 复核补采认（F1 修形，2026-12-22，atlas-mainline-f4）
+
+- **四件套独立复现**：tsc 0 / eslint 0 / 新腿 19/19（F1a–d 四件含盲点腿转正）/ A 卡 W1/W2 回归 30/30 零变。
+- **红线抽查（对提交树 51d4a55a）**：findEquivalentConfigKeys 等价面枚举单源（kernel 同域邻位；realpath 失败键不入组 fail-closed 同构读侧）；mergeFn 非对称逐字 = revoke 等价面全组清扫（A-T14 延伸不删条目 + 等价面无 granted 幂等 skip 骑缝⑦）/ grant canonical 最小面单写。
+- **独立活体（gate 自跑，Linux symlink 构造，F1 洞形全程）**：alias 记录 true + realpath cwd status direct:true（前置）→ canonical revoke（`result:revoked rev:1`）→ **alias cwd status = direct:false effective:false rev:1**——洞闭实锤；清扫面双键全 false（alias 既有记录清扫 + canonical 撤销写 A-T14 形）。
+- **F1d 细化判据采认**：清扫集 = 查询键 + 等价持久化记录；canonical realpath 形无既有记录不建条目（缺席 = untrusted 缺省，撤销一致性不依赖条目创建）——与活体观测自洽（查询键撤销写 = A-T14 目标面；等价面仅清扫在场记录）。
+- **F2 显文采认**（接受风险 + dev+ino 独立卡候选）。
+- **结论：F1 修形 gate 补采认通过** → review 补备案 → macOS 真别名腿（段 L 前置门，Mac 复联后）→ 段 L（0.1.160 候）。
