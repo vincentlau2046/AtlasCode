@@ -44,6 +44,16 @@ curl -s --resolve registry.npmjs.org:443:104.16.10.34 -o t.tgz "<packument 的 d
 sha1sum t.tgz   # = packument dist.shasum 即 MATCH
 ```
 
+## 发布件现建门（dist-freshness gate，f4 登记 2026-12-22；0.1.164 事件后常设）
+
+**根因记档（防三现）**：0.1.164 首发 = tgz 文件直发（`npm publish <file>.tgz`）——**偏离 D-8 目录发布本体**，tgz 直发不触发 prepublishOnly（npm 仅对目录发布运行发布脚本；pack 只跑 prepack）→ 发布件 dist 陈旧（0.1.148 陈旧 dist P0 同族第二次）。直验②特征字面零命中当场截获 → 双 org deprecate（发布当日，零消费窗）→ 0.1.165 现建重发。
+
+**常设门（每版发布前强制，fail-closed）**：
+1. **发布形 = D-8 目录发布**；tgz 文件直发禁形（镜像面 tgz 仅由已验主 tgz 提取+name 行 sed 生成）。
+2. **pack 前显式全链 build**（`bun run build && build:web-contract && …`）+ dist/cli.js mtime 落 build 窗口内记录。
+3. **tgz 内预验**：pack 后、publish 前抽 ≥3 个本波载荷特征字面 `tar -xzOf <tgz> package/dist/cli.js | grep -c`——零命中即阻断发布。
+4. 镜像 pack 用 `--ignore-scripts`（提取件无 bun 上下文，prepack 必炸——非缺陷）。
+
 **两个坑（成文固化）**：
 1. **canonical 文件名无 scope 前缀**：registry 上 tarball 存为 `@atlasharness/atlascode/-/atlascode-<v>.tgz`（**不带** `atlasharness-` scope 前缀）；npm publish 输出的本地 staging 文件名带 scope 前缀，直下恒 404（非传播延迟）。**一律取 packument `dist.tarball` 字段直下，勿自行拼 scope 前缀文件名。**
 2. **shasum 字段 = SHA-1**（npm `dist.shasum` 是 sha1，非 sha256）；比对用 `sha1sum`，勿用 `sha256sum`。
