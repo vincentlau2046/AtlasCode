@@ -45,6 +45,7 @@ export {
   getPlanFilePath,
   getPlanSlug,
   getPlansDirectory,
+  peekPlanSlug,
   setPlanSlug,
   setPlanSlugGeneratorForTesting,
 } from './planDomain'

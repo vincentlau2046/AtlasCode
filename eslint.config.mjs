@@ -538,6 +538,18 @@ export default tseslint.config(
     },
   },
 
+  // W-P40-3 AC-05（plan 臂）：headless 驱动 import engine/tools/plan 子门面
+  //（peekPlanSlug 只读窥视身份面〔禁铸造〕+ getPlansDirectory 供 plan_file
+  // 路径解析——plan 臂组装身份源，工单 v1.3 §9；零铸造零写面）。
+  {
+    files: ["src/cli/print.ts"],
+    rules: {
+      "boundaries/entry-point": scopedEntryPoint([
+        { target: "engine", allow: ["tools/plan/index.ts"] },
+      ]),
+    },
+  },
+
   // W-P40-2 AC-07（tasks 写命令进程出口）：headless hooks bootstrap 注入窗
   //（一次性 CLI 进程组合根——hooks 域信任门按 isNonInteractive 官方语义
   // 跳过钩子，引擎工具面语义零变；仅 bootstrap-env 注入窗口，零 runner 拉桶）。

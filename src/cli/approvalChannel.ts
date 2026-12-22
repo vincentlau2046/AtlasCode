@@ -21,7 +21,7 @@
  *   - malformed / 未知 approval_id 决策行 → warn + 继续等待（fail-closed，
  *     不悬挂不误判——kernel 权威）。
  */
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 // W-0138B：审批触发原因映射面（§2.1/§2.5——wire 序列化闭集校验）。
 import { serializeApprovalRequestReason, type ApprovalRequestReason } from './permissionsApprovalReason'
 
@@ -35,7 +35,11 @@ const COMMAND_TOOLS = new Set(['Bash', 'PowerShell'])
 const FILE_TOOLS = new Set(['Read', 'Edit', 'Write', 'NotebookEdit'])
 const NETWORK_TOOLS = new Set(['WebFetch', 'WebSearch'])
 
-export type ApprovalKind = 'command' | 'file' | 'network' | 'other'
+export type ApprovalKind = 'command' | 'file' | 'network' | 'other' | 'plan'
+
+/** W-P40-3 AC-05（0.1.164 候）：kind 'plan' 登记面——ExitPlanMode 审批对象
+ * = 计划载荷本体，臂即安全投影（§10 订正 1；'other' 未登记语义零变）。 */
+const PLAN_TOOLS = new Set(['ExitPlanMode'])
 
 /**
  * W4（0.1.156 候）：Always 候选型（approval_request.rule_offer 载荷本体；
@@ -61,6 +65,7 @@ export function classifyApprovalKind(toolName: string): ApprovalKind {
   if (COMMAND_TOOLS.has(toolName)) return 'command'
   if (FILE_TOOLS.has(toolName)) return 'file'
   if (NETWORK_TOOLS.has(toolName)) return 'network'
+  if (PLAN_TOOLS.has(toolName)) return 'plan'
   return 'other'
 }
 
@@ -69,12 +74,84 @@ export function classifyApprovalKind(toolName: string): ApprovalKind {
  * 写操作可批化须 wire 内容扩展先报审，禁实现层自开旁路。 */
 const V1_NONAPPROVABLE_FILE_TOOLS = new Set(['Edit', 'Write', 'NotebookEdit'])
 
+// ── W-P40-3 AC-05 plan 臂（工单 v1.3 §9+§10 冻结面）──────────────────
+
+/** plan 臂 content 量级上限（SDD 冻结值；UTF-8 字节）。超限 → too_large
+ * fail-closed 不可批（审批载荷禁截断——截断进审批 = 批准未见全文）。 */
+export const PLAN_ARM_MAX_BYTES = 65536
+
+/** plan 臂键闭集（§9 分叉 a 全集合形——envelope 控制键入闭集；闭集外键
+ * fail-closed 臂整弃，半形禁）。content 仅 complete 态在；version 仅
+ * complete/too_large 态在（absent = 无计划提交，sha256("") 谎报形禁）。 */
+export type PlanArm = {
+  v: 1
+  plan_file?: string
+  plan_slug?: string
+  version?: string
+  content_state: 'complete' | 'too_large' | 'absent'
+  content?: string
+}
+
+/** 臂身份解析源（print.ts 注入——planDomain 只读窥视；测试缝注入位）。 */
+export type PlanArmIdentity = { slug?: string; file?: string }
+
+/**
+ * plan 臂组装（kind==='plan' 专用；content 源 = tool input.plan 提交版——
+ * 用户所批准对象，plans 目录文件态可能滞后禁作源；version = sha256 同源）。
+ * 纯函数零 fs 面（身份经注入）——组装异常由调用方臂整弃（P-8 禁半形臂）。
+ */
+export function buildPlanArm(
+  input: Record<string, unknown> | undefined,
+  identity: PlanArmIdentity = {},
+): PlanArm {
+  const plan = input?.['plan']
+  if (typeof plan !== 'string') {
+    // 无计划提交（plan=null/缺省）——absent 形：臂仍在（宿主可区分「无
+    // 计划提交」vs「旧引擎无臂」）；身份面可解析时保留；version 省略
+    //（sha256("") = 「提交了空计划」谎报形，§9 分叉 b）。
+    return {
+      v: 1,
+      ...(identity.slug !== undefined ? { plan_slug: identity.slug } : {}),
+      ...(identity.file !== undefined ? { plan_file: identity.file } : {}),
+      content_state: 'absent',
+    }
+  }
+  const bytes = Buffer.byteLength(plan, 'utf8')
+  const tooLarge = bytes > PLAN_ARM_MAX_BYTES
+  return {
+    v: 1,
+    ...(identity.slug !== undefined ? { plan_slug: identity.slug } : {}),
+    ...(identity.file !== undefined ? { plan_file: identity.file } : {}),
+    // version = 全文 hash（too_large 态仍为全文 hash——身份面不随可见性降级）
+    version: createHash('sha256').update(plan, 'utf8').digest('hex'),
+    content_state: tooLarge ? 'too_large' : 'complete',
+    ...(tooLarge ? {} : { content: plan }),
+  }
+}
+
+/**
+ * plan kind digest 面（state complete ⇔ 审批对象全可见——§10 订正 1）：
+ * complete/absent → complete（臂即安全投影，fields 不重复投影）；too_large →
+ * unavailable plan_too_large（0.1.155 不可批语义——approved 经落钉 c 通用门
+ * fail-closed 映射 deny）。
+ */
+export function digestFromPlanArm(arm: PlanArm): ApprovalDigest {
+  if (arm.content_state === 'too_large') {
+    return { state: 'unavailable', reason: 'plan_too_large', fields: {} }
+  }
+  return { state: 'complete', fields: {} }
+}
+
 /** D7 reason 四值闭集（冻结；扩集须工单修订）。 */
 export type ApprovalDigestReason =
   | 'policy'
   | 'sensitive'
   | 'unknown'
   | 'unavailable'
+  // W-P40-3 AC-05（工单 v1.3 §10 订正 2）：plan 臂超限 → 不可批（0.1.155
+  // fail-closed 语义——载荷未随行 = 不可见 = 不可批，approved 决策经落钉 c
+  // 通用门 fail-closed 映射 deny）。
+  | 'plan_too_large'
 
 /** D7 完整性上限：值 ≤8192 UTF-8 字节逐字一致（禁修剪规范化）；超限 →
  * truncated 且该字段不进 fields（command 面即「无 command」）。 */
@@ -118,6 +195,12 @@ export function buildApprovalDigest(
     return { state: 'unavailable', reason: 'sensitive', fields: {} }
   }
   if (kind === 'other') {
+    return { state: 'unavailable', reason: 'unknown', fields: {} }
+  }
+  if (kind === 'plan') {
+    // plan kind digest = 臂感知（requestApproval 经 digestFromPlanArm 计算
+    // ——本函数无臂上下文，fail-closed 缺省形；禁经 DIGEST_KEYS 误投
+    // complete——plan 输入非白名单键，落此处即臂缺席形）。
     return { state: 'unavailable', reason: 'unknown', fields: {} }
   }
   const fields: Record<string, string> = {}
@@ -281,11 +364,21 @@ export class StreamJsonApprovalChannel {
      * 不因 reason 面中断）。硬红线：policy_denied 永不入本载荷（分集）。
      */
     reason?: ApprovalRequestReason
+    /**
+     * W-P40-3 AC-05（0.1.164 候，工单 v1.3 §9+§10）：plan 臂（kind==='plan'
+     * 时由 print.ts 组装传入；键闭集 {v,plan_file?,plan_slug?,version?,
+     * content_state,content?}，buildPlanArm 保证——通道逐字发射零解释）。
+     * 缺席（组装失败臂整弃）→ digest 面 unavailable/unknown fail-closed。
+     */
+    planArm?: PlanArm
   }): Promise<StreamJsonApprovalDecision> {
     const approvalId = randomUUID()
     const operationId = randomUUID() // 不透明 operationId（D8 绑定面）
     const kind = classifyApprovalKind(req.toolName)
-    const digest = buildApprovalDigest(req.toolName, req.input)
+    const digest =
+      kind === 'plan' && req.planArm !== undefined
+        ? digestFromPlanArm(req.planArm)
+        : buildApprovalDigest(req.toolName, req.input)
     const purpose = sanitizePurpose(req.input?.['description'])
     await this.deps.write({
       type: 'approval_request',
@@ -309,6 +402,10 @@ export class StreamJsonApprovalChannel {
             },
           }
         : {}),
+      // W-P40-3 AC-05：plan 臂（additive optional——kind==='plan' 且组装
+      // 成功时在场；闭集键形由 buildPlanArm 保证，通道逐字发射零解释；
+      // 组装失败臂整弃 = 键缺席，digest 面 fail-closed 兜底）。
+      ...(req.planArm !== undefined ? { plan: req.planArm } : {}),
       session_id: req.sessionId,
     })
     // pending-gated 消费窗：仅此处拉 stdin 行（C1-d）。
@@ -386,7 +483,7 @@ export class StreamJsonApprovalChannel {
         // Read 同门（判别测试覆盖）。写操作可批化须 wire 内容扩展先报审。
         if (rec.decision === 'approved' && digest.state !== 'complete') {
           this.warn(
-            `[approval-channel] file-write approval denied fail-closed (v1 wire has no content fields)`,
+            `[approval-channel] approval denied fail-closed (digest not complete — payload not fully visible)`,
           )
           return 'denied'
         }
