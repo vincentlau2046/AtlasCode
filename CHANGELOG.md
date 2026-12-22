@@ -4,6 +4,18 @@
 启动时抓取本文件缓存展示，见 `src/tui/utils/releaseNotes.ts`）。
 版本纪律：`0.1.x` 内自主递增，跨 `0.2`/`1.0` 需产品裁定。
 
+## v0.1.162（2026-12-22）
+
+**AC-06 结构化答案通道**（W-P40-1 首卡；工单 v1.0 @0aa748b2 终审双签 + review 审 + 判定单 §8/§9 gate 采认 @e06d31fd + 备案核讫；0.1.162 候→现版）。
+
+- **独立 ask 通道对**（`src/cli/askChannel.ts` 新；`--ask-channel stream-json` 可选 flag，additive）：`ask_user_request` stdout（AskUserQuestion questions 全量结构化在 wire——题目/选项/multiSelect/ask_id）+ `ask_user_response` stdin 答案回路（选项+自由文本合入 updatedInput → 引擎 tool_result）。修复：AskUserQuestion 预览面 generic digest（'other' kind 0.1.155 预览恒不可批）= 问题载荷对 host 不可见且答案无回路的结构性缺口。
+- **红线四条**（结构冻结）：答案不写审批 stdin（物理分立）；无默认代选（通道零独立超时——kernel 权威 C1-e 镜像，EOF = ask 失败）；一次性（resolved 集合恒持，迟到答案 fail-closed 丢弃——D8 镜像）；审批通道纪律零触碰（approval_response 闭集 {approved,denied,expired} 逐字守恒，审批面单役直连 stdin 代码零变）。
+- **双向分集**：hub 按 type 分派（ask_user_response/approval_response 各归通道）；答案行 allowedKeys 闭集（decision 等审批语义字段 = 额外键 fail-closed）；approval decision 禁走 ask 通道——双向不串测试腿固化。
+- **三实勘定谳**：pending ask 刷新恢复 = 重发原 ask（同 ask_id 幂等，一次性约束在答案侧；转录零 pending 态持久化 grep 实锚，跨进程失效显文归宿主）；超时 = ask 失败；多问题原子性 = answers 全覆盖零未知键（部分答案 invalid 禁部分采信）。
+- 宿主消费判据随工单 §4（答案脱敏 inherited_from 同族纪律；无契约时只读）。
+
+**破坏性变化（升级须知）**：无既有行为变化（additive optional flag；不传 `--ask-channel` 全形与 0.1.161 逐字同）。
+
 ## v0.1.161（2026-12-22）
 
 **trust 残值清扫收紧补发**（W-0138 第二卡 F3 安全修形；0.1.160 建自本修形前故即日补发，0.1.160 双 org deprecate——0.1.154→0.1.155 先例；判定单 §9/§10 @worktree trust-realpath）。
