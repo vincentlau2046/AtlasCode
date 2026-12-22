@@ -150,6 +150,8 @@ import {
   // W-MODELCFG-1（0.1.148 候）：主 loop fallback 对外信号（modelMetadata
   // .fallback 数据源；undefined = loop 未武装 → 'unknown'）
   getLastLoopFallback,
+  // W-P40-1 首卡 AC-06：ask 通道路由判别（工具名单一源同口径）
+  ASK_USER_QUESTION_TOOL_NAME,
 } from '../engine'
 // 0.1.93 W-D-A f4 gate 打回修复②：headless 终态 teammate graceful drain
 //（cli→swarm 直 import 先例 = cli/setup.ts）
@@ -215,6 +217,15 @@ import {
   StreamJsonApprovalChannel,
   type RuleOffer,
 } from './approvalChannel'
+// W-P40-1 首卡 AC-06（工单 v1.0 @0aa748b2）：-p stream-json 结构化答案
+// 通道（ask_user_request stdout + ask_user_response stdin——与审批通道
+// 物理分立，红线 1「答案不写审批 stdin」结构性满足；审批面零触碰）
+import {
+  AskStreamClosedError,
+  StreamJsonAskChannel,
+  StreamJsonLineHub,
+  buildAnsweredInput,
+} from './askChannel'
 import {
   assembleRuleOffer,
   handleDecideAndSave,
@@ -319,6 +330,10 @@ export interface HeadlessOptions {
   // opt-in——ask 权限决断改走 stdout approval_request + stdin 决策行（形 A）。
   // flag 缺席 = 零行为变更；C1-g 互斥/限定校验在 parse.ts 启动期（fail-closed）。
   approvalChannel?: 'stream-json'
+  // W-P40-1 首卡 AC-06：--ask-channel=stream-json opt-in——AskUserQuestion
+  // ask 权限决断改走 stdout ask_user_request + stdin ask_user_response（形 A
+  // 独立通道对）。flag 缺席 = 零行为变更；组合校验在 parse.ts 启动期（fail-closed）。
+  askChannel?: 'stream-json'
   // W-ISS-C C2 格 5（#14，0.1.136）：--fork-session 透传（仅 --resume/--continue
   // 时消费；engine processResumedConversation fork 分支 = fresh startup session
   // ID + contentReplacements 播种）。flag 缺席 = undefined = 原行为零变。
@@ -1497,16 +1512,38 @@ export async function runHeadless(
   //（C1-d pending-gated：仅 approval_request 已发未决窗口内读取，-p string
   // prompt 模式 structuredIO.input = 空数组、stdin 零消费 → 通道独占无冲突；
   // C1-g 互斥/限定校验在 parse.ts 启动期 fail-closed）。
+  // W-P40-1 首卡 AC-06：--ask-channel 在场时构造 StreamJsonLineHub（单源
+  // stdin 按 type 分派——approval_response/approval_decide_and_save → 审批
+  // 通道视图，ask_user_response → 答案通道视图；未知行 fail-closed 丢弃）。
+  // 审批面零触碰：StreamJsonApprovalChannel 代码零改，仅输入源换成 hub
+  // 过滤视图（新组合 = 本卡新增面；单审批通道在役 = 无 hub 直连逐字不变）。
+  const lineHub =
+    options.askChannel === 'stream-json'
+      ? new StreamJsonLineHub(process.stdin, line =>
+          process.stderr.write(`${line}\n`),
+        )
+      : undefined
   const approvalChannel =
     options.approvalChannel === 'stream-json'
       ? new StreamJsonApprovalChannel({
           write: message =>
             structuredIO.write(message as unknown as StdoutMessage),
-          input: process.stdin,
+          input:
+            lineHub !== undefined
+              ? lineHub.view(['approval_response', 'approval_decide_and_save'])
+              : process.stdin,
           // W-APPROVALRULES-1 W4（0.1.156 候）：decide_and_save 处理面
           //（offer 校验 + 持久规则事务保存；失败码八枚举——落钉 A 独立
           // 事件 + 运行继续，审批决策不受保存失败拖累）。
           decideAndSave: handleDecideAndSave,
+        })
+      : undefined
+  const askChannel =
+    options.askChannel === 'stream-json'
+      ? new StreamJsonAskChannel({
+          write: message =>
+            structuredIO.write(message as unknown as StdoutMessage),
+          input: (lineHub as StreamJsonLineHub).view(['ask_user_response']),
         })
       : undefined
 
@@ -1799,6 +1836,55 @@ export async function runHeadless(
           `[approval-rules] pre-leg match: ${matchedRule.rule_id} (${matchedRule.scope})`,
         )
         return { allowed: true }
+      }
+    }
+    if (verdict.ask && askChannel && !autoDecide) {
+      // W-P40-1 首卡 AC-06：AskUserQuestion ask 决断 → 独立答案通道（形 A）。
+      // 结构性错配锚（工单 §7 review 审）：approval 通道对问题载荷 kind=other
+      // 恒 {state:'unavailable',reason:'unknown'} 不可批——问题载荷不走审批
+      // 通道。答案闭合 → {allowed:true, updatedInput: answers 合入}（引擎
+      // call(args) answers 消费契约）；EOF = ask 失败（无默认代选，红线 2）。
+      // 非 AskUserQuestion 的 ask 决断落入 approval 分支（零变）。
+      if ((tool as { name: string }).name === ASK_USER_QUESTION_TOOL_NAME) {
+        const questions = (() => {
+          if (input === null || typeof input !== 'object' || Array.isArray(input)) {
+            return undefined
+          }
+          const raw = (input as Record<string, unknown>)['questions']
+          if (
+            !Array.isArray(raw) ||
+            raw.length === 0 ||
+            !raw.every(
+              q =>
+                q !== null && typeof q === 'object' &&
+                typeof (q as Record<string, unknown>)['question'] === 'string',
+            )
+          ) {
+            return undefined
+          }
+          return raw as ReadonlyArray<{ question: string }>
+        })()
+        if (questions !== undefined) {
+          try {
+            const answer = await askChannel.requestAnswers({
+              toolName: ASK_USER_QUESTION_TOOL_NAME,
+              questions,
+              sessionId: getSessionEnv().getSessionId(),
+            })
+            return {
+              allowed: true,
+              updatedInput: buildAnsweredInput(input, answer),
+            }
+          } catch (error) {
+            if (error instanceof AskStreamClosedError) {
+              return {
+                allowed: false,
+                reason: 'ask stream closed before answer',
+              }
+            }
+            throw error
+          }
+        }
       }
     }
     if (verdict.ask && approvalChannel && !autoDecide) {
@@ -2352,7 +2438,7 @@ export async function runHeadless(
     // 泵面）。空流完结非宿主亡信号，mode 旗合取整体消除竞态。
     if (
       turnRunning &&
-      approvalChannel &&
+      (approvalChannel || askChannel) &&
       consumesRealStdin &&
       !abortController.signal.aborted
     ) {
