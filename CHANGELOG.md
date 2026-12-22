@@ -4,6 +4,17 @@
 启动时抓取本文件缓存展示，见 `src/tui/utils/releaseNotes.ts`）。
 版本纪律：`0.1.x` 内自主递增，跨 `0.2`/`1.0` 需产品裁定。
 
+## v0.1.160（2026-12-22）
+
+**trust 键别名混形卫生收口**（W-0138 第二卡；SDD-lite v1.2 @3914971b 快审 + F1 安全修形 + 判定单 §6–§8 gate/审计/平台矩阵全链；0.1.160 候→现版）。
+
+- **engine trust CLI 读侧同键判定 realpath 归一**（`src/kernel/utils/configKeyMatch.ts` 新单源 helper）：精确串匹配优先 → 对称 `realpath(持久化键) === realpath(查询键)` 等价次之 → 多等价命中字典序最小（禁遍历序依赖）；realpath 失败键不参与判定（fail-closed 零新错误值）；查询键不可 realpath → 仅精确匹配可用。status direct / nearestTrustedAncestor / grant-revoke mergeFn 三处共用单源。
+- **F1 安全修形（撤销完整性）**：revoke = **等价面全组清扫**（查询键 + 全部 realpath 等价在场记录 → hasTrustDialogAccepted=false，A-T14 延伸不删条目；锁内单原子写；等价面无 granted 幂等 skip 零 revision 空转）；grant = 最小面 canonical 单写（**收权从严、授权从俭**——读对称必须配撤销对称）。修复：别名形既有 granted 记录在 canonical 侧 revoke 后永续存活的撤销完整性破口（安全审查探针实锤）。
+- **零迁移零改写**（卫生性键搬迁禁令原义保持；撤销安全清扫不属迁移）；幂等/expected_revision/revision 单调/错误闭集六值/wire 形逐字零变；inherited_from 回显命中记录持久化键原形（精确命中两形恒等）。
+- 平台矩阵：Linux symlink 全组 + **macOS 真别名（/tmp↔/private/tmp）四腿实证**（落钉 2 双 cwd grant 单键 + alias cwd 落盘键 = realpath 形实证）；F2 可变 symlink TOCTOU = 接受风险显文（dev+ino 身份钉死独立卡候）。
+
+**破坏性变化（升级须知）**：无既有行为变化（canonical 键环境与 0.1.159 逐字同；新面仅 alias 混形记录的命中与撤销清扫）。
+
 ## v0.1.159（2026-12-22）
 
 **会话持久态只读投影**（W-P39-1 G2 最小波；SDD v1.0 @077188de 审计链闭 + W0 三勘察 @c83c91a2；判定单 worktree 判定单 §3 rulings + §7 f4 gate 采认 @a829ea67 + §8 Atlas-reveiw 审计通过 @a3994ad1）。
