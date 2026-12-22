@@ -221,6 +221,16 @@ describe('W-P40-6 tasks list — R-4 畸形族 fail-closed（T-04~T-08）', () =
     if (dangling.kind === 'error') {
       expect(dangling.code).toBe('inconsistent')
     }
+    // 必改 1(a) @d609bb45 §11：悬空 blocks 亦 inconsistent（对齐冻结 D5 文字
+    // ——list 较 snapshot 严；snapshot 不查 blocks = 冻结 outlier，D1 同款）。
+    rmSync(storeDir(workspaceA), { recursive: true, force: true })
+    writeTaskFile(workspaceA, rawRecord('t2', { blocks: ['ghost'] }))
+    writeRevisionFile(workspaceA, '1')
+    const danglingBlocks = await readProjectTaskList(resolveProjectConfigKey(workspaceA))
+    expect(danglingBlocks.kind).toBe('error')
+    if (danglingBlocks.kind === 'error') {
+      expect(danglingBlocks.code).toBe('inconsistent')
+    }
     // 已完成依赖可见性过滤：A 完成后 B 的 blockedBy 不含 A 且不 inconsistent。
     rmSync(storeDir(workspaceA), { recursive: true, force: true })
     const listId = resolveProjectConfigKey(workspaceA)

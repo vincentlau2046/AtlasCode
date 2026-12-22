@@ -12,6 +12,9 @@
  *    = expected 偏旧 → CAS conflict 回执 current_revision = 安全向
  *    re-discover 兜底（W-P40-4 D5 发现制零变）。本读核禁补偿重读（禁
  *    「读后发现变化再读一遍」族——补偿重读把竞窗变成不一致窗口假象）。
+ *    范围钉清（f4 @d609bb45 §11）：「已完成依赖可见性过滤」（blockedBy 中
+ *    已完成依赖静默剔除）= snapshot 同族投影语义（非损坏面）；本核较
+ *    snapshot 严的仅 blocks 悬空一项（见下投影后检查）——禁再扩 scope。
  * 3. **R-4 at-rest vs 瞬态判别序**（预注 1③）：原子替换下瞬态撕裂不存在
  *    ——读程任何畸形（.revision 缺失但有任务 / revision 损坏 / 任务 JSON
  *    损坏 / 白名单违形 / status 闭集出集〔预注 2a，与写面 TASK_STATUSES
@@ -171,6 +174,22 @@ export async function readProjectTaskList(
     }
   }
   const byId = new Map(raws.map(r => [r['id'], r]))
+  // 必改 1(a) @d609bb45 §11：悬空 blocks post-projection 检查 → inconsistent
+  //（对齐冻结 D5 文字「悬空依赖=inconsistent fail-closed」——list 较 snapshot
+  // 严：snapshot projectTasks 不查 blocks 悬空 = 冻结 outlier，D1 双义显文
+  // 同款处置登记。裁据：deleteTask 仅 create hook 回滚调用方 → 合法路径
+  // 悬空不可产生 → fail-closed 零可用性代价）。
+  for (const t of projected.tasks) {
+    for (const depId of t.blocks) {
+      if (!byId.has(depId)) {
+        return {
+          kind: 'error',
+          code: 'inconsistent',
+          message: `dangling blocks ${depId} on task ${t.id}`,
+        }
+      }
+    }
+  }
   const tasks: TaskListEntry[] = projected.tasks.map(t => {
     const source = byId.get(t.id)
     const description =
