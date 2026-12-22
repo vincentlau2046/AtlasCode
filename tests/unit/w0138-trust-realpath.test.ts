@@ -347,6 +347,35 @@ describe('T-03 revoke 命中语义（状态幂等⑦ + F1 修形：收权从严�
     if (sReal.ok) expect(sReal.status.direct).toBe(true)
   })
 
+  test('F3：非布尔残值（truthy junk）等价记录——status fail-closed 不信任 + revoke 清扫残值（TUI 松散消费面 differential 闭合）', () => {
+    resetConfig()
+    const { real, alias } = makeAliasPair('f3-junk')
+    resetConfig(
+      JSON.stringify({
+        trustRevision: 3,
+        // 残值 1：TUI 松散真值面（if (entry.hasTrustDialogAccepted)）视为
+        // 信任；CLI status ===true 面不可见——differential 洞形。
+        projects: { [alias]: { hasTrustDialogAccepted: 1 } },
+      }),
+    )
+    // status：=== true fail-closed → direct=false（残值不产信任回执）
+    const s0 = queryTrustStatus(real, DEPS)
+    expect(s0.ok).toBe(true)
+    if (s0.ok) expect(s0.status.direct).toBe(false)
+    // revoke：残值 = 需清扫（否则 TUI 侧信任经残值存活）
+    const r = applyTrustChange(revokeArgs(real, 3))
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.result).toBe('revoked')
+    expect(r.revision).toBe(4) // 残值清扫 = 实际变更
+    const config = JSON.parse(readFileSync(CONFIG_FILE, 'utf8')) as {
+      projects: Record<string, Record<string, unknown>>
+    }
+    expect(config.projects[alias]?.['hasTrustDialogAccepted']).toBe(false)
+    // TUI 松散消费面语义下亦不再信任（false falsy）
+    expect(config.projects[alias]?.['hasTrustDialogAccepted']).toBeFalsy()
+  })
+
   test('F1d revoke via alias cwd（canonical absent）：alias 清扫 false + realpath 侧读经等价命中 direct=false（零多余条目）', () => {
     resetConfig()
     const { real, alias } = makeAliasPair('f1d-absent')

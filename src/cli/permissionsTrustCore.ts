@@ -413,12 +413,22 @@ export function applyTrustChange(args: {
           // 的一致性配读对称；写放大有界（单目录别名形实际 1–2 条）、
           // 锁内单原子写、零键迁移（§1.3 释义订正 v1.2：安全语义清扫
           // 非卫生性键搬迁）。realpath 失败键不入组（fail-closed 同构）。
+          // F3 修形（安全审查第二轮）：需清扫判定 = 「非恰 false 的在场
+          // 条目」——truthy 非布尔残值（外部/host 写入面）在 TUI 松散真值
+          // 消费面（tui/utils/config.ts if(entry.hasTrustDialogAccepted)）
+          // 等效信任，CLI status ===true 面不可见——残值不清则 revoke 后
+          // differential 存活。status 读侧保持 ===true fail-closed 不变。
           const equivKeys = findEquivalentConfigKeys(projects, key)
-          const anyGranted = equivKeys.some(
-            k => projects[k]?.hasTrustDialogAccepted === true,
-          )
-          if (!anyGranted) {
-            // 等价面无 granted 记录 → 目标态已满足 → 幂等 skip（骑缝⑦）。
+          const needsClear = (k: string): boolean => {
+            const entry = projects[k]
+            if (entry === undefined) return false
+            const v = (entry as { hasTrustDialogAccepted?: unknown })
+              .hasTrustDialogAccepted
+            return v !== undefined && v !== false
+          }
+          const anyNeedsClear = equivKeys.some(needsClear)
+          if (!anyNeedsClear) {
+            // 等价面无 granted/残值记录 → 目标态已满足 → 幂等 skip（骑缝⑦）。
             return current
           }
           for (const k of equivKeys) {
