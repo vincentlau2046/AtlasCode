@@ -4,6 +4,16 @@
 启动时抓取本文件缓存展示，见 `src/tui/utils/releaseNotes.ts`）。
 版本纪律：`0.1.x` 内自主递增，跨 `0.2`/`1.0` 需产品裁定。
 
+## v0.1.166（2026-12-22）
+
+**W-P40-4 第四卡：Task 写面契约钉形**（工单 v1.3 @8208144c 全链：SDD @52ede2d3 终裁 §7 @b19e7d3c + review SDD/实施双审 PASS + gate §9；0.1.166 候→现版）。
+
+- **C4-(a) 全写者 choke bump**：createTask/updateTask 本体 = 计数器 choke（列锁内写后 bump 同锁原子，**写即 bump 零 diff 门**——revision 语义 = create/update 写事件计数，含语义 no-op 覆写；deleteTask 主 unlink 与 hook 回滚不 bump 显文）；**列锁单锁制**（taskPath 锁写路径退役，零嵌套零逆序零死锁面）；L1 claim 升级列锁形（check+claim 原子性强于现状）+ L2 禁同锁重入改 unsafe+显式 bump（proper-lockfile 非重入死锁面除名）；工单七旁路点（engine 工具/swarm/级联/blocks/unassign/TUI 全家）经 choke 零逐点改动自动覆盖——**CLI CAS 对全写者并发生效**。
+- **C5-(i) create CAS（发现制）**：createTaskWithRevision 可选第 3 参 expectedRevision（absent=盲写形引擎内部零破坏；present=锁内 CAS，conflict 形零写入）；CLI `--expected-revision` 必选——**冲突回执 `{error:'revision_conflict', current_revision}` = 客户端 re-read 出口**（首建 expected=0 / 上次回执 revision / 冲突回执 current；**禁自动重试**显文）；冲突闭集沿族零新码，回执白名单零新增。
+- **C3-(a) 列命名空间契约显文**：CLI 写=项目列（git-root canonical 键）vs 宿主 snapshot 读=会话私有列——**两群体不相交，写后读不可见**；CAS 保证范围 = 项目列内 CLI↔全写者；有损键双计数边界登记（kernel 裸 sanitize 与 engine 单射映射既有裂缝，本卡不修）；`--session-id` 禁形 = argparse 拒绝（T-17）。
+- kernel 双副本 bump 原语逐字同形 + 跨引用 drift 注释 + 同目录 drift 检测腿（义务 a）；T-14 两列隔离 / T-15 CLI×engine 交叉写 CAS（RED 取证）/ T-16 create 重放两项并存 / T-17 禁形 / R-1~R-9 逐写者 bump 腿。
+
+**破坏性变化（升级须知）**：`atlas tasks create` 增必选旗标 `--expected-revision <n>`（0.1.163/165 既有脚本需补旗标——首建传 0，后续取回执 revision 或冲突回执 current_revision）；其余 additive/fail-closed。
 ## v0.1.165（2026-12-22）
 
 **W-P40 三链并版重发**（内容 = v0.1.164 同源三链；v0.1.164 双 org deprecate——发布件 dist 陈旧：`npm publish <tgz>` 直发绕过 prepublishOnly 全链重建〔0.1.148 教训换缝复发：tgz 文件发布不触发发布脚本，仅目录发布触发〕，重发件自 release commit 现建 dist 全字面验证后发布）。
