@@ -32,3 +32,11 @@ C3（写目标清单绑定）、C4（写版本读源与旧写入口并发保护�
 ## 附记（2026-12-22，Atlasweb-F4 三链采认 + fallback 精化）
 
 三链并版采认（C1 双缺口实跑实证 HIGH 在役 = 第三链必入非可选）。**fallback 精化生效**：原条件③（AC-05 阻塞超一循环 → 拆版）升级为**安全链优先序**——任一链阻塞超一循环 → 0.1.164 = 安全双链（C1 + 硬化 rider）先行独立版，AC-05 随后 0.1.165——理由 = C1 HIGH 在役 + 碰撞面 HIGH 在役 vs AC-05 功能增量，安全链不被功能链日程挟持。
+
+## C1 gate 采认（2026-12-22，f4——p40-ac06-c1 dedb4d24 基 d5183840）
+
+事故核真先行：共享 stash 栈 ddaa4291 原位回填（stash list grep=1、消息原文在）+ Main worktree 零残留（status 清）——stash 误弹事故处置干净，无遗留。
+
+diff 复核逐条对裁定单：C1a `recSessionId !== undefined` → 非字符串/不同值 warn+跳行（present-but-invalid ≠ absent，D8 镜像从严向）；C1b `Object.prototype.hasOwnProperty.call` 单源（缺答必结算破口封死）；answers 枚举 `Object.entries` own-key（无 for-in 面）；全文件 grep 零残余原型链判定。
+
+四件套 f4 复跑：**RED→GREEN 双向独立复现**（红侧 = f4 于 master 实跑 2 FAIL〔本单采认时〕→ 绿侧 = f4 于修复树实跑 2 PASS 且 warn 行为正确〔wrong session ignored/partial answer ignored〕）+ wp40ac06 套件 16/16 + tsc 0 + scoped lint 0。**C1 gate PASS**——候 review 增量审计线 → 段 L 三链并版。
