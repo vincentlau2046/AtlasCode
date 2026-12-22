@@ -38,6 +38,13 @@ import { ConfigParseError } from '../kernel/utils/errors.js'
 import { normalizePathForConfigKey } from '../kernel/utils/pathKey.js'
 import { resolveProjectConfigKey } from '../kernel/utils/configWriteCore.js'
 import { writeConfigWithLockCore } from '../kernel/utils/configWriteCore.js'
+// W-0138 第二卡（0.1.160 候）：读侧同键判定 helper 单源（kernel seam——
+// SDD-lite @a684618c §1.2；status/grant/revoke 三处共用，禁各写一份）。
+// F1 修形（f4 裁定）：revoke 清扫面 = findEquivalentConfigKeys 等价全组。
+import {
+  findEquivalentConfigKeys,
+  findMatchingConfigKey,
+} from '../kernel/utils/configKeyMatch.js'
 import { computeWorkspaceId } from '../permissions'
 
 /** 契约版本字面（--version-contract 唯一合法值）。 */
@@ -239,7 +246,12 @@ function readProjects(config: TrustConfigShape): Record<string, Record<string, u
     : {}
 }
 
-/** 祖先遍历语义同 TUI isPathTrusted/computeTrustDialogAccepted（严格祖先——写键自身不计）。 */
+/**
+ * 祖先遍历语义同 TUI isPathTrusted/computeTrustDialogAccepted（严格祖先——
+ * 写键自身不计）。W-0138 第二卡：层内命中判定经 findMatchingConfigKey
+ * 单源（别名形父记录 realpath 等价命中——T-01 inherited 腿）；返回命中
+ * 记录的持久化键原形（inherited_from 回显既有形——wire 逐字）。
+ */
 function nearestTrustedAncestor(
   key: string,
   projects: Record<string, Record<string, unknown>>,
@@ -249,7 +261,10 @@ function nearestTrustedAncestor(
     const parent = normalizePathForConfigKey(resolve(current, '..'))
     if (parent === current) return null
     current = parent
-    if (projects[current]?.hasTrustDialogAccepted === true) return current
+    const hit = findMatchingConfigKey(projects, current)
+    if (hit !== null && projects[hit]?.hasTrustDialogAccepted === true) {
+      return hit
+    }
   }
 }
 
@@ -289,7 +304,11 @@ export function queryTrustStatus(
     return { ok: false, errorCode: 'read_failed' }
   }
   const projects = readProjects(config)
-  const direct = projects[key]?.hasTrustDialogAccepted === true
+  // W-0138 第二卡：direct 命中判定经 findMatchingConfigKey 单源（精确串
+  // 匹配优先 → realpath 等价次之——别名形既有记录命中，T-01）。
+  const directKey = findMatchingConfigKey(projects, key)
+  const direct =
+    directKey !== null && projects[directKey]?.hasTrustDialogAccepted === true
   const inheritedFrom = nearestTrustedAncestor(key, projects)
   const inherited = inheritedFrom !== null
   const status: TrustStatusSuccess = {
@@ -370,15 +389,44 @@ export function applyTrustChange(args: {
           throw new TrustRevisionConflict(rev)
         }
         const projects = { ...readProjects(current) }
-        const entry = { ...(projects[key] ?? {}) }
-        // 骑缝⑦状态幂等：absent 条目视同 false（revoke 目标态即已满足）。
-        const isGranted = entry.hasTrustDialogAccepted === true
-        if (isGranted === target) {
-          // 同引用返回 → 写核 skip（revision 不变）。
-          return current
+        // W-0138 第二卡：命中判定（骑缝⑦的「哪条 record 算命中」）经
+        // findMatchingConfigKey 单源——别名形既有记录 realpath 等价命中
+        //（T-02 幂等回放零第二键）。
+        const hitKey = findMatchingConfigKey(projects, key)
+        const hitGranted =
+          hitKey !== null &&
+          projects[hitKey]?.hasTrustDialogAccepted === true
+        if (target) {
+          // F1 非对称原则「授权从俭」：grant = canonical 键单写（命中已
+          // granted → 幂等 skip 零第二键；他别名记录零触碰——false 留存
+          // = fail-closed 方向，特权操作不加面）。
+          if (hitGranted) {
+            return current
+          }
+          const entry = { ...(projects[key] ?? {}) }
+          entry.hasTrustDialogAccepted = true
+          projects[key] = entry
+        } else {
+          // F1 非对称原则「收权从严」（f4 裁定 2026-12-22，安全审查 F1
+          // 修形）：revoke = 清扫等价面全组（canonical 写键 + 全部
+          // realpath 等价持久化键）→ hasTrustDialogAccepted=false——撤销
+          // 的一致性配读对称；写放大有界（单目录别名形实际 1–2 条）、
+          // 锁内单原子写、零键迁移（§1.3 释义订正 v1.2：安全语义清扫
+          // 非卫生性键搬迁）。realpath 失败键不入组（fail-closed 同构）。
+          const equivKeys = findEquivalentConfigKeys(projects, key)
+          const anyGranted = equivKeys.some(
+            k => projects[k]?.hasTrustDialogAccepted === true,
+          )
+          if (!anyGranted) {
+            // 等价面无 granted 记录 → 目标态已满足 → 幂等 skip（骑缝⑦）。
+            return current
+          }
+          for (const k of equivKeys) {
+            const entry = { ...(projects[k] ?? {}) }
+            entry.hasTrustDialogAccepted = false
+            projects[k] = entry
+          }
         }
-        entry.hasTrustDialogAccepted = target
-        projects[key] = entry
         changed = true
         return { ...current, projects, trustRevision: rev + 1 }
       },
