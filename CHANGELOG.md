@@ -4,7 +4,17 @@
 启动时抓取本文件缓存展示，见 `src/tui/utils/releaseNotes.ts`）。
 版本纪律：`0.1.x` 内自主递增，跨 `0.2`/`1.0` 需产品裁定。
 
+## v0.1.165（2026-12-22）
+
+**W-P40 三链并版重发**（内容 = v0.1.164 同源三链；v0.1.164 双 org deprecate——发布件 dist 陈旧：`npm publish <tgz>` 直发绕过 prepublishOnly 全链重建〔0.1.148 教训换缝复发：tgz 文件发布不触发发布脚本，仅目录发布触发〕，重发件自 release commit 现建 dist 全字面验证后发布）。
+
+三链面（① AC-07 硬化 rider / ② AC-05 plan 臂 / ③ C1 ask 通道修复）详见 v0.1.164 条目（同源 payload，版本号重打）。
+
+**破坏性变化（升级须知）**：无（同 v0.1.164 条目）。
+
 ## v0.1.164（2026-12-22）
+
+> **已双 org deprecate（发布当日）**：发布件 dist 陈旧（tgz 直发绕过 prepublishOnly 全链重建）——勿用；在役 = v0.1.165。
 
 **W-P40 三链并版**（段 L 授权带内；三链各自审计线闭合 + verdict 三链分节记账；0.1.163 双 org deprecate 后继任版）。
 
