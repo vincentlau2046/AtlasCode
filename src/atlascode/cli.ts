@@ -150,6 +150,18 @@ async function binMain(): Promise<void> {
     await dispatchTasksWrite(argv.slice(1))
     return
   }
+  // W-P40-6（工单 v1.2 @ecf61fdf）：`tasks list` 项目列读命令早拦截
+  //（tasks snapshot/create 同形 D6 rc 退出表；读面 = trust 同门 + engine 店
+  // 单源 + 白名单回执——契约见 handlers/tasksListCore 头注；C3-(a)：list=
+  // 项目列（f(cwd)），snapshot=会话私有列（f(session_id)），两列互斥——
+  // list 拒 --session-id 为结构性执法）。其余 `tasks` 形维持现状。
+  if (argv[0] === 'tasks' && argv[1] === 'list') {
+    const { dispatchTasksList } = await import(
+      '../cli/handlers/tasksListCli.js'
+    )
+    await dispatchTasksList(argv.slice(1))
+    return
+  }
   // W-APPROVALRULES-1（0.1.156 候）：`permissions capabilities` 早拦截
   //（tasks snapshot 同形：先于 TUI 前向与 getCoreDependencies——契约红线
   //「查询只读：零会话创建/零规则库/零 MCP/hooks/推理/网络探测/零配置写入；

@@ -538,6 +538,19 @@ export default tseslint.config(
     },
   },
 
+  // W-P40-6（tasks 项目列读命令）：CLI 读核 import engine/tasks/listRead
+  // 读核单源（判别序+白名单投影——SDD 钉件④ engine 店单源结构性排除）+
+  // snapshot bounds 常量（D4 裁定同界复用）。纯函数域，零 bootstrap 拉桶
+  //（trust-gate 经 permissionsTrustCore 同文件单源）。
+  {
+    files: ["src/cli/handlers/tasksListCore.ts"],
+    rules: {
+      "boundaries/entry-point": scopedEntryPoint([
+        { target: "engine", allow: ["tasks/listRead.ts", "tasks/snapshot.ts"] },
+      ]),
+    },
+  },
+
   // W-P40-3 AC-05（plan 臂）：headless 驱动 import engine/tools/plan 子门面
   //（peekPlanSlug 只读窥视身份面〔禁铸造〕+ getPlansDirectory 供 plan_file
   // 路径解析——plan 臂组装身份源，工单 v1.3 §9；零铸造零写面）。
