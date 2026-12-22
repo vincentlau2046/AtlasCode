@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, unlink, writeFile } from 'fs/promises'
+import { mkdir, readdir, readFile, rename, unlink, writeFile } from 'fs/promises'
 import { join } from 'path'
 import { z } from 'zod/v4'
 import { getIsNonInteractiveSession, getSessionId } from 'src/bootstrap'
@@ -128,6 +128,63 @@ async function writeHighWaterMark(
 ): Promise<void> {
   const path = getHighWaterMarkPath(taskListId)
   await writeFile(path, String(value))
+}
+
+// ── W-P40-4 C4-(a) choke（TUI 面计数器——engine/tasks/tasks.ts bump 原语
+// 的逐字同形副本，D2 终裁 kernel 本地复制）────────────────────────────
+// ★ drift 防护（义务 a）：本块与 engine 侧 readTaskListRevision /
+// bumpTaskListRevisionLocked 为两份复制——行为对齐由
+// tests/unit/wp40w4-tasks-choke.test.ts drift 腿检测（同目录双读/双写/
+// 损坏 fail-closed 对齐）；**改此块必须同步改 engine/tasks/tasks.ts 副本**。
+// 文件名 `.revision` 与 engine 同名（sanitize 恒等键两侧同目录共享计数）；
+// engine 侧 taskListDirName 单射映射与 kernel 裸 sanitize 的有损键目录
+// 分叉 = 既有裂缝（显文登记，有损键列天然双计数、CAS 不跨目录有效）。
+const TASK_LIST_REVISION_FILE = '.revision'
+
+function getTaskListRevisionPath(taskListId: string): string {
+  return join(getTasksDir(taskListId), TASK_LIST_REVISION_FILE)
+}
+
+/**
+ * 列级计数器读（fail-closed，engine 侧逐字同形）：文件缺席（ENOENT）=
+ * 0（trustRevision 首写形）；I/O/权限故障与损坏/非法形（NaN/负/小数/非
+ * 规约十进制串）→ 抛（调用方 fail-visible——禁 0 回退放行 expected=0
+ * CAS 绕过）。
+ */
+export async function readTaskListRevision(
+  taskListId: string,
+): Promise<number> {
+  let content: string
+  try {
+    content = await readFile(getTaskListRevisionPath(taskListId), 'utf-8')
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+      return 0
+    }
+    throw e
+  }
+  const trimmed = content.trim()
+  const value = Number.parseInt(trimmed, 10)
+  if (
+    !/^\d+$/.test(trimmed) ||
+    !Number.isSafeInteger(value) ||
+    String(value) !== trimmed
+  ) {
+    throw new Error(
+      `corrupt task list revision file (content ${JSON.stringify(trimmed)})`,
+    )
+  }
+  return value
+}
+
+/** 计数器单调推进（调用方持列锁；读旧值 +1 原子落盘 tmp+rename，返回新值）。 */
+async function bumpTaskListRevisionLocked(taskListId: string): Promise<number> {
+  const next = (await readTaskListRevision(taskListId)) + 1
+  const revPath = getTaskListRevisionPath(taskListId)
+  const tmpPath = `${revPath}.tmp`
+  await writeFile(tmpPath, String(next))
+  await rename(tmpPath, revPath)
+  return next
 }
 
 export function isTodoV2Enabled(): boolean {
@@ -298,6 +355,9 @@ export async function createTask(
     const task: Task = { id, ...taskData }
     const path = getTaskPath(taskListId, id)
     await writeFile(path, jsonStringify(task, null, 2))
+    // W-P40-4 C4-(a) choke：写后同锁 bump（写即 bump 零 diff 门，D3；
+    // 消费方 = TUI TaskCreate 工具链，零逐点改动自动覆盖）。
+    await bumpTaskListRevisionLocked(taskListId)
     notifyTasksUpdated()
     return id
   } finally {
@@ -358,8 +418,6 @@ export async function updateTask(
   taskId: string,
   updates: Partial<Omit<Task, 'id'>>,
 ): Promise<Task | null> {
-  const path = getTaskPath(taskListId, taskId)
-
   // Check existence before locking — proper-lockfile throws if the
   // target file doesn't exist, and we want a clean null result.
   const taskBeforeLock = await getTask(taskListId, taskId)
@@ -367,10 +425,19 @@ export async function updateTask(
     return null
   }
 
+  // W-P40-4 C4-(a) choke（列锁单锁制 D1）：taskPath 锁退役——唯一写
+  // 序列化锁 = 列锁；写后 bump 同锁原子（与 engine/tasks/tasks.ts 副本
+  // 同形；消费方 TUI TaskUpdate 工具链/swarm/级联族零逐点改动）。
+  const lockPath = await ensureTaskListLockFile(taskListId)
   let release: (() => Promise<void>) | undefined
   try {
-    release = await lockfile.lock(path, LOCK_OPTIONS)
-    return await updateTaskUnsafe(taskListId, taskId, updates)
+    release = await lockfile.lock(lockPath, LOCK_OPTIONS)
+    const updated = await updateTaskUnsafe(taskListId, taskId, updates)
+    if (!updated) {
+      return null
+    }
+    await bumpTaskListRevisionLocked(taskListId)
+    return updated
   } finally {
     await release?.()
   }
@@ -530,8 +597,6 @@ export async function claimTask(
   claimantAgentId: string,
   options: ClaimTaskOptions = {},
 ): Promise<ClaimTaskResult> {
-  const taskPath = getTaskPath(taskListId, taskId)
-
   // Check existence before locking — proper-lockfile.lock throws if the
   // target file doesn't exist, and we want a clean task_not_found result.
   const taskBeforeLock = await getTask(taskListId, taskId)
@@ -545,11 +610,13 @@ export async function claimTask(
     return claimTaskWithBusyCheck(taskListId, taskId, claimantAgentId)
   }
 
-  // Otherwise, use task-level lock (original behavior)
+  // Otherwise, use the task-list lock (W-P40-4 列锁单锁制——原 taskPath
+  // 锁退役；check+claim 原子性升级为列锁，与全写者 choke 同一序列化点)
   let release: (() => Promise<void>) | undefined
   try {
-    // Acquire exclusive lock on the task file
-    release = await lockfile.lock(taskPath, LOCK_OPTIONS)
+    const lockPath = await ensureTaskListLockFile(taskListId)
+    // Acquire exclusive lock on the task list
+    release = await lockfile.lock(lockPath, LOCK_OPTIONS)
 
     // Read current task state
     const task = await getTask(taskListId, taskId)
@@ -579,11 +646,16 @@ export async function claimTask(
       return { success: false, reason: 'blocked', task, blockedByTasks }
     }
 
-    // Claim the task (already holding taskPath lock — use unsafe variant)
+    // Claim the task (W-P40-4 列锁单锁制：列锁已持——unsafe + choke bump
+    // 同锁原子；vanish 竞态守卫禁 success:null 谎报)
     const updated = await updateTaskUnsafe(taskListId, taskId, {
       owner: claimantAgentId,
     })
-    return { success: true, task: updated! }
+    if (!updated) {
+      return { success: false, reason: 'task_not_found' }
+    }
+    await bumpTaskListRevisionLocked(taskListId)
+    return { success: true, task: updated }
   } catch (error) {
     logForDebugging(
       `[Tasks] Failed to claim task ${taskId}: ${errorMessage(error)}`,
@@ -659,11 +731,17 @@ async function claimTaskWithBusyCheck(
       }
     }
 
-    // Claim the task
-    const updated = await updateTask(taskListId, taskId, {
+    // Claim the task (W-P40-4 L2 必改：列锁已持——禁同锁重入调 updateTask
+    // choke〔proper-lockfile 非重入，重入 = 重试耗尽〕，改 unsafe + 显式
+    // bump 同锁原子；vanish 竞态守卫禁 success:null 谎报)
+    const updated = await updateTaskUnsafe(taskListId, taskId, {
       owner: claimantAgentId,
     })
-    return { success: true, task: updated! }
+    if (!updated) {
+      return { success: false, reason: 'task_not_found' }
+    }
+    await bumpTaskListRevisionLocked(taskListId)
+    return { success: true, task: updated }
   } catch (error) {
     logForDebugging(
       `[Tasks] Failed to claim task ${taskId} with busy check: ${errorMessage(error)}`,

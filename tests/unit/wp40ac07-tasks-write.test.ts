@@ -89,7 +89,10 @@ describe('W-P40 AC-07 参数面（rc2 判别）', () => {
   test('P-1 缺 --json / 未知 version-contract / 未知旗标 / 缺 subject / 坏 expected-revision / 非法 status', () => {
     const base = ['--json', '--version-contract', '1', '--cwd', workspaceA]
     expect(parseTasksWriteArgs(['create', '--version-contract', '1', '--cwd', workspaceA, '--subject', 'x']).ok).toBe(false)
-    expect(parseTasksWriteArgs(['create', ...base, '--subject', 'x']).ok).toBe(true) // sanity（合法参全给 → 放行）
+    // W-P40-4 C5-(i)：create --expected-revision 必选（D4）——sanity 合法参
+    // 全给含 expected；缺 expected = invalid（同缺 subject 族）。
+    expect(parseTasksWriteArgs(['create', ...base, '--subject', 'x', '--expected-revision', '0']).ok).toBe(true) // sanity（合法参全给 → 放行）
+    expect(parseTasksWriteArgs(['create', ...base, '--subject', 'x']).ok).toBe(false) // 缺 --expected-revision → 拒（C5-(i) 必选）
     expect(parseTasksWriteArgs(['create', '--json', '--version-contract', '2', '--cwd', workspaceA, '--subject', 'x']).ok).toBe(false)
     expect(parseTasksWriteArgs(['create', ...base.slice(1), '--subject', 'x', '--frobnicate']).ok).toBe(false)
     expect(parseTasksWriteArgs(['create', ...base.slice(1)]).ok).toBe(false)

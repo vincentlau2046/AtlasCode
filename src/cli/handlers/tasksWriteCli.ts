@@ -58,6 +58,7 @@ export async function dispatchTasksWrite(argv: string[]): Promise<void> {
         ? await runTasksCreate({
             cwd: parsed.cwd,
             subject: parsed.subject,
+            expectedRevision: parsed.expectedRevision,
             description: parsed.description,
             owner: parsed.owner,
             blockedBy: parsed.blockedBy,
