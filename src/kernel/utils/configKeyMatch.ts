@@ -60,3 +60,34 @@ export function findMatchingConfigKey<T>(
   // 多等价命中：字典序最小（Ruling 1——禁遍历序依赖的确定性规则）。
   return candidates.sort()[0]
 }
+
+/**
+ * 等价面全组枚举（W-0138 第二卡 F1 修形——f4 裁定「收权从严、授权从俭」）：
+ * revoke 操作域 = canonical 写键 + 全部 realpath 等价持久化键。realpath
+ * 失败键不入组（fail-closed——与读侧命中同构：不可读键不参与等价判定）。
+ * canonical 写键恒在组内（revoke 建/置 false 条目语义保留——A-T14 延伸）。
+ */
+export function findEquivalentConfigKeys<T>(
+  projects: Record<string, T>,
+  queryKey: string,
+): string[] {
+  const keys = new Set<string>([queryKey])
+  let queryReal: string
+  try {
+    queryReal = normalizePathForConfigKey(realpathSync(queryKey))
+  } catch {
+    // 查询键不可 realpath → 等价面不可用（仅 canonical 写键在操作域）。
+    return [...keys]
+  }
+  for (const key of Object.keys(projects)) {
+    try {
+      if (normalizePathForConfigKey(realpathSync(key)) === queryReal) {
+        keys.add(key)
+      }
+    } catch {
+      // realpath 失败键不参与（fail-closed 同构读侧）。
+      continue
+    }
+  }
+  return [...keys]
+}

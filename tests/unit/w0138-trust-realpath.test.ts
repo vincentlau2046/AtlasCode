@@ -247,7 +247,7 @@ describe('T-02 grant 命中既有 record（不产生第二键）', () => {
 
 // ── T-03 revoke：别名形既有记录命中撤销语义照旧 ────────────────────────
 
-describe('T-03 revoke 命中语义（状态幂等⑦ + 写键 canonical 零迁移）', () => {
+describe('T-03 revoke 命中语义（状态幂等⑦ + F1 修形：收权从严清扫等价面）', () => {
   test('alias 形 false 既有记录 + realpath cwd revoke → 幂等回放 revision 不变 + 零第二键', () => {
     resetConfig()
     const { real, alias } = makeAliasPair('t03-idem')
@@ -261,16 +261,16 @@ describe('T-03 revoke 命中语义（状态幂等⑦ + 写键 canonical 零迁�
     expect(r.ok).toBe(true)
     if (!r.ok) return
     expect(r.result).toBe('revoked')
-    expect(r.revision).toBe(7) // 目标态已满足 → 不变
+    expect(r.revision).toBe(7) // 等价面无 granted 记录 → 目标态已满足 → 不变
     const config = JSON.parse(readFileSync(CONFIG_FILE, 'utf8')) as {
       projects: Record<string, unknown>
     }
     expect(Object.keys(config.projects).length).toBe(1)
   })
 
-  test('alias 形 true 既有记录 + realpath cwd revoke → 状态实际变更落 canonical 写键（零迁移不改写别名记录）', () => {
+  test('F1a：alias true + canonical cwd revoke → 等价面全清扫 false（revoke 后 alias 侧 status direct=false——判定盲点腿转正）', () => {
     resetConfig()
-    const { real, alias } = makeAliasPair('t03-change')
+    const { real, alias } = makeAliasPair('f1a-sweep')
     resetConfig(
       JSON.stringify({
         trustRevision: 4,
@@ -285,14 +285,93 @@ describe('T-03 revoke 命中语义（状态幂等⑦ + 写键 canonical 零迁�
     const config = JSON.parse(readFileSync(CONFIG_FILE, 'utf8')) as {
       projects: Record<string, Record<string, unknown>>
     }
-    // 写键 = 查询键原形（canonical）；别名记录不改写（§1.3 零迁移）。
-    expect(config.projects[alias]?.['hasTrustDialogAccepted']).toBe(true)
+    // 收权从严：等价面全组 false（A-T14 延伸——置 false 不删条目）
+    expect(config.projects[alias]?.['hasTrustDialogAccepted']).toBe(false)
+    expect(config.projects[realpathSync(real)]?.['hasTrustDialogAccepted']).toBe(false)
+    // 验伪腿（原判定盲点）：revoke 后 alias 侧 status 不得存活信任
+    const sAlias = queryTrustStatus(alias, DEPS)
+    expect(sAlias.ok).toBe(true)
+    if (sAlias.ok) expect(sAlias.status.direct).toBe(false)
+    const sReal = queryTrustStatus(real, DEPS)
+    if (sReal.ok) expect(sReal.status.direct).toBe(false)
+  })
+
+  test('F1b 反向分叉腿：canonical true + alias cwd revoke → canonical 侧亦清扫 false', () => {
+    resetConfig()
+    const { real, alias } = makeAliasPair('f1b-reverse')
     const canonical = realpathSync(real)
+    resetConfig(
+      JSON.stringify({
+        trustRevision: 2,
+        projects: { [canonical]: { hasTrustDialogAccepted: true } },
+      }),
+    )
+    const r = applyTrustChange(revokeArgs(alias, 2))
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.result).toBe('revoked')
+    expect(r.revision).toBe(3)
+    const config = JSON.parse(readFileSync(CONFIG_FILE, 'utf8')) as {
+      projects: Record<string, Record<string, unknown>>
+    }
     expect(config.projects[canonical]?.['hasTrustDialogAccepted']).toBe(false)
-    // 后续 status：精确串匹配优先 → direct=false（确定性规则）
-    const s = queryTrustStatus(real, DEPS)
-    expect(s.ok).toBe(true)
-    if (s.ok) expect(s.status.direct).toBe(false)
+    const sReal = queryTrustStatus(real, DEPS)
+    if (sReal.ok) expect(sReal.status.direct).toBe(false)
+    const sAlias = queryTrustStatus(alias, DEPS)
+    if (sAlias.ok) expect(sAlias.status.direct).toBe(false)
+  })
+
+  test('F1c grant 最小面腿：canonical grant 后 alias 记录留 false（fail-closed 授权不加面）', () => {
+    resetConfig()
+    const { real, alias } = makeAliasPair('f1c-grant-min')
+    resetConfig(
+      JSON.stringify({
+        trustRevision: 1,
+        projects: { [alias]: { hasTrustDialogAccepted: false } },
+      }),
+    )
+    const r = applyTrustChange(grantArgs(real, 1))
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.revision).toBe(2)
+    const config = JSON.parse(readFileSync(CONFIG_FILE, 'utf8')) as {
+      projects: Record<string, Record<string, unknown>>
+    }
+    // 授权从俭：canonical 键单写；别名记录零触碰（false 留存）
+    expect(config.projects[realpathSync(real)]?.['hasTrustDialogAccepted']).toBe(true)
+    expect(config.projects[alias]?.['hasTrustDialogAccepted']).toBe(false)
+    // alias 侧 status：精确串匹配优先 → direct=false（fail-closed 方向）
+    const sAlias = queryTrustStatus(alias, DEPS)
+    if (sAlias.ok) expect(sAlias.status.direct).toBe(false)
+    const sReal = queryTrustStatus(real, DEPS)
+    if (sReal.ok) expect(sReal.status.direct).toBe(true)
+  })
+
+  test('F1d revoke via alias cwd（canonical absent）：alias 清扫 false + realpath 侧读经等价命中 direct=false（零多余条目）', () => {
+    resetConfig()
+    const { real, alias } = makeAliasPair('f1d-absent')
+    resetConfig(
+      JSON.stringify({
+        trustRevision: 6,
+        projects: { [alias]: { hasTrustDialogAccepted: true } },
+      }),
+    )
+    // revoke（alias cwd 查询键=alias 形——清扫集 = 查询键 + realpath 等价
+    // 持久化记录；canonical realpath 形无既有记录不建条目 = 零写放大）。
+    const r = applyTrustChange(revokeArgs(alias, 6))
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.revision).toBe(7)
+    const config = JSON.parse(readFileSync(CONFIG_FILE, 'utf8')) as {
+      projects: Record<string, Record<string, unknown>>
+    }
+    expect(config.projects[alias]?.['hasTrustDialogAccepted']).toBe(false)
+    // realpath 侧后续读：等价命中 alias(false) → direct=false（撤销一致性
+    // 不依赖 canonical 条目创建）。
+    const sReal = queryTrustStatus(real, DEPS)
+    if (sReal.ok) expect(sReal.status.direct).toBe(false)
+    const sAlias = queryTrustStatus(alias, DEPS)
+    if (sAlias.ok) expect(sAlias.status.direct).toBe(false)
   })
 })
 
