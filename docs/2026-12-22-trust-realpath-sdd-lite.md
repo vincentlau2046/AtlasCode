@@ -49,3 +49,11 @@ macOS /var ↔ /private/var 目录别名双形：同一直录可产生两种持�
 - **落钉 2（T-02 前提实证 + 回裁条件）**：T-02 判据增断言「**alias cwd 与 realpath cwd 两进程 grant 落同一键**」——findCanonicalGitRoot 在 macOS alias cwd 下产 realpath 形系静态未证假设（normalize 仅斜杠形）；若实证产 alias 形 → 双键面成立、乐观锁不覆盖跨键 → **回裁**（本卡停，报 F4 重钉修形面）。
 - **落钉 3（平台矩阵判据）**：T-01/T-05 双平台矩阵双跑——Linux symlink 构造 + macOS 真别名（/var↔/private/var），**macOS 腿 = Mac lane（atlas-mainline-f4）承担**；判据同构 = helper 行为平台无关断言，非单形覆盖（防「Linux symlink 绿 = alias 收口」假象）。
 - 其余焦点钉形：helper 单源位 = kernel seam 与 A 卡键同源链同域，(a) 查询键 canonical 化与 (b) 持久化键同键判定**语义分立不合并**（(a) 现形零动）；零 scope_denied/零 wire 变/零宿主感知；配对面分仓松耦合不互阻。
+
+## 6. v1.2 安全修形增补（2026-12-22，atlas-mainline-f4 回裁——Main 安全审查 F1/F2）
+
+- **F1 [HIGH] 实锤（Main lane 探针复现在案）**：读对称（realpath 双侧等价）+ 写不对称（revoke 仅落 canonical，§1.3 零改写）→ revoke 后别名侧信任存活（alias cwd 再 status direct:true）——撤销完整性破口。
+- **回裁 = 修形候选 (a)**：**revoke 清扫全部 realpath 等价记录 + canonical → hasTrustDialogAccepted=false**（不删条目 A-T14 形延伸；写放大有界；锁内单原子写；零键迁移）。**非对称原则钉形：收权从严（revoke 全等价面）、授权从俭（grant 最小面——canonical 单写，他别名记录留 false = fail-closed）**。§1.3 释义订正：「零迁移零改写」= 卫生性键搬迁禁令；撤销的安全语义清扫不属迁移（revoke 操作域 = 命中记录集等价面全组）。
+- **F2 [MED] = 接受风险 + 显文**：可变 symlink 批准后重指向 = path-string 信任模型固有面（rm+重建同类；realpath 重指向未扩权）；身份钉死（dev+ino）= 独立卡候需求出现，本卡不做。
+- 回归腿增：revoke 经 canonical 后 alias 侧 status 验伪 direct=false + 反向分叉腿 + grant 侧最小面腿；T-03b「别名记录零触碰」断言废止换新形。
+- gate §6 相应面加批注（T-03b 采认被本回裁 supersede——诚实入档）。
