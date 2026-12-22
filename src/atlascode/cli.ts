@@ -139,6 +139,17 @@ async function binMain(): Promise<void> {
     await dispatchTaskSnapshot(argv.slice(2))
     return
   }
+  // W-P40-2 AC-07（工单 v1.0 @05563dae）：`tasks create|update` 写命令早拦截
+  //（tasks snapshot 同形 D6 rc 退出表；写面 = trust-gated + expected_revision
+  // CAS + 引擎 tasks 域既有持久化路径——契约见 handlers/tasksWriteCore 头注
+  // 红线五条）。其余 `tasks` 形维持现状（parse.ts/main.tsx 注册面承接）。
+  if (argv[0] === 'tasks' && (argv[1] === 'create' || argv[1] === 'update')) {
+    const { dispatchTasksWrite } = await import(
+      '../cli/handlers/tasksWriteCli.js'
+    )
+    await dispatchTasksWrite(argv.slice(1))
+    return
+  }
   // W-APPROVALRULES-1（0.1.156 候）：`permissions capabilities` 早拦截
   //（tasks snapshot 同形：先于 TUI 前向与 getCoreDependencies——契约红线
   //「查询只读：零会话创建/零规则库/零 MCP/hooks/推理/网络探测/零配置写入；

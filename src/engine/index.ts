@@ -1201,6 +1201,13 @@ export {
   deleteTask,
   listTasks,
   blockTask,
+  // W-P40-2 AC-07：CLI 写面 revision 计数器 + CAS 动词（工单 v1.0
+  // @05563dae 必改 1——写侧独立命名空间计数器，D5 digest 双面并存）。
+  readTaskListRevision,
+  createTaskWithRevision,
+  updateTaskWithRevision,
+  type CreateTaskWithRevisionResult,
+  type UpdateTaskWithRevisionOutcome,
   type ClaimTaskResult,
   type ClaimTaskOptions,
   claimTask,

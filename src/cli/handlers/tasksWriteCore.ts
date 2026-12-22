@@ -1,0 +1,441 @@
+/**
+ * tasksWriteCore — `atlas tasks create|update` 写命令核心（W-P40-2 AC-07，
+ * 工单 v1.0 @05563dae + v1.1 实勘定形；D6 族 rc 形与 trust/capabilities
+ * 同文）。
+ *
+ * 面定形（F4 裁定冻结 §1）：
+ *   create: --json --version-contract 1 --cwd <dir> --subject <text>
+ *           [--description <text>] [--owner <id>] [--blocked-by <id>]…
+ *   update: --json --version-contract 1 --cwd <dir> --task-id <id>
+ *           --expected-revision <n> [--status <pending|in_progress|completed>]
+ *           [--owner <id>] [--subject <text>] [--description <text>]
+ *           [--operation-id <str>]
+ *
+ * 红线（§2 冻结）：① 写键 = 发起进程 workspace 作用域（resolveProjectConfigKey
+ * 单源 = trust 同门 canonical 键——跨端隔离 = 路径作用域自然成形，跨端探测
+ * 禁）；② expected_revision 乐观并发 = trust 0.1.157 先例逐字（冲突 →
+ * {error:'revision_conflict', current_revision} rc0；目标态已达 → 幂等呈现
+ * revision 不变；operation_id 仅审计 echo 非去重键）；③ 写核走引擎 tasks 域
+ * 既有持久化路径（createTaskWithRevision/updateTaskWithRevision——列锁内
+ * 计数器同锁推进，零旁路直写）；④ Hook 拒绝语义零变（create = 引擎工具同形
+ * 回滚 deleteTask + 显文；update = 工具同形不回滚 + 显文——均 rc0 禁静默）；
+ * ⑤ 未信任工作区 → rc0 scope_denied 业务拒绝（trust status 查询同源判定，
+ * 0.1.161 realpath 归一后形）。
+ *
+ * 失败枚举闭集（预注 1，六值冻结）：
+ *   invalid_request（语义违规/空 subject/非法 status/blocked-by 悬空或跨列
+ *                    ——snapshot 投影器 dangling blockedBy inconsistent 整读
+ *                    红线同理，D3 悬空整单拒同形）
+ *   revision_conflict（expected_revision 锁内新鲜重读不匹配）
+ *   task_not_found（独立值，禁混 session_not_found）
+ *   scope_denied（trust-gate 拒绝——P40 预览族自然值）
+ *   hook_rejected（TaskCreated/TaskCompleted hook 阻塞——engine 语义零变）
+ *   storage_error（引擎写失败/trust config 基础设施故障——trust 族
+ *                  config_corrupted/read_failed 在本卡面并入 infra 族）
+ *
+ * rc 形（D6）：成功/业务失败 rc0 恰一行 JSON（{v:1,…} 或
+ * {v:1,error:code,…}）；argv 语法违规 rc2 stdout 空；未预期内部异常 rc1。
+ */
+import {
+  createTaskWithRevision,
+  deleteTask,
+  getTask,
+  listTasks,
+  TASK_STATUSES,
+  updateTaskWithRevision,
+} from '../../engine/tasks/tasks.js'
+import {
+  getTaskCreatedHookMessage,
+  getTaskCompletedHookMessage,
+  runTaskCreatedHooks,
+  runTaskCompletedHooks,
+} from '../../hooks/taskHooks'
+import { resolveProjectConfigKey } from '../../kernel/utils/configWriteCore.js'
+import {
+  queryTrustStatus,
+  type TrustCoreDeps,
+} from '../permissionsTrustCore.js'
+
+export const TASKS_WRITE_VERSION = '1'
+
+export const TASKS_CREATE_USAGE =
+  'usage: atlas tasks create --json --version-contract 1 --cwd <dir> --subject <text> [--description <text>] [--owner <id>] [--blocked-by <id>]…'
+export const TASKS_UPDATE_USAGE =
+  'usage: atlas tasks update --json --version-contract 1 --cwd <dir> --task-id <id> --expected-revision <n> [--status <pending|in_progress|completed>] [--owner <id>] [--subject <text>] [--description <text>] [--operation-id <str>]'
+
+export type ParsedTasksWriteArgs =
+  | {
+      ok: true
+      verb: 'create'
+      cwd: string
+      subject: string
+      description?: string
+      owner?: string
+      blockedBy: string[]
+    }
+  | {
+      ok: true
+      verb: 'update'
+      cwd: string
+      taskId: string
+      expectedRevision: number
+      status?: string
+      owner?: string
+      subject?: string
+      description?: string
+      operationId?: string
+    }
+  | { ok: false; reason: string }
+
+function isFlag(value: string): boolean {
+  return value.startsWith('--')
+}
+
+/** D6 参数面解析（rc2 形判别；缺 --json / 未知 --version-contract / 未知旗标 / 缺值缺参）。 */
+export function parseTasksWriteArgs(argv: string[]): ParsedTasksWriteArgs {
+  if (argv.length === 0 || (argv[0] !== 'create' && argv[0] !== 'update')) {
+    return { ok: false, reason: 'verb must be create or update' }
+  }
+  const verb = argv[0]
+  const rest = argv.slice(1)
+  if (!rest.includes('--json')) {
+    return { ok: false, reason: 'missing --json' }
+  }
+  const contractIdx = rest.findIndex(
+    a => a === '--version-contract' || a.startsWith('--version-contract='),
+  )
+  if (contractIdx === -1) {
+    return { ok: false, reason: 'missing --version-contract' }
+  }
+  const contractEq = rest[contractIdx]!.startsWith('--version-contract=')
+  const contract = contractEq
+    ? rest[contractIdx]!.slice('--version-contract='.length)
+    : rest[contractIdx + 1]
+  if (contract !== TASKS_WRITE_VERSION) {
+    return {
+      ok: false,
+      reason: `unsupported --version-contract (expected ${TASKS_WRITE_VERSION})`,
+    }
+  }
+
+  const getString = (name: string): string | undefined => {
+    const idx = rest.findIndex(
+      a => a === name || a.startsWith(`${name}=`),
+    )
+    if (idx === -1) return undefined
+    const entry = rest[idx]!
+    if (entry.startsWith(`${name}=`)) return entry.slice(name.length + 1)
+    const next = rest[idx + 1]
+    if (next === undefined || isFlag(next)) return undefined
+    return next
+  }
+  const getAll = (name: string): string[] => {
+    const values: string[] = []
+    for (let i = 0; i < rest.length; i++) {
+      const entry = rest[i]!
+      if (entry === name) {
+        const next = rest[i + 1]
+        if (next !== undefined && !isFlag(next)) {
+          values.push(next)
+          i++
+        }
+      } else if (entry.startsWith(`${name}=`)) {
+        values.push(entry.slice(name.length + 1))
+      }
+    }
+    return values
+  }
+
+  const cwd = getString('--cwd')
+  if (cwd === undefined) return { ok: false, reason: 'missing --cwd' }
+
+  const allowedCreate = new Set([
+    '--json',
+    '--version-contract',
+    '--cwd',
+    '--subject',
+    '--description',
+    '--owner',
+    '--blocked-by',
+  ])
+  const allowedUpdate = new Set([
+    '--json',
+    '--version-contract',
+    '--cwd',
+    '--task-id',
+    '--expected-revision',
+    '--status',
+    '--owner',
+    '--subject',
+    '--description',
+    '--operation-id',
+  ])
+  const known = verb === 'create' ? allowedCreate : allowedUpdate
+  for (const entry of rest) {
+    if (!isFlag(entry)) continue
+    const name = entry.includes('=') ? entry.slice(0, entry.indexOf('=')) : entry
+    if (!known.has(name)) {
+      return { ok: false, reason: `unknown flag ${name}` }
+    }
+  }
+
+  if (verb === 'create') {
+    const subject = getString('--subject')
+    if (subject === undefined || subject.trim() === '') {
+      return { ok: false, reason: 'missing --subject' }
+    }
+    return {
+      ok: true,
+      verb: 'create',
+      cwd,
+      subject,
+      description: getString('--description'),
+      owner: getString('--owner'),
+      blockedBy: getAll('--blocked-by'),
+    }
+  }
+
+  const taskId = getString('--task-id')
+  if (taskId === undefined || taskId.trim() === '') {
+    return { ok: false, reason: 'missing --task-id' }
+  }
+  const expectedRaw = getString('--expected-revision')
+  if (expectedRaw === undefined || !/^\d+$/.test(expectedRaw)) {
+    return { ok: false, reason: 'missing or invalid --expected-revision (non-negative integer)' }
+  }
+  const status = getString('--status')
+  if (status !== undefined && !TASK_STATUSES.includes(status as never)) {
+    return {
+      ok: false,
+      reason: `invalid --status (expected one of ${TASK_STATUSES.join('|')})`,
+    }
+  }
+  return {
+    ok: true,
+    verb: 'update',
+    cwd,
+    taskId,
+    expectedRevision: parseInt(expectedRaw, 10),
+    status,
+    owner: getString('--owner'),
+    subject: getString('--subject'),
+    description: getString('--description'),
+    operationId: getString('--operation-id'),
+  }
+}
+
+/** Hook 面注入缝（单测离线；缺省 = 引擎真实 runner——工具面同源）。 */
+export type TasksWriteHookDeps = {
+  runCreated?: typeof runTaskCreatedHooks
+  runCompleted?: typeof runTaskCompletedHooks
+}
+
+export type TasksWriteCoreDeps = TrustCoreDeps & TasksWriteHookDeps
+
+export type TasksWriteErrorCode =
+  | 'invalid_request'
+  | 'revision_conflict'
+  | 'task_not_found'
+  | 'scope_denied'
+  | 'hook_rejected'
+  | 'storage_error'
+
+export type TasksWriteOutcome =
+  | { ok: true; receipt: Record<string, unknown> }
+  | {
+      ok: false
+      code: TasksWriteErrorCode
+      currentRevision?: number
+      message?: string
+    }
+
+/** trust-gate（红线 ⑤：trust status 查询同源判定；基础设施故障 → storage_error）。 */
+function checkTrustGate(
+  cwd: string,
+  deps: TasksWriteCoreDeps,
+): TasksWriteErrorCode | null {
+  const trustDeps: TrustCoreDeps = {}
+  if (deps.file !== undefined) trustDeps.file = deps.file
+  if (deps.readFileText !== undefined) trustDeps.readFileText = deps.readFileText
+  const trust = queryTrustStatus(cwd, trustDeps)
+  if (trust.ok === false) {
+    return 'storage_error'
+  }
+  if (trust.status.effective !== true) {
+    return 'scope_denied'
+  }
+  return null
+}
+
+/** create 写核（红线 ①-④ 全链；T-01/02/03/07/08/09 腿本体）。 */
+export async function runTasksCreate(
+  args: {
+    cwd: string
+    subject: string
+    description?: string
+    owner?: string
+    blockedBy?: string[]
+  },
+  deps: TasksWriteCoreDeps = {},
+): Promise<TasksWriteOutcome> {
+  const gate = checkTrustGate(args.cwd, deps)
+  if (gate !== null) return { ok: false, code: gate }
+
+  const blockedBy = args.blockedBy ?? []
+  const taskListId = resolveProjectConfigKey(args.cwd)
+  // blocked-by 引擎核验（红线 ①/工单 ④：存在性——悬空/跨列引用 = 本列
+  // 不存在 → invalid_request；snapshot 投影器 dangling blockedBy inconsistent
+  // 整读红线同理）。
+  if (blockedBy.length > 0) {
+    let existing: Awaited<ReturnType<typeof listTasks>>
+    try {
+      existing = await listTasks(taskListId)
+    } catch {
+      return { ok: false, code: 'storage_error' }
+    }
+    const ids = new Set(existing.map(t => t.id))
+    const missing = blockedBy.filter(id => !ids.has(id))
+    if (missing.length > 0) {
+      return { ok: false, code: 'invalid_request' }
+    }
+  }
+
+  const runCreated = deps.runCreated ?? runTaskCreatedHooks
+  let created: Awaited<ReturnType<typeof createTaskWithRevision>>
+  try {
+    created = await createTaskWithRevision(taskListId, {
+      subject: args.subject,
+      description: args.description ?? '',
+      status: 'pending',
+      blocks: [],
+      blockedBy,
+      ...(args.owner !== undefined ? { owner: args.owner } : {}),
+    })
+  } catch {
+    return { ok: false, code: 'storage_error' }
+  }
+
+  // Hook 拒绝语义零变（红线 ④）：引擎工具同形 = 回滚 deleteTask + 阻塞
+  // 消息显文（TaskCreated hook feedback）——rc0 hook_rejected 禁静默。
+  const hookResult = await runCreated(created.id, args.subject, args.description)
+  if (hookResult.blockingError) {
+    try {
+      await deleteTask(taskListId, created.id)
+    } catch {
+      // 回滚失败不吞 hook 拒绝显文（存储态经 D5 digest 下次读可见）。
+    }
+    return {
+      ok: false,
+      code: 'hook_rejected',
+      message: getTaskCreatedHookMessage(hookResult.blockingError),
+    }
+  }
+
+  return {
+    ok: true,
+    receipt: {
+      v: 1,
+      task_id: created.id,
+      revision: created.revision,
+      status: 'pending',
+      subject: args.subject,
+      description: args.description ?? '',
+      blocks: [],
+      blockedBy,
+      ...(args.owner !== undefined ? { owner: args.owner } : {}),
+    },
+  }
+}
+
+/** update 写核（expected_revision CAS 先例逐字 + TaskCompleted hook 零变）。 */
+export async function runTasksUpdate(
+  args: {
+    cwd: string
+    taskId: string
+    expectedRevision: number
+    status?: string
+    owner?: string
+    subject?: string
+    description?: string
+    operationId?: string
+  },
+  deps: TasksWriteCoreDeps = {},
+): Promise<TasksWriteOutcome> {
+  const gate = checkTrustGate(args.cwd, deps)
+  if (gate !== null) return { ok: false, code: gate }
+
+  const taskListId = resolveProjectConfigKey(args.cwd)
+  const updates: {
+    status?: (typeof TASK_STATUSES)[number]
+    owner?: string
+    subject?: string
+    description?: string
+  } = {}
+  if (args.status !== undefined) {
+    updates.status = args.status as (typeof TASK_STATUSES)[number]
+  }
+  if (args.owner !== undefined) updates.owner = args.owner
+  if (args.subject !== undefined) updates.subject = args.subject
+  if (args.description !== undefined) updates.description = args.description
+  if (Object.keys(updates).length === 0) {
+    return { ok: false, code: 'invalid_request' }
+  }
+
+  const statusBefore = await getTask(taskListId, args.taskId)
+  let outcome: Awaited<ReturnType<typeof updateTaskWithRevision>>
+  try {
+    outcome = await updateTaskWithRevision(
+      taskListId,
+      args.taskId,
+      updates,
+      args.expectedRevision,
+    )
+  } catch {
+    return { ok: false, code: 'storage_error' }
+  }
+  if (outcome.ok === false) {
+    if (outcome.code === 'revision_conflict') {
+      return {
+        ok: false,
+        code: 'revision_conflict',
+        currentRevision: outcome.currentRevision,
+      }
+    }
+    return { ok: false, code: 'task_not_found' }
+  }
+
+  // TaskCompleted hook（引擎工具语义零变：status 迁移入 completed 触发；
+  // 阻塞 = 不回滚 + 显文——rc0 hook_rejected 禁静默）。
+  if (
+    args.status === 'completed' &&
+    statusBefore !== null &&
+    statusBefore.status !== 'completed'
+  ) {
+    const runCompleted = deps.runCompleted ?? runTaskCompletedHooks
+    const hookResult = await runCompleted(
+      args.taskId,
+      outcome.task.subject,
+      outcome.task.description,
+    )
+    if (hookResult.blockingError) {
+      return {
+        ok: false,
+        code: 'hook_rejected',
+        message: getTaskCompletedHookMessage(hookResult.blockingError),
+      }
+    }
+  }
+
+  return {
+    ok: true,
+    receipt: {
+      v: 1,
+      task_id: args.taskId,
+      revision: outcome.revision,
+      result: 'updated',
+      ...(args.operationId !== undefined
+        ? { operation_id: args.operationId }
+        : {}),
+    },
+  }
+}
