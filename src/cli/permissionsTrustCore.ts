@@ -38,6 +38,9 @@ import { ConfigParseError } from '../kernel/utils/errors.js'
 import { normalizePathForConfigKey } from '../kernel/utils/pathKey.js'
 import { resolveProjectConfigKey } from '../kernel/utils/configWriteCore.js'
 import { writeConfigWithLockCore } from '../kernel/utils/configWriteCore.js'
+// W-0138 第二卡（0.1.160 候）：读侧同键判定 helper 单源（kernel seam——
+// SDD-lite @a684618c §1.2；status/grant/revoke 三处共用，禁各写一份）。
+import { findMatchingConfigKey } from '../kernel/utils/configKeyMatch.js'
 import { computeWorkspaceId } from '../permissions'
 
 /** 契约版本字面（--version-contract 唯一合法值）。 */
@@ -239,7 +242,12 @@ function readProjects(config: TrustConfigShape): Record<string, Record<string, u
     : {}
 }
 
-/** 祖先遍历语义同 TUI isPathTrusted/computeTrustDialogAccepted（严格祖先——写键自身不计）。 */
+/**
+ * 祖先遍历语义同 TUI isPathTrusted/computeTrustDialogAccepted（严格祖先——
+ * 写键自身不计）。W-0138 第二卡：层内命中判定经 findMatchingConfigKey
+ * 单源（别名形父记录 realpath 等价命中——T-01 inherited 腿）；返回命中
+ * 记录的持久化键原形（inherited_from 回显既有形——wire 逐字）。
+ */
 function nearestTrustedAncestor(
   key: string,
   projects: Record<string, Record<string, unknown>>,
@@ -249,7 +257,10 @@ function nearestTrustedAncestor(
     const parent = normalizePathForConfigKey(resolve(current, '..'))
     if (parent === current) return null
     current = parent
-    if (projects[current]?.hasTrustDialogAccepted === true) return current
+    const hit = findMatchingConfigKey(projects, current)
+    if (hit !== null && projects[hit]?.hasTrustDialogAccepted === true) {
+      return hit
+    }
   }
 }
 
@@ -289,7 +300,11 @@ export function queryTrustStatus(
     return { ok: false, errorCode: 'read_failed' }
   }
   const projects = readProjects(config)
-  const direct = projects[key]?.hasTrustDialogAccepted === true
+  // W-0138 第二卡：direct 命中判定经 findMatchingConfigKey 单源（精确串
+  // 匹配优先 → realpath 等价次之——别名形既有记录命中，T-01）。
+  const directKey = findMatchingConfigKey(projects, key)
+  const direct =
+    directKey !== null && projects[directKey]?.hasTrustDialogAccepted === true
   const inheritedFrom = nearestTrustedAncestor(key, projects)
   const inherited = inheritedFrom !== null
   const status: TrustStatusSuccess = {
@@ -371,8 +386,16 @@ export function applyTrustChange(args: {
         }
         const projects = { ...readProjects(current) }
         const entry = { ...(projects[key] ?? {}) }
-        // 骑缝⑦状态幂等：absent 条目视同 false（revoke 目标态即已满足）。
-        const isGranted = entry.hasTrustDialogAccepted === true
+        // W-0138 第二卡：命中判定（骑缝⑦的「哪条 record 算命中」）经
+        // findMatchingConfigKey 单源——别名形既有记录 realpath 等价命中
+        //（T-02 幂等回放零第二键）。写键仍 = 查询键原形 canonical（§1.3
+        // 零迁移不改写既有记录——命中仅影响幂等判定，不入写路径）。
+        const hitKey = findMatchingConfigKey(projects, key)
+        const hitGranted =
+          hitKey !== null &&
+          projects[hitKey]?.hasTrustDialogAccepted === true
+        // 骑缝⑦状态幂等：absent/命中条目视同其态（revoke 目标态即已满足）。
+        const isGranted = hitGranted
         if (isGranted === target) {
           // 同引用返回 → 写核 skip（revision 不变）。
           return current
