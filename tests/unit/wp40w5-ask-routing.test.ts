@@ -48,7 +48,7 @@ function eofChannel() {
   }
 }
 
-const BASE = { toolName: TOOL, input: VALID_INPUT, verdictAsk: true, sessionId: 'sess-w5' }
+const BASE = { toolName: TOOL, input: VALID_INPUT, verdictAsk: true, sessionId: 'sess-w5', hardDenied: false }
 
 describe('W-P40-5 前置单支路由核（L-1 矩阵）', () => {
   test('L-1a auto + 通道在场 → 通道结算（分类器结构性移出）', async () => {
@@ -133,5 +133,28 @@ describe('W-P40-5 前置单支路由核（L-1 矩阵）', () => {
       ...BASE, mode: 'default', askChannel: okChannel(),
     })
     expect(out.route).toBe('channel')
+  })
+
+  test('security-1 gate 硬拒胜过通道路由：bypass + 通道 + hardDenied → fallthrough（零通道调用，deny 保全）', async () => {
+    const calls: Array<unknown> = []
+    const out = await routeAskUserQuestion({
+      ...BASE, mode: 'bypass', askChannel: okChannel(calls), hardDenied: true,
+    })
+    expect(out.route).toBe('fallthrough')
+    expect(calls).toHaveLength(0)
+  })
+
+  test('security-1 auto + 通道 + hardDenied → fallthrough（硬拒先于 unavailable 形）', async () => {
+    const out = await routeAskUserQuestion({
+      ...BASE, mode: 'auto', askChannel: okChannel(), hardDenied: true,
+    })
+    expect(out.route).toBe('fallthrough')
+  })
+
+  test('security-1 default + hardDenied → fallthrough（deny 保全，路由链不触）', async () => {
+    const out = await routeAskUserQuestion({
+      ...BASE, mode: 'default', askChannel: okChannel(), hardDenied: true,
+    })
+    expect(out.route).toBe('fallthrough')
   })
 })

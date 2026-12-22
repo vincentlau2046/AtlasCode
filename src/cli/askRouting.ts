@@ -53,8 +53,15 @@ export async function routeAskUserQuestion(args: {
   mode: AskRoutingMode
   verdictAsk: boolean
   sessionId: string
+  /** gate 硬拒（allowed===false 且非 ask——策略/工具禁用/hard_rule）：硬拒
+   * 胜过通道路由（security review #1——通道在场不得开硬拒放行口；本核
+   * fallthrough → print.ts 透传 gate verdict = deny 保全）。 */
+  hardDenied: boolean
 }): Promise<AskRoutingOutcome> {
   if (args.toolName !== ASK_USER_QUESTION_TOOL_NAME) {
+    return { route: 'fallthrough' }
+  }
+  if (args.hardDenied) {
     return { route: 'fallthrough' }
   }
 

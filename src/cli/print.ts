@@ -1805,17 +1805,26 @@ export async function runHeadless(
     // 本支 deny 于 emission 站点之后 return = 结构性零事件，reason 仅呈
     // 工具结果面 + permission_denials 记账）。路由序实勘（SDD §1）：原
     // :1847 分支在 autoDecide/bypass 下不可达——前置提升为唯一可达修形。
+    // 显式模式判别单源（security review #2）：显式 --permission-mode 优先
+    // （?? 链同 parse.ts :272 组合形），dangerouslySkipPermissions 仅在
+    // 未显式给 mode 时折入 bypass——autoDecide（:1769 permissionMode===
+    // 'auto'）与 bypass 判别同族，禁双旗错序。
+    const effectiveMode =
+      options.permissionMode ??
+      (options.dangerouslySkipPermissions ? 'bypassPermissions' : 'default')
     const askRouting = await routeAskUserQuestion({
       toolName: (tool as { name: string }).name,
       input,
       askChannel,
-      mode: options.dangerouslySkipPermissions
-        ? 'bypass'
-        : options.permissionMode === 'auto'
+      mode:
+        effectiveMode === 'auto'
           ? 'auto'
-          : 'default',
+          : effectiveMode === 'bypassPermissions'
+            ? 'bypass'
+            : 'default',
       verdictAsk: verdict.ask,
       sessionId: getSessionEnv().getSessionId(),
+      hardDenied: verdict.allowed === false && !verdict.ask,
     })
     if (askRouting.route === 'channel') {
       return { allowed: true, updatedInput: askRouting.updatedInput }
