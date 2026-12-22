@@ -174,12 +174,19 @@ export class StreamJsonAskChannel {
         continue
       }
       // 错会话拒绝（D8 镜像：显式 session_id 在场且 ≠ 本会话）。
-      if (
-        typeof rec['session_id'] === 'string' &&
-        rec['session_id'] !== req.sessionId
-      ) {
-        this.warn(`[ask-channel] answer for wrong session ignored`)
-        continue
+      // C1a（消费端审计，0.1.164 第三链）：closed set 内字段
+      // present-but-invalid ≠ absent——session_id 在场须为与待答会话相同的
+      // 字符串（非字符串值〔数字/null 等〕= invalid → 跳行继续读，禁视同
+      // 省略放行；D8 镜像同向从严）。
+      const recSessionId = rec['session_id']
+      if (recSessionId !== undefined) {
+        if (
+          typeof recSessionId !== 'string' ||
+          recSessionId !== req.sessionId
+        ) {
+          this.warn(`[ask-channel] answer for wrong session ignored`)
+          continue
+        }
       }
       // 多问题原子性（预注 4⑤）：answers 须为对象、全覆盖、零未知键、
       // 值全字符串——部分答案 invalid 禁部分采信。
@@ -204,7 +211,13 @@ export class StreamJsonAskChannel {
         answers[key] = value
       }
       if (answersInvalid) continue
-      const missing = questionTexts.filter(t => !(t in answers))
+      // C1b（消费端审计，0.1.164 第三链）：全覆盖核验用自有属性判定——
+      // `in` 走原型链，问题文本为 'constructor'/'toString' 等 Object
+      // prototype 名时缺答即被误判「已答」（答案结算原子性破口）。
+      // Object.prototype.hasOwnProperty.call = 自有属性单源（禁原型链）。
+      const hasOwnAnswer = (t: string): boolean =>
+        Object.prototype.hasOwnProperty.call(answers, t)
+      const missing = questionTexts.filter(t => !hasOwnAnswer(t))
       if (missing.length > 0) {
         this.warn(
           `[ask-channel] partial answer ignored (missing ${missing.length} question(s))`,
