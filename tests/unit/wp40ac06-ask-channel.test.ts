@@ -603,4 +603,102 @@ describe('W-P40 AC-06 hub 按 type 分派（双通道组合）', () => {
     feed.flush()
     expect((await pending).answers[SINGLE[0]!.question]).toBe('ok')
   })
+
+  // ── C1 消费端审计双缺口（裁定单 @d5183840，0.1.164 第三链）──────────
+
+  test('C1a session_id present-but-invalid ≠ absent：数字/null 值跳行继续等待（禁放行）', async () => {
+    const askIds: string[] = []
+    const warns: string[] = []
+    const feed = makeFeed()
+    const ch = makeChannel(
+      feed.src,
+      m => {
+        askIds.push(String(m['ask_id']))
+      },
+      warns,
+    )
+    const pending = ch.requestAnswers({
+      toolName: 'AskUserQuestion',
+      questions: SINGLE,
+      sessionId: SESSION,
+    })
+    await Bun.sleep(2)
+    // 数字 session_id（present-but-invalid——旧 typeof 门视同省略放行）
+    feed.push(answerRow(askIds[0]!, { [SINGLE[0]!.question]: 'bad' }, { session_id: 42 }))
+    feed.flush()
+    await Bun.sleep(5)
+    // null 同形（present ≠ absent）
+    feed.push(answerRow(askIds[0]!, { [SINGLE[0]!.question]: 'bad' }, { session_id: null }))
+    feed.flush()
+    await Bun.sleep(5)
+    // 两次均未结算（未结束）→ 合法答案行结算
+    feed.push(answerRow(askIds[0]!, { [SINGLE[0]!.question]: 'ok' }))
+    feed.flush()
+    const answer = await pending
+    expect(answer.answers[SINGLE[0]!.question]).toBe('ok')
+    expect(warns.filter(w => w.includes('wrong session')).length).toBe(2)
+  })
+
+  test('C1b prototype 名问题缺答不结算：constructor/toString/hasOwnProperty 全组负控 + 真答（自有属性）可结算', async () => {
+    const protoNames = ['constructor', 'toString', 'hasOwnProperty']
+    for (const name of protoNames) {
+      const askIds: string[] = []
+      const warns: string[] = []
+      const feed = makeFeed()
+      const ch = makeChannel(
+        feed.src,
+        m => {
+          askIds.push(String(m['ask_id']))
+        },
+        warns,
+      )
+      const pending = ch.requestAnswers({
+        toolName: 'AskUserQuestion',
+        questions: [{ question: name, header: 'X', options: [{ label: 'a', description: 'd' }] }],
+        sessionId: SESSION,
+      })
+      await Bun.sleep(2)
+      // 空答案——旧 `in` 原型链判定使 prototype 名缺答被误判已答（破口复现形）
+      feed.push(answerRow(askIds[0]!, {}))
+      feed.flush()
+      await Bun.sleep(5)
+      expect(warns.some(w => w.includes('partial answer'))).toBe(true)
+      // 真答（自有属性赋值经 entries 循环落 answers）→ 结算
+      feed.push(answerRow(askIds[0]!, { [name]: 'ans' }))
+      feed.flush()
+      const answer = await pending
+      expect(answer.answers[name]).toBe('ans')
+    }
+    // 多问题原子性跨 prototype 名：['constructor','toString'] 单答 → 不结算
+    {
+      const askIds: string[] = []
+      const warns: string[] = []
+      const feed = makeFeed()
+      const ch = makeChannel(
+        feed.src,
+        m => {
+          askIds.push(String(m['ask_id']))
+        },
+        warns,
+      )
+      const pending = ch.requestAnswers({
+        toolName: 'AskUserQuestion',
+        questions: [
+          { question: 'constructor', header: 'A', options: [{ label: 'a', description: 'd' }] },
+          { question: 'toString', header: 'B', options: [{ label: 'b', description: 'd' }] },
+        ],
+        sessionId: SESSION,
+      })
+      await Bun.sleep(2)
+      feed.push(answerRow(askIds[0]!, { constructor: 'only-a' }))
+      feed.flush()
+      await Bun.sleep(5)
+      expect(warns.some(w => w.includes('partial answer'))).toBe(true)
+      feed.push(answerRow(askIds[0]!, { constructor: 'a', toString: 'b' }))
+      feed.flush()
+      const answer = await pending
+      expect(answer.answers['constructor']).toBe('a')
+      expect(answer.answers['toString']).toBe('b')
+    }
+  })
 })
