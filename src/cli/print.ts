@@ -150,8 +150,8 @@ import {
   // W-MODELCFG-1（0.1.148 候）：主 loop fallback 对外信号（modelMetadata
   // .fallback 数据源；undefined = loop 未武装 → 'unknown'）
   getLastLoopFallback,
-  // W-P40-1 首卡 AC-06：ask 通道路由判别（工具名单一源同口径）
-  ASK_USER_QUESTION_TOOL_NAME,
+  // W-P40-1 首卡 AC-06：ask 通道路由判别——W-P40-5 前置单支化后判别面
+  // 移入 askRouting.ts（askRouting 单源），本文件判别消费零存。
 } from '../engine'
 // 0.1.93 W-D-A f4 gate 打回修复②：headless 终态 teammate graceful drain
 //（cli→swarm 直 import 先例 = cli/setup.ts）
@@ -225,13 +225,11 @@ import {
 import { getPlansDirectory, peekPlanSlug } from '../engine/tools/plan'
 // W-P40-1 首卡 AC-06（工单 v1.0 @0aa748b2）：-p stream-json 结构化答案
 // 通道（ask_user_request stdout + ask_user_response stdin——与审批通道
-// 物理分立，红线 1「答案不写审批 stdin」结构性满足；审批面零触碰）
-import {
-  AskStreamClosedError,
-  StreamJsonAskChannel,
-  StreamJsonLineHub,
-  buildAnsweredInput,
-} from './askChannel'
+// 物理分立，红线 1「答案不写审批 stdin」结构性满足；审批面零触碰）。
+// W-P40-5：AskUserQuestion 路由核前置单支化（askRouting 单源——本文件
+// 仅存通道实例装配，问题载荷路由/EOF/显式模式 deny 面全部域内）。
+import { StreamJsonAskChannel, StreamJsonLineHub } from './askChannel'
+import { routeAskUserQuestion } from './askRouting'
 import {
   assembleRuleOffer,
   handleDecideAndSave,
@@ -1796,6 +1794,35 @@ export async function runHeadless(
     }
     // W3：前置腿（策略/工具禁用/路径限制/硬拒绝）已在 gate 内先于 ask
     // 发生（SDD §2.3「始终优先」）；ask 层交分类器。
+    // W-P40-5（工单 v1.2 @a3a9fe9e §7 终裁 + §8 两必改）：AskUserQuestion
+    // 前置单支——通道在场胜过模式短路（Fork A-(a)：bypass 治权限问询、
+    // --ask-channel 治问题路由，两个不同同意粒度）；通道缺席 + 显式模式
+    // （auto/bypass）→ 显式 unavailable deny 形（Fork B-(i)——零 answers:{}
+    // 空答残留，C2 销项）。分类器结构性移出问题路由（Fork C：「问用户」
+    // 非分类器可代决——auto 模式 AskUserQuestion 恒在此结算，A03 计数
+    // 结构性 0）。**模式短路 deny 不发 approval_denied**（必改 1=(a) 形：
+    // B 卡 scope={hard_rule,tool_self} 双值冻结，第三类越 scope 禁默混；
+    // 本支 deny 于 emission 站点之后 return = 结构性零事件，reason 仅呈
+    // 工具结果面 + permission_denials 记账）。路由序实勘（SDD §1）：原
+    // :1847 分支在 autoDecide/bypass 下不可达——前置提升为唯一可达修形。
+    const askRouting = await routeAskUserQuestion({
+      toolName: (tool as { name: string }).name,
+      input,
+      askChannel,
+      mode: options.dangerouslySkipPermissions
+        ? 'bypass'
+        : options.permissionMode === 'auto'
+          ? 'auto'
+          : 'default',
+      verdictAsk: verdict.ask,
+      sessionId: getSessionEnv().getSessionId(),
+    })
+    if (askRouting.route === 'channel') {
+      return { allowed: true, updatedInput: askRouting.updatedInput }
+    }
+    if (askRouting.route === 'deny') {
+      return { allowed: false, reason: askRouting.reason }
+    }
     if (verdict.ask && autoDecide) {
       const toolName = (tool as { name: string }).name
       // 安全审查 finding-1 修：会话上下文投影（近 12 消息文本块，6KB 有界
@@ -1844,55 +1871,9 @@ export async function runHeadless(
         return { allowed: true }
       }
     }
-    if (verdict.ask && askChannel && !autoDecide) {
-      // W-P40-1 首卡 AC-06：AskUserQuestion ask 决断 → 独立答案通道（形 A）。
-      // 结构性错配锚（工单 §7 review 审）：approval 通道对问题载荷 kind=other
-      // 恒 {state:'unavailable',reason:'unknown'} 不可批——问题载荷不走审批
-      // 通道。答案闭合 → {allowed:true, updatedInput: answers 合入}（引擎
-      // call(args) answers 消费契约）；EOF = ask 失败（无默认代选，红线 2）。
-      // 非 AskUserQuestion 的 ask 决断落入 approval 分支（零变）。
-      if ((tool as { name: string }).name === ASK_USER_QUESTION_TOOL_NAME) {
-        const questions = (() => {
-          if (input === null || typeof input !== 'object' || Array.isArray(input)) {
-            return undefined
-          }
-          const raw = (input as Record<string, unknown>)['questions']
-          if (
-            !Array.isArray(raw) ||
-            raw.length === 0 ||
-            !raw.every(
-              q =>
-                q !== null && typeof q === 'object' &&
-                typeof (q as Record<string, unknown>)['question'] === 'string',
-            )
-          ) {
-            return undefined
-          }
-          return raw as ReadonlyArray<{ question: string }>
-        })()
-        if (questions !== undefined) {
-          try {
-            const answer = await askChannel.requestAnswers({
-              toolName: ASK_USER_QUESTION_TOOL_NAME,
-              questions,
-              sessionId: getSessionEnv().getSessionId(),
-            })
-            return {
-              allowed: true,
-              updatedInput: buildAnsweredInput(input, answer),
-            }
-          } catch (error) {
-            if (error instanceof AskStreamClosedError) {
-              return {
-                allowed: false,
-                reason: 'ask stream closed before answer',
-              }
-            }
-            throw error
-          }
-        }
-      }
-    }
+    // W-P40-5：原 :1847 ask 通道分支已前置提升至 auto 分类器分支之前
+    // （askRouting 单源——askRouting.ts 承原分支体逐字 + 显式模式 deny
+    // 形；本位零残留，approval 分支 :1896 与规则前置腿零触）。
     if (verdict.ask && approvalChannel && !autoDecide) {
       // 0.1.129 C1-b（呈批书 §1）：审批通道分支先于 SDK prompt 路由（C1-g
       // 补注册分支优先序——flag 显式 opt-in 优先）。决策映射：approved→allow
