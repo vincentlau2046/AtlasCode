@@ -4,6 +4,17 @@
 启动时抓取本文件缓存展示，见 `src/tui/utils/releaseNotes.ts`）。
 版本纪律：`0.1.x` 内自主递增，跨 `0.2`/`1.0` 需产品裁定。
 
+## v0.1.163（2026-12-22）
+
+**AC-07 Task 写面最小子集**（W-P40-2 第二卡；工单 v1.0 @05563dae 终审双签 + review 必改/预注折入 + 判定单 §8 gate 采认 @304206ef + 备案核讫；0.1.163 候→现版）。
+
+- **`atlas tasks create|update --json --version-contract 1` 双动词**（D6 族 rc 形；`--ask-channel`/`--approval-channel` 同族隐藏 flag 形）：create 回执白名单 `{v,task_id,revision,status,subject,description,blocks,blockedBy}`；update 携 expected_revision 乐观并发（**新独立命名空间列级 revision 计数器**——trustRevision 首写形同族，create 回滚不减单调；读侧 0.1.154 snapshot D5 digest 投影等值 token 双面并存零互踩）。
+- **失败枚举闭集六值**（与 A/B/trust 卡族表同单对账）：invalid_request / revision_conflict（携 current_revision）/ **task_not_found（独立值）** / **scope_denied（trust-gate——0.1.161 realpath 归一后形同门）** / hook_rejected（create 回滚/update 不回滚——engine 语义零变）/ storage_error；rc0 业务形 / rc2 语法形 / rc1 内部形。
+- **红线五条**：引擎 ID/状态语义纯化（禁伪装面）；scope 隔离（写键单源 resolveProjectConfigKey realpath 归一后形）；零覆盖他窗（列锁内 CAS+计数器同锁原子，零旁路直写）；Hook 拒绝 rc0 显文禁静默；无契约时只读总则延续（claim/release/拆分排序后续卡预留）。
+- operation_id 仅审计 echo 非去重键（trust 裁决①同形）；核验腿矩阵 T-01–T12 = 验收腿本体（四项依赖过关构型 + 跨端防探针 + 哨兵）。
+
+**破坏性变化（升级须知）**：无既有行为变化（纯 additive 新命令族；0.1.154 snapshot 读侧零变）。
+
 ## v0.1.162（2026-12-22）
 
 **AC-06 结构化答案通道**（W-P40-1 首卡；工单 v1.0 @0aa748b2 终审双签 + review 审 + 判定单 §8/§9 gate 采认 @e06d31fd + 备案核讫；0.1.162 候→现版）。
