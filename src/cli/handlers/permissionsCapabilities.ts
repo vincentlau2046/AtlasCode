@@ -12,6 +12,9 @@
  *
  * 查询核心 = ../permissionsCapabilitiesCore（契约红线见其头注：只读——
  * 零会话创建/零规则库/零 MCP/hooks/推理/网络探测；session_id 恒 null）。
+ * W-P39-1 G2（0.1.159 候）：--session-id 在场 → session 块只读投影，失败
+ * 闭集 rc0 业务形（invalid_request|session_not_found|read_failed——恰一行
+ * JSON {v:1,error}，与 --model invalid_request 同族形）。
  * 判定本体 = permissions 域 resolvePermissions/projectCapabilityModes 单源。
  */
 import {
@@ -21,6 +24,8 @@ import {
   readModelFace,
   readPersistedWorkspaceTrust,
   readPolicyForcePromptMode,
+  readSessionFace,
+  type CapabilitiesSessionBlock,
 } from '../permissionsCapabilitiesCore'
 import { isHeadlessClassifierAvailable } from '../permissionsAutoClassifier'
 import { computeWorkspaceId } from '../../permissions'
@@ -48,19 +53,36 @@ export async function dispatchPermissionsCapabilities(
       process.exit(0)
     }
     const cwd = process.cwd()
-    const snapshot = buildCapabilitiesSnapshot({
-      // workspace_id 单源 = workspaceIdentity（W2——与 permission_mode 回执
-      // v1 同一生成器：真实工作区根 + 用户隔离，跨进程稳定）。
-      workspaceId: computeWorkspaceId(cwd),
-      model: model.model,
-      env: {
-        policyForcePromptMode: readPolicyForcePromptMode(),
-        workspaceTrusted: await readPersistedWorkspaceTrust(cwd),
-        modelSupported: model.modelSupported,
-        classifierAvailable: isHeadlessClassifierAvailable(),
-        scopeUnambiguous: true,
+    // W-P39-1 G2（0.1.159 候，SDD §0）：--session-id 在场 → session 块只读
+    // 投影（失败闭集 rc0 业务形恰一行 JSON——invalid_request|session_not_
+    // found|read_failed；A/B 卡同文分界，语法形已归 parse 层 rc2）。
+    let sessionBlock: CapabilitiesSessionBlock | undefined
+    if (parsed.args.sessionId !== undefined) {
+      const face = await readSessionFace(parsed.args.sessionId)
+      if (face.kind !== 'ok') {
+        process.stdout.write(
+          JSON.stringify({ v: 1, error: face.kind }) + '\n',
+        )
+        process.exit(0)
+      }
+      sessionBlock = face.projection
+    }
+    const snapshot = buildCapabilitiesSnapshot(
+      {
+        // workspace_id 单源 = workspaceIdentity（W2——与 permission_mode 回执
+        // v1 同一生成器：真实工作区根 + 用户隔离，跨进程稳定）。
+        workspaceId: computeWorkspaceId(cwd),
+        model: model.model,
+        env: {
+          policyForcePromptMode: readPolicyForcePromptMode(),
+          workspaceTrusted: await readPersistedWorkspaceTrust(cwd),
+          modelSupported: model.modelSupported,
+          classifierAvailable: isHeadlessClassifierAvailable(),
+          scopeUnambiguous: true,
+        },
       },
-    })
+      sessionBlock,
+    )
     process.stdout.write(snapshot + '\n')
     process.exit(0)
   } catch (e) {
