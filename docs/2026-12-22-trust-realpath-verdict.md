@@ -73,3 +73,13 @@
 - **F1d 细化判据采认**：清扫集 = 查询键 + 等价持久化记录；canonical realpath 形无既有记录不建条目（缺席 = untrusted 缺省，撤销一致性不依赖条目创建）——与活体观测自洽（查询键撤销写 = A-T14 目标面；等价面仅清扫在场记录）。
 - **F2 显文采认**（接受风险 + dev+ino 独立卡候选）。
 - **结论：F1 修形 gate 补采认通过** → review 补备案 → macOS 真别名腿（段 L 前置门，Mac 复联后）→ 段 L（0.1.160 候）。
+
+## 8. macOS 真别名腿（落钉 3 矩阵收尾，2026-12-22，atlas-mainline-f4 Mac lane）——全绿，回裁条件不触发
+
+Mac 宿主复联后于真机跑（worktree /tmp/trpmac + 隔离 cfg/HOME；真系统级别名对 /tmp ↔ /private/tmp，非 symlink 构造）：
+
+- **T-01 mac**：alias 形记录 + realpath cwd status → `direct:true effective:true`（对称 realpath 命中于真别名实证）。
+- **落钉 2 mac（回裁条件判定）**：ALIAS cwd grant → **落盘键 = realpath 形**（`/private/tmp/…`——findCanonicalGitRoot 于 alias cwd 产 realpath 形，静态假设 macOS 实证成立）+ REALPATH cwd 二次 grant → **单键恒等 + 幂等回放 rev 1**。**双键面不成立 → 回裁条件不触发，SDD v1.1/v1.2 修形面维持。**
+- **F1a mac**：realpath cwd revoke（rev 2）→ **ALIAS cwd status = direct:false effective:false**——撤销完备性于真别名成立。
+- **T-05 mac**：悬空路径键在场 → 不命中、零错误值（fail-closed 真机形）。
+- **结论：平台矩阵闭合（Linux symlink 全组 + macOS 真别名四腿全绿）→ 段 L 解阻（0.1.160 候，授权带内门禁照旧）。**
