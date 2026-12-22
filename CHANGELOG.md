@@ -4,6 +4,18 @@
 启动时抓取本文件缓存展示，见 `src/tui/utils/releaseNotes.ts`）。
 版本纪律：`0.1.x` 内自主递增，跨 `0.2`/`1.0` 需产品裁定。
 
+## v0.1.167（2026-12-22）
+
+**W-P40-5 第五卡：ask 通道模式短路报裁**（C2 直验发现销项；工单 v1.3 @20d9d4f6 全链：SDD @1dc65e86 终裁 §7 @c914b95e + review SDD 两必改 §8 @a3a9fe9e + 安全 review 两 findings 修形 + gate §9 九格活体 + review 实施审计 PASS；0.1.167 候→现版）。
+
+- **前置单支路由核**（新 `src/cli/askRouting.ts` 单源纯函数）：AskUserQuestion 路由自审批门内 :1847 位**前置提升**至 gate 裁定后、auto 分类器前——路由序实勘定谳（auto 分支双 return 使条件改写死码/bypass 零 verdict.ask，前置提升为唯一可达修形）；toolName 判据独立于 verdict.ask = bypass 可达。
+- **Fork A-(a) 双同意粒度**：**显式 `--ask-channel` 胜过模式短路**——bypass/auto 模式下通道在场即提问（bypass 治权限问询、--ask-channel 治问题路由；用户不传 flag = 完全控制保留）。**bypass+通道 = C2 原洞闭合直证**（L-1g：bypass 亦发射 ask_user_request+载答）。
+- **Fork B-(i) 显式 unavailable deny**：auto/bypass 无通道 → `{allowed:false, reason:'user_consultation_unavailable_in_mode'}`——**零 answers:{} 空答残留**（「未问 vs 已答空集」歧义闭死）；reason 独立常量不入 ApprovalDigestReason 族；**deny 零 approval_denied 事件**（B 卡 scope 双值冻结不越，发射站后构造结构性保证）。
+- **Fork C 分类器结构性移出**：问用户非分类器可代决——auto 模式 AskUserQuestion 恒在前置支结算（classifier_calls=0；Codex 验收腿：真实 allow/deny/unparsable 三路径 WebFetch 承载活体全绿）。
+- **安全硬化两 findings**（修形 cbdda5cd）：gate 硬拒（策略/工具禁用/hard_rule）胜过通道路由——hardDenied 先决 fallthrough，零硬拒放行口 [HIGH]；effectiveMode `??` 链单源（显式 --permission-mode bypassPermissions 旗标误派修形 [MED]——f4 活体矩阵补丁前独立抓获同形）。
+- default 模式全形零变（通道缺席落穿 D5；TUI 面零触）。
+
+**破坏性变化（升级须知）**：无破坏——auto/bypass + 显式 `--ask-channel` 的宿主**新获得提问回路**（原 answers:{} 空答续跑形废除）；auto/bypass 无通道时 AskUserQuestion 显式 deny（原空答执行形除名——模型面从歧义空答改明确不可用）。
 ## v0.1.166（2026-12-22）
 
 **W-P40-4 第四卡：Task 写面契约钉形**（工单 v1.3 @8208144c 全链：SDD @52ede2d3 终裁 §7 @b19e7d3c + review SDD/实施双审 PASS + gate §9；0.1.166 候→现版）。
