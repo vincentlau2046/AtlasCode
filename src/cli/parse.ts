@@ -277,6 +277,9 @@ export function buildHeadlessOptions(
       .permissionPromptTool as HeadlessOptions['permissionPromptToolName'],
     approvalChannel: options
       .approvalChannel as HeadlessOptions['approvalChannel'],
+    // W-P40-1 首卡 AC-06：--ask-channel 透传（组合校验在 -p action 启动期，
+    // approval-channel C1-g 同型 fail-closed）。
+    askChannel: options.askChannel as HeadlessOptions['askChannel'],
     maxTurns: options.maxTurns as HeadlessOptions['maxTurns'],
     model: options.model as HeadlessOptions['model'],
     dangerouslySkipPermissions:
@@ -450,12 +453,29 @@ async function mainActionSeam(
         process.exit(1)
       }
     }
+    // W-P40-1 首卡 AC-06：--ask-channel 启动期 fail-closed 校验（C1-g 同型
+    // 镜像）——① 仅 stream-json 输出组合；② 与 stream-json 输入互斥（stdin
+    // 答案行读取面与 structuredIO.input 持续消费冲突）。
+    if (options.askChannel) {
+      if (outputFormat !== 'stream-json') {
+        process.stderr.write(
+          'Error: --ask-channel requires --output-format=stream-json.\n',
+        )
+        process.exit(1)
+      }
+      if (inputFormat === 'stream-json') {
+        process.stderr.write(
+          'Error: --ask-channel is mutually exclusive with --input-format=stream-json.\n',
+        )
+        process.exit(1)
+      }
+    }
     // 惰性接线（handler 族同型）：dispatch.getInputPrompt（stdin 3s peek
     // 面）+ print.runHeadless（S-C3 headless 本体；await = 自然退出码面，
     // 旧 void fire-and-forget delta 登记——新仓 main action 返回后自然退出）
     const { getInputPrompt } = await import('./dispatch')
     const { runHeadless } = await import('./print')
-    const inputPrompt = await getInputPrompt(prompt ?? '', inputFormat, Boolean(options.approvalChannel))
+    const inputPrompt = await getInputPrompt(prompt ?? '', inputFormat, Boolean(options.approvalChannel || options.askChannel))
     await runHeadless(inputPrompt, buildHeadlessOptions(options))
     return
   } else {
@@ -690,6 +710,14 @@ export function buildProgram(): CommanderCommand {
       new Option(
         '--approval-channel <channel>',
         'Structured approval channel for -p (stream-json: approval_request on stdout, approval_response on stdin)',
+      )
+        .choices(['stream-json'])
+        .hideHelp(),
+    )
+    .addOption(
+      new Option(
+        '--ask-channel <channel>',
+        'Structured ask channel for -p (stream-json: ask_user_request on stdout, ask_user_response on stdin)',
       )
         .choices(['stream-json'])
         .hideHelp(),
