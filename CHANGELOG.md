@@ -4,6 +4,20 @@
 启动时抓取本文件缓存展示，见 `src/tui/utils/releaseNotes.ts`）。
 版本纪律：`0.1.x` 内自主递增，跨 `0.2`/`1.0` 需产品裁定。
 
+## v0.1.168（2026-12-22）
+
+**W-P40-6 第六卡（P40 收官）：项目列读 face——`atlas tasks list`**（工单 v1.4 @d609bb45 全链：SDD @6f54436f 终裁 §8 @e648a627 + review SDD PASS 零必改 + gate §10 @3f17ea06 + 必改 1 裁处 §11 + 修形复核 §12 + review 闭认；0.1.168 候→现版）。
+
+- **`atlas tasks list --json --version-contract 1 [--cwd <dir>]`**（tasks 命令族新读动词，Form A——旗标形与写动词逐字同族）：**项目列只读**（resolveProjectConfigKey canonical 键与写面同函数同参 = warm-up 同源同店结构前提）；kernel/TUI 店结构性排除（零 import 路径）。
+- **回执白名单钉死单形**：`{v, revision, tasks:[{task_id,subject,status,blocks,blockedBy[,description][,owner]}]}`——**顶层 revision 单义**（写事件计数器，与写回执同义同源；per-task revision 双义禁形）；virgin 单形 `{v:1,revision:0,tasks:[]}`（ENOENT→0 同源常数；`.revision` 在档空列 = revision:N 自然形非强置）。
+- **读核判别序**（engine/tasks/listRead.ts 新读核单源）：virgin/unavailable（基础设施）/too_large/inconsistent（驻留损坏全量 fail-closed——含 **blocks 悬空 post-projection 检查**〔对齐冻结 D5 文字；list 较 snapshot 严 = D1 outlier 处置显文〕）/本地严格 .revision 读（区分「ENOENT 且有任务」畸形 vs virgin——判别序两支结构前提）。
+- **warm-up 出口（发现制第二出口）**：list revision → create CAS expected=revision（与冲突回执出口并存；复合 warm-up 一步化入禁形族；调用方两步显式）。
+- **R-6 禁形族**：写旗标八种/复合 warm-up/--session-id（两列互斥结构性执法——旗标面即列边界）/未知旗标+位置参数全 rc2；纯只读零 hooks 零持久化（早拦截块先于 TUI 前向）。
+- **读面一致性模型显文**（listRead 头注三条）：原子替换前提/revision 陈旧窗容忍（禁内部补偿重读——warm-up 撞窗 = CAS conflict 安全向兜底）/R-4 at-rest vs 瞬态判别序。
+- **D1 双义显文**：list revision=写事件计数器（与写回执同族）vs snapshot revision=D5 内容哈希（冻结异义 outlier）——usage+读核头注双落位。
+- 预注 2a status 闭集出集判别（与写面三值单源同族——防手改存储出集值流入宿主呈现）。
+
+**破坏性变化（升级须知）**：无（纯 additive 新读命令；写面/snapshot 冻结面零变——102 腿回归背书）。
 ## v0.1.167（2026-12-22）
 
 **W-P40-5 第五卡：ask 通道模式短路报裁**（C2 直验发现销项；工单 v1.3 @20d9d4f6 全链：SDD @1dc65e86 终裁 §7 @c914b95e + review SDD 两必改 §8 @a3a9fe9e + 安全 review 两 findings 修形 + gate §9 九格活体 + review 实施审计 PASS；0.1.167 候→现版）。
