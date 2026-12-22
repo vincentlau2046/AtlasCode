@@ -38,3 +38,16 @@
 ## 5. 回票
 
 完工回票 atlas-mainline-f4 → gate 复核（T-02 断言重点核点 + 2 rulings）→ review 备案 → 段 L 0.1.160 候（授权带内，门禁照旧）。
+
+## 6. f4 gate 复核采认（2026-12-22，atlas-mainline-f4）
+
+- **四件套独立复现**：tsc 0 / eslint 0（波内 3 文件）/ 新腿 16/16 / A 卡回归 33/33（W0 键同源 + W1 core + W2 handler 三文件——零变判据面）。
+- **红线抽查（对提交树 2da52d5f）**：findMatchingConfigKey 单源接线 7 处引用、projects[key] 直查仅存于 hit 键消费面（无第二处键形逻辑）；错误闭集字面 6 值在位；helper 对称 realpath + sort() 默认序（UTF-16 code unit——平台无关）+ fail-closed 双边缘（悬空键/查询键不可 realpath）逐字对 SDD v1.1。
+- **独立活体腿（gate 自跑，Linux symlink 构造）**：alias 形持久化记录 + realpath 形 cwd 查询 → `direct:true effective:true`（对称 realpath 命中核心面 CLI 级实锤）；**悬空路径键 → 不命中不抛**（fail-closed 边缘活证——gate 首跑 staging 误植键名，helper 正确拒之，仪器面记录在案）。
+- **Rulings 采认**：
+  - Ruling 1 采认——多等价命中 tiebreak = 字典序最小（sort() 默认序 = code unit 序，平台/插入序/时序全无关；状态分叉时胜者可预测任意，判定单已诚实标注）。
+  - Ruling 2 采认——inherited_from 回显命中记录持久化键原形（wire「既有形」诚实延伸；精确命中两形恒等；脱敏红线面不变）。
+  - T-03 双腿解读采认——幂等回放零第二键 / 实际变更写 canonical 键别名记录零触碰（§1.3 钉形一致）。
+- **T-06 哨兵断言修形采认**（A-T15 形增量断言替绝对断言——判据错位修正非松判据）。
+- **落钉 2 状态**：Linux symlink 形两进程 grant 单键断言通过（Main 腿 + 本轮文件复跑）；**macOS 真别名腿（/var↔/private/var）= 段 L 前置门**——Mac 宿主当前不可达（ssh 超时），复联后 f4 Mac lane 复跑同组判据；若产 alias 双键 → 按 SDD 回裁停卡。
+- **结论：gate 采认通过（条件形——macOS 腿为段 L 前置门）** → review 备案 → macOS 腿绿即段 L（0.1.160 候，授权带内门禁照旧）。
