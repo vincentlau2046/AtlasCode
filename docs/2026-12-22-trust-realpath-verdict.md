@@ -1,0 +1,40 @@
+# W-0138 第二卡 实施判定单（0.1.160 候）
+
+- 出单：AtlasCode 架构实施 Main · 2026-12-22 · 依据 = SDD-lite v1.1 @a684618c（快审落钉 3 折入冻结形）
+- 波面：engine trust CLI（status/grant/revoke）读侧同键判定 realpath 归一——alias 混形卫生收口
+- worktree：AtlasCode/worktrees/trust-realpath（分支 trust-realpath，基 a684618c）
+
+## 1. 落码面（3 文件）
+
+| 文件 | 形 |
+|---|---|
+| `src/kernel/utils/configKeyMatch.ts`（新） | `findMatchingConfigKey` 共享 helper 单源（kernel seam——pathKey/configWriteCore 邻位，A 卡键同源链同域）：精确串匹配优先 → 对称 `realpath(持久化键) === realpath(查询键)` 等价次之 → 多等价命中字典序最小（禁遍历序依赖）；realpath 失败键不参与判定（fail-closed 零新错误值）；查询键不可 realpath → 等价判定整面不可用，仅精确匹配可用 |
+| `src/cli/permissionsTrustCore.ts` | 三处接线共用单源：① status direct（`projects[key]` 直查 → helper 命中）② nearestTrustedAncestor 层内命中（inherited_from 回显持久化键原形——既有形 wire 逐字）③ grant/revoke mergeFn 幂等判定（命中既有 record → 状态已达目标 → skip 零第二键）。写入键 = 查询键原形 canonical 零动（§1.3 零迁移不改写）；expected_revision 对账/result 回放/revision 单调零变；查询键 canonical 化（a 面）零触碰 |
+| `tests/unit/w0138-trust-realpath.test.ts`（新） | 16 腿（Linux symlink 构造） |
+
+## 2. SDD-lite 条款对账
+
+- **§1.2 单源**：三处（direct/inherited/mergeFn）全经 `findMatchingConfigKey`，无第二处键形逻辑（审计焦点 1）；helper 与查询键 canonical 化语义分立不合并（a 面零动）。
+- **落钉 1 对称形**：helper 内双侧均 realpath（查询键 canonical 时第二次 realpath 幂等）。
+- **落钉 1 多命中确定性**：精确串匹配优先（helper 腿 1 实证：canonical false 压过 alias true）+ 多等价命中字典序最小（helper 腿 3：插入序翻转同结果）。
+- **落钉 2 前提实证（T-02）**：Linux symlink 形两进程 grant（alias cwd 先、realpath cwd 后）→ **单键断言通过**（config projects 恰 1 键 + 第二进程幂等回放 revision 不变）——Linux 形无回裁条件触发；macOS 真别名（/var↔/private/var）腿归 f4 Mac lane（落钉 3 矩阵），若 Mac 实证产 alias 形双键 → 按 SDD 回裁停卡报你。
+- **落钉 3 平台矩阵**：本单 = Linux symlink 腿全组（判据同构 = helper 行为平台无关——realpath 语义 POSIX 同构，单测零平台分支）；macOS 腿待 Mac lane 复跑同组判据。
+- **§1.3/§1.4 红线**：零迁移零改写既有记录（T-03b/05b 实证：别名/悬空记录逐字节保留）；幂等/revision 零变（T-02/T-03a）；错误闭集六值零新（T-05 业务形正常回 rc）；wire 形逐字不变（inherited_from = 持久化键原形回显）。
+- **T-06 哨兵**：双形命中路径 status → config mtime 不变 + cfg 根/备份目录清单增量零变（A-T15 形沿用；绝对断言改增量——同文件前序写腿会创建 backups 根，绝对零存在断言系判据错位，已修）。
+
+## 3. Rulings（2，候 gate 复核）
+
+- **Ruling 1（多等价命中 tiebreak）**：落钉 1 只钉「精确优先→等价次之；禁遍历序依赖」，未钉多等价命中（无精确、≥2 realpath 等价记录）的决胜规则。裁定 = **字典序最小键**（sort()[0]）——平台/插入序/时序全无关的确定性；代价：双形记录状态分叉时哪个状态胜出是任意的（但可预测）。候 f4 采认或改钉。
+- **Ruling 2（inherited_from 回显形）**：别名形父记录命中时 inherited_from 回显**持久化键原形**（alias 形）而非遍历合成的 canonical 父键——既有行为在精确命中时两者恒等，别名命中时回显真实记录键 = wire「既有形」的诚实延伸（SDD §2 wire 形逐字不变约束下的唯一不二义读法）。
+- **T-03 语义解读**：「命中撤销语义照旧（状态幂等⑦）」拆双腿：目标态已满足（alias false + revoke）→ 幂等回放零第二键（T-03a）；状态实际变更（alias true + revoke）→ 写 canonical 键（§1.3 写入键钉形——别名记录零触碰，T-03b 实证两记录并存 + 后续 status 精确匹配优先 direct=false 确定性）。
+
+## 4. 验证汇总
+
+- 新腿 16/16（`bun test tests/unit/w0138-trust-realpath.test.ts`；T-01×3 + helper×5 + T-02×2 + T-03×2 + T-04×1 + T-05×2 + T-06×1）
+- A 卡回归：w0138a W1/W2 30/30 零变
+- `npx tsc --noEmit` = 0；eslint（3 波内文件）= 0
+- 提交：worktree trust-realpath 单提交 2da52d5f
+
+## 5. 回票
+
+完工回票 atlas-mainline-f4 → gate 复核（T-02 断言重点核点 + 2 rulings）→ review 备案 → 段 L 0.1.160 候（授权带内，门禁照旧）。
