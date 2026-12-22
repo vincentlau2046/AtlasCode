@@ -116,6 +116,16 @@ export function clearAllPlanSlugs(): void {
   planSlugCache.clear()
 }
 
+/**
+ * 只读窥视 session 的 plan slug（W-P40-3 AC-05 plan 臂身份面消费）——
+ * getPlanSlug 懒铸造语义的读侧面：缺席 = undefined（禁铸造新 slug——
+ * 铸造 = 捏造 plan 身份，臂面 fail-closed 省键）。
+ */
+export function peekPlanSlug(sessionId?: string): string | undefined {
+  const id = sessionId ?? getSessionId()
+  return planSlugCache.get(id)
+}
+
 // Memoized: called from render bodies (FileReadTool/FileEditTool/FileWriteTool UI.tsx)
 // and permission checks. Inputs (initial settings + cwd) are fixed at startup, so the
 // mkdirSync result is stable for the session. Without memoization, each rendered tool

@@ -215,8 +215,14 @@ import { installStreamJsonStdoutGuard } from './streamJsonStdoutGuard'
 import {
   ApprovalStreamClosedError,
   StreamJsonApprovalChannel,
+  buildPlanArm,
+  classifyApprovalKind,
+  type PlanArm,
   type RuleOffer,
 } from './approvalChannel'
+// W-P40-3 AC-05：plan 臂身份面（planDomain 只读窥视——peekPlanSlug 禁铸造；
+// getPlansDirectory 供 plan_file 路径解析，slug 在场才调）
+import { getPlansDirectory, peekPlanSlug } from '../engine/tools/plan'
 // W-P40-1 首卡 AC-06（工单 v1.0 @0aa748b2）：-p stream-json 结构化答案
 // 通道（ask_user_request stdout + ask_user_response stdin——与审批通道
 // 物理分立，红线 1「答案不写审批 stdin」结构性满足；审批面零触碰）
@@ -1893,6 +1899,28 @@ export async function runHeadless(
       // / denied→deny / expired→deny(reason=expired) / EOF(closed)→deny
       //（fail-closed 零悬挂——C1-e 超时唯一权威 = kernel，本通道零独立超时）。
       const toolName = (tool as { name: string }).name
+      // W-P40-3 AC-05：plan 臂组装（kind==='plan' 时——tool input.plan 提交
+      // 版为 content 源 + planDomain 只读窥视身份面 peekPlanSlug〔禁铸造〕；
+      // 组装异常臂整弃 = 键缺席，digest 面 unavailable/unknown fail-closed
+      // 兜底，P-8 禁半形臂）。
+      let planArm: PlanArm | undefined
+      if (classifyApprovalKind(toolName) === 'plan') {
+        try {
+          const slug = peekPlanSlug()
+          planArm = buildPlanArm((input ?? {}) as Record<string, unknown>, {
+            slug,
+            file:
+              slug !== undefined
+                ? join(getPlansDirectory(), `${slug}.md`)
+                : undefined,
+          })
+        } catch (armError) {
+          logForDebugging(
+            `[plan-arm] arm assembly skipped: ${armError instanceof Error ? armError.message : String(armError)}`,
+          )
+          planArm = undefined
+        }
+      }
       // W4：Always 候选组装（仅 default 模式合格工具面；channel 内
       // digest.state==='complete' fail-closed 门兜底——组装失败不阻断审批）。
       let ruleOffer: RuleOffer | undefined
@@ -1914,6 +1942,7 @@ export async function runHeadless(
           // 惰性取（sessionId 常量声明在下游；审批事件在回合内必然已初始化）
           sessionId: getSessionEnv().getSessionId(),
           ruleOffer,
+          planArm,
           // W-0138B（§2.2 映射 primary）：dr 缺失→ordinary_ask / rule ask→
           // explicit_ask / safetyCheck→safety_check / 在场其他→unknown。
           reason: mapAskReason(verdict),
