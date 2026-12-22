@@ -41,3 +41,11 @@ macOS /var ↔ /private/var 目录别名双形：同一直录可产生两种持�
 1. 同键判定的归一 helper 单源位（kernel seam）与 A 卡键同源收敛的叠接面（禁第三处键形逻辑）。
 2. T-02 不产生第二键的并发窗（两进程 grant 同录别名形同时落盘）——expected_revision 乐观并发是否已覆盖（预答：写侧键形 canonical 单值化后同键，乐观锁覆盖；读侧归一只影响命中判定不入写路径）。
 3. Linux 等价构造（symlink）与 macOS 真别名（/var→/private/var）判据同构性——测试不得只测 symlink 形。
+
+## 5. 快审落钉折入（Atlas-reveiw 2026-12-22，v1.1 = 冻结形）
+
+- **快审结论：通过 + 落钉 3（冻结前折入，快版不另轮——D1-RIDER 先例流序）。**
+- **落钉 1（判定形对称化 + 多命中确定性）**：§1.2 同键判定改**对称形 `realpath(持久化键) === realpath(查询键)`**（查询键已 canonical 时第二次 realpath 幂等零成本；findCanonicalGitRoot = git root 归并非路径 realpath，非对称比较残留环境差）。**双形记录并存命中确定性规则**：/var/x 与 /private/var/x 两 record 同时在案（状态可能分叉）→ **精确串匹配优先 → realpath 等价次之；禁止依赖遍历序**。
+- **落钉 2（T-02 前提实证 + 回裁条件）**：T-02 判据增断言「**alias cwd 与 realpath cwd 两进程 grant 落同一键**」——findCanonicalGitRoot 在 macOS alias cwd 下产 realpath 形系静态未证假设（normalize 仅斜杠形）；若实证产 alias 形 → 双键面成立、乐观锁不覆盖跨键 → **回裁**（本卡停，报 F4 重钉修形面）。
+- **落钉 3（平台矩阵判据）**：T-01/T-05 双平台矩阵双跑——Linux symlink 构造 + macOS 真别名（/var↔/private/var），**macOS 腿 = Mac lane（atlas-mainline-f4）承担**；判据同构 = helper 行为平台无关断言，非单形覆盖（防「Linux symlink 绿 = alias 收口」假象）。
+- 其余焦点钉形：helper 单源位 = kernel seam 与 A 卡键同源链同域，(a) 查询键 canonical 化与 (b) 持久化键同键判定**语义分立不合并**（(a) 现形零动）；零 scope_denied/零 wire 变/零宿主感知；配对面分仓松耦合不互阻。
