@@ -51,3 +51,16 @@
 - **T-06 哨兵断言修形采认**（A-T15 形增量断言替绝对断言——判据错位修正非松判据）。
 - **落钉 2 状态**：Linux symlink 形两进程 grant 单键断言通过（Main 腿 + 本轮文件复跑）；**macOS 真别名腿（/var↔/private/var）= 段 L 前置门**——Mac 宿主当前不可达（ssh 超时），复联后 f4 Mac lane 复跑同组判据；若产 alias 双键 → 按 SDD 回裁停卡。
 - **结论：gate 采认通过（条件形——macOS 腿为段 L 前置门）** → review 备案 → macOS 腿绿即段 L（0.1.160 候，授权带内门禁照旧）。
+
+## 6. F1 安全修形记档（f4 裁定 2026-12-22，commit 51d4a55a）
+
+- **F1 [HIGH] 实锤 + 修形候选 (a) 采纳**：读对称+写不对称致 revoke 后别名侧信任存活（探针实锤：{alias:true, real:false} 并存、alias cwd status direct:true）。f4 裁定非对称原则 **收权从严、授权从俭**：
+  - revoke = 清扫等价面全组（kernel helper `findEquivalentConfigKeys`：查询键 + 全部 realpath 等价持久化记录）→ hasTrustDialogAccepted=false；A-T14 延伸（置 false 不删条目）；realpath 失败键不入组（fail-closed 同构读侧）；零键迁移（§1.3 释义订正 SDD-lite v1.2：安全语义清扫非卫生性键搬迁）。
+  - grant = 维持最小面 canonical 单写；命中 granted 幂等 skip 零第二键；他别名记录零触碰（false 留存 = fail-closed 授权不加面）。
+- **回归腿**（原 T-03b「别名记录零触碰」断言随 (a) 废止换新形）：
+  - F1a：alias true + canonical cwd revoke → 等价面全 false + **revoke 后 alias 侧 status direct=false**（判定盲点腿转正）；
+  - F1b 反向分叉：canonical true + alias cwd revoke → canonical 侧亦清扫 false；
+  - F1c grant 最小面：canonical grant 后 alias 记录留 false（alias 侧精确匹配 direct=false，fail-closed 方向）；
+  - F1d：revoke via alias cwd（canonical realpath 形 absent）→ alias 清扫 false + realpath 侧读经等价命中 direct=false（canonical 无既有记录不建条目 = 零写放大；撤销一致性不依赖条目创建）。
+- **F2 = 接受风险显文**（f4 定谳）：path-string 信任模型固有面——rm+重建同类、realpath 重指向未扩权；身份钉死（dev+ino）= 独立卡候需求出现，本卡不做。
+- 验证：19/19（16 原腿含 T-03b 换形 + F1a–d）+ A 卡 W1/W2 回归 30/30 零变 + tsc 0 + eslint 0。
