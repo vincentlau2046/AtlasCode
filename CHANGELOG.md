@@ -4,6 +4,27 @@
 启动时抓取本文件缓存展示，见 `src/tui/utils/releaseNotes.ts`）。
 版本纪律：`0.1.x` 内自主递增，跨 `0.2`/`1.0` 需产品裁定。
 
+## v0.1.164（2026-12-22）
+
+**W-P40 三链并版**（段 L 授权带内；三链各自审计线闭合 + verdict 三链分节记账；0.1.163 双 org deprecate 后继任版）。
+
+**① AC-07 安全硬化 rider**（W-P40-2 §9；review 硬化 findings 采认，备案核讫在档）：
+- **列目录单射映射**（tasks.ts taskListDirName）：sanitize 恒等 → 直改名空间零变（0.1.154 session-id 读侧零影响）；有损 → `-h`+sha256 24hex 后缀——列目录碰撞 [HIGH] 面封死（teams taskListId 跨域同受益）；T-13 碰撞活体腿对发布件复验 = 段 L P0 腿。
+- update subject 校验 + 锁内新鲜读 + revision fail-closed（tmp+rename 原子）。
+
+**② AC-05 plan 臂上 wire**（W-P40-3 第三卡；工单 v1.3 @a1f4edb8 终形 + §13 review 实施审计 PASS；gate §12 @7d200be6）：
+- **approval_request 新 kind `'plan'`**（ExitPlanMode 专用，additive optional——'other' 未登记禁批语义零变，旧消费者零回归）：结构化计划载荷随行 `{v, plan_file?, plan_slug?, version?, content_state, content?}`（键闭集，content 仅 complete 态）；content 源 = tool input.plan 提交版（用户所批准对象）；version = 全文 sha256 同源（too_large 态保持——身份面不随可见性降级）。
+- **修复在役 fail-closed 死面**：'other' kind 恒 unavailable = ExitPlanMode headless 审批自 0.1.155 起不可批——计划=审批对象本体，不可见即不可批，载荷必须随审批行走（臂形 = 唯一零新持久化且发射时全可达的形）。
+- **量级与诚实语义**：PLAN_ARM_MAX_BYTES=65536（UTF-8 字节）；too_large → content 省略 + digest `{unavailable, plan_too_large}` → 0.1.155 fail-closed 不可批（approved 决策经落钉 c 通用门映射 deny）；absent（plan=null）=「退出计划模式」本体全可见可批、version 省略（sha256("") 谎报形禁）；组装失败臂整弃禁半形（digest 面兜底）。
+- 身份面只读窥视（peekPlanSlug 禁铸造——铸造=捏造身份，缺席省键）；臂脱敏族三字段全入 inherited_from 族（禁入日志/导出/诊断；本机 stdout 契约面例外）。
+- P-1–P8 核验腿矩阵（批准≠提权：退出后 effective == 进 plan 前记录值；臂键闭集零授权语义键）。
+
+**③ C1 ask 通道答案校验双缺口修复**（消费端审计 PR #48 实跑实证；裁定单 @d5183840 + gate @f1077af3 + review 增量线 PASS）：
+- **C1b [HIGH]**：全覆盖核验 `in` 走原型链——问题文本 'constructor'/'toString' 等 Object.prototype 名时缺答被误判已答（答案结算原子性破口）→ `Object.prototype.hasOwnProperty.call` 自有属性单源封死。
+- **C1a [MED]**：session_id present-but-invalid ≠ absent——非字符串/不同值 → warn+跳行继续读（禁视同省略放行；D8 镜像从严向）。
+
+**破坏性变化（升级须知）**：无（三链全 additive/fail-closed 收紧形；'plan' 为 additive 新 kind——旧消费者未登记 kind 走 0.1.155 fail-closed 不可批 = 行为与 0.1.163 恒等零回归）。
+
 ## v0.1.163（2026-12-22）
 
 **AC-07 Task 写面最小子集**（W-P40-2 第二卡；工单 v1.0 @05563dae 终审双签 + review 必改/预注折入 + 判定单 §8 gate 采认 @304206ef + 备案核讫；0.1.163 候→现版）。
