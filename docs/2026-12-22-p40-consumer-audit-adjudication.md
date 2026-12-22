@@ -40,3 +40,13 @@ C3（写目标清单绑定）、C4（写版本读源与旧写入口并发保护�
 diff 复核逐条对裁定单：C1a `recSessionId !== undefined` → 非字符串/不同值 warn+跳行（present-but-invalid ≠ absent，D8 镜像从严向）；C1b `Object.prototype.hasOwnProperty.call` 单源（缺答必结算破口封死）；answers 枚举 `Object.entries` own-key（无 for-in 面）；全文件 grep 零残余原型链判定。
 
 四件套 f4 复跑：**RED→GREEN 双向独立复现**（红侧 = f4 于 master 实跑 2 FAIL〔本单采认时〕→ 绿侧 = f4 于修复树实跑 2 PASS 且 warn 行为正确〔wrong session ignored/partial answer ignored〕）+ wp40ac06 套件 16/16 + tsc 0 + scoped lint 0。**C1 gate PASS**——候 review 增量审计线 → 段 L 三链并版。
+
+## C2 直验发现（2026-12-22，0.1.165 发布件 B02 活体）
+
+**发现成立：auto/bypass 模式短路 ask 通道路由**——bypass 实测（真 CLI × 脚本化 AskUserQuestion）：`ask_user_request` 零发射，tool_result = `{questions:[…], answers:{}}`（无伪造答案安全向，但**静默续跑**——触审计 bar「未支持时明确失败或标示不可用，禁止静默续跑」）；auto 同条件族（routePermissionVerdict `!autoDecide` 代码面同短路，探针未达稳态）。default 模式对照腿全绿（ask→答→tool_result 载答）。
+
+**裁定**：非 0.1.165 阻断（三链零回归、先在模式语义、无伪造用户决定）→ **W-P40-5 独立报裁卡**（候 W-P40-4 后）：裁处方向二选一 = (i) 显式失败/不可用标示形（bypass/auto + 显式 --ask-channel 时 tool_result 显 unavailable）或 (ii) 保持 bypass 语义 + 宿主消费判据显文（bypass 会话不期待提问回路）。宿主侧能力边界知会随裁定。
+
+## 0.1.165 直验三层形（2026-12-22，段 L 收尾）
+
+① registry vs local sha256 **双 org MATCH**（938e0294…/40a52c34…）；② registry tgz 特征字面全在（plan_too_large/content_state/plan_slug/wrong session ignored/task_not_found 双 org 同数）；③ **B02 npm-install 布局活体**：**T-13 碰撞腿 PASS**（实 cwd `wsx/a-b` vs `wsx/a/b` 碰撞对 → 两个独立 `-h` 列 `-h4a90…`/`-hd23e…` 各 task 1/rev 1——单射映射发布件活体闭合）+ **C1 活体 PASS**（三线 stdin：warn wrong-session + warn partial 双发、L1/L2 零结算、L3 全答结算、tool_result 双答 d2+p1 皆在）+ C2 default 对照腿绿（见上发现）。**发布事件**：0.1.164 首发 = dist 陈旧（tgz 直发绕过 prepublishOnly——仪器新缝）→ 双 org deprecate → 0.1.165 现建重发；0.1.164 未入任何消费（发布当日 deprecate）。
