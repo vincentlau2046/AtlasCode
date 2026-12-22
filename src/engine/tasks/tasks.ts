@@ -451,6 +451,11 @@ export async function createTask(
     const path = getTaskPath(taskListId, id)
     // delta ③：旧 3 参 (task, null, 2) → 新 2 参 (task, 2)
     await writeFile(path, jsonStringify(task, 2))
+    // W-P40-4 C4-(a) choke（工单 v1.2 @ccd55759 §7 + SDD §3）：全写者
+    // 内核化 bump——createTask 本体即计数器 choke（列锁内写后 bump，
+    // task↔revision 配对原子；写即 bump 零 diff 门，D3 终裁）。消费方
+    // （taskCreateTool 等）零逐点改动自动覆盖。
+    await bumpTaskListRevisionLocked(taskListId)
     notifyTasksUpdated()
     return id
   } finally {
@@ -512,8 +517,6 @@ export async function updateTask(
   taskId: string,
   updates: Partial<Omit<Task, 'id'>>,
 ): Promise<Task | null> {
-  const path = getTaskPath(taskListId, taskId)
-
   // Check existence before locking — proper-lockfile throws if the
   // target file doesn't exist, and we want a clean null result.
   const taskBeforeLock = await getTask(taskListId, taskId)
@@ -521,10 +524,20 @@ export async function updateTask(
     return null
   }
 
+  // W-P40-4 C4-(a) choke（列锁单锁制，SDD §3.1/D1 终裁）：taskPath 锁自
+  // 写路径退役——唯一写序列化锁 = 列锁；写后 bump 同锁原子（禁 task→list
+  // 逆序嵌套；claim 族 L1/L2 同改形）。消费方（taskUpdateTool/swarm/
+  // blockTask/deleteTask 级联/unassign）零逐点改动自动 bump。
+  const lockPath = await ensureTaskListLockFile(taskListId)
   let release: (() => Promise<void>) | undefined
   try {
-    release = await lock(path, LOCK_OPTIONS)
-    return await updateTaskUnsafe(taskListId, taskId, updates)
+    release = await lock(lockPath, LOCK_OPTIONS)
+    const updated = await updateTaskUnsafe(taskListId, taskId, updates)
+    if (!updated) {
+      return null
+    }
+    await bumpTaskListRevisionLocked(taskListId)
+    return updated
   } finally {
     await release?.()
   }
@@ -535,8 +548,27 @@ export async function updateTask(
 // 0.1.157 先例逐字（锁内新鲜重读 revision ≠ expected → conflict 败者携带
 // current_revision；目标态已达 → 幂等呈现 revision 不变；operation_id 仅
 // 审计 echo 非去重键——CLI 面职责，域内不感知）。锁形 = 列级 lock（本域
-// 既有 ensureTaskListLockFile + LOCK_OPTIONS；全部写核链持列锁——与工具面
-// taskPath 锁无逆序，零死锁面）。
+// 既有 ensureTaskListLockFile + LOCK_OPTIONS）。
+//
+// ── W-P40-4 列命名空间契约 + 全写者 choke（工单 v1.2 @ccd55759 §7 终裁
+// + SDD @52ede2d3 §2/§3）──────────────────────────────────────────────
+// 列命名空间契约（C3-(a)）：`atlas tasks create/update` 写项目列
+// （resolveProjectConfigKey(cwd) = git-root canonical 键）；宿主
+// TaskListPanel snapshot 读会话私有列（tasks/<sanitize(session_id)>/）。
+// 两群体不相交，写后读不可见——CLI 写入对宿主会话面板零可见，宿主会话
+// 任务对 CLI 项目列零可见。CAS（expected_revision）保证范围 = 项目列内
+// CLI↔全写者（engine 工具/swarm/TUI 经同列键时）并发；跨列无保证可言。
+// 宿主需项目列可见性 = 读 face 扩展后续卡（G1 同形）。
+// 全写者 choke（C4-(a)）：createTask/updateTask 本体 = 计数器 choke——
+// 唯一写序列化锁 = 列锁（taskPath 锁自写路径退役，列锁单锁制 D1），
+// 写后 bump 同锁原子；写即 bump 零 diff 门（D3：diff 门漏检 = CAS 假绿
+// 方向，no-op 多冲突无害）→ revision 语义 = **写事件计数**（含语义 no-op
+// 覆写；deleteTask 主任务 unlink 不 bump——删除非 create/update 面；
+// hook 回滚 deleteTask 亦不回退计数）。L2 调用点（claimTaskWithBusyCheck
+// 列锁内）禁调 choke updateTask（proper-lockfile 非重入），改 unsafe +
+// 显式 bump。计数器为每目录一计数：engine 侧 taskListDirName 单射映射
+// 与 kernel 侧裸 sanitize 的有损键目录分叉 = 既有裂缝（显文登记，
+// 有损键列天然双计数、CAS 不跨目录有效）。
 
 function getTaskListRevisionPath(taskListId: string): string {
   return join(getTasksDir(taskListId), TASK_LIST_REVISION_FILE)
@@ -575,7 +607,14 @@ export async function readTaskListRevision(
   return value
 }
 
-/** 计数器单调推进（调用方持列锁；读旧值 +1 原子落盘 tmp+rename，返回新值）。 */
+/**
+ * 计数器单调推进（调用方持列锁；读旧值 +1 原子落盘 tmp+rename，返回新值）。
+ *
+ * W-P40-4 D2 drift 防护（义务 a）：本原语在 kernel/utils/tasks.ts 有逐字
+ * 同形副本（TUI 面 choke 用）——两副本行为对齐由
+ * tests/unit/wp40w4-tasks-choke.test.ts drift 腿检测（同目录双读/双写/
+ * 损坏 fail-closed 对齐）；**改此函数必须同步改 kernel 副本**。
+ */
 async function bumpTaskListRevisionLocked(taskListId: string): Promise<number> {
   const next = (await readTaskListRevision(taskListId)) + 1
   const revPath = getTaskListRevisionPath(taskListId)
@@ -590,20 +629,46 @@ export type CreateTaskWithRevisionResult = {
   revision: number
 }
 
+/** W-P40-4 C5-(i)：create CAS 冲突形（'conflict' in r 判别——沿 revision_conflict 族闭集零新码）。 */
+export type CreateTaskRevisionConflict = {
+  conflict: true
+  code: 'revision_conflict'
+  currentRevision: number
+}
+
 /**
- * CLI 写面 create（AC-07）：与 createTask 同核（列锁内 high water mark 扫描
- * + 写任务文件）+ 计数器同锁推进——task↔revision 配对原子（禁分锁交错）。
- * 返回 {id, revision}（revision = 本列计数器新值，trust 首写形 rev 1 起）。
+ * CLI 写面 create（AC-07 + W-P40-4 C5-(i)）：与 createTask 同核（列锁内
+ * high water mark 扫描 + 写任务文件）+ 计数器同锁推进——task↔revision
+ * 配对原子（禁分锁交错）。
+ *
+ * expectedRevision（W-P40-4 SDD §4.1/D4 终裁）：absent = 盲写形（既有
+ * 消费方零破坏——engine 内部后继消费方容许）；present = 锁内 CAS——
+ * readTaskListRevision ≠ expected → 冲突形（零写入零 bump）。返回
+ * CreateTaskWithRevisionResult | CreateTaskRevisionConflict（success 形
+ * 形状零变，消费方 `'conflict' in r` 判别）。
  */
 export async function createTaskWithRevision(
   taskListId: string,
   taskData: Omit<Task, 'id'>,
-): Promise<CreateTaskWithRevisionResult> {
+  expectedRevision?: number,
+): Promise<CreateTaskWithRevisionResult | CreateTaskRevisionConflict> {
   const lockPath = await ensureTaskListLockFile(taskListId)
 
   let release: (() => Promise<void>) | undefined
   try {
     release = await lock(lockPath, LOCK_OPTIONS)
+    // C5-(i) CAS（present 支）：锁内新鲜读计数器——冲突零写入（存在性
+    // 无涉：create 对象尚不存在，存在性先于 CAS 是 update 面语义）。
+    if (expectedRevision !== undefined) {
+      const currentRevision = await readTaskListRevision(taskListId)
+      if (currentRevision !== expectedRevision) {
+        return {
+          conflict: true,
+          code: 'revision_conflict',
+          currentRevision,
+        }
+      }
+    }
     const highestId = await findHighestTaskId(taskListId)
     const id = String(highestId + 1)
     const task: Task = { id, ...taskData }
@@ -842,8 +907,6 @@ export async function claimTask(
   claimantAgentId: string,
   options: ClaimTaskOptions = {},
 ): Promise<ClaimTaskResult> {
-  const taskPath = getTaskPath(taskListId, taskId)
-
   // Check existence before locking — proper-lockfile.lock throws if the
   // target file doesn't exist, and we want a clean task_not_found result.
   const taskBeforeLock = await getTask(taskListId, taskId)
@@ -857,11 +920,13 @@ export async function claimTask(
     return claimTaskWithBusyCheck(taskListId, taskId, claimantAgentId)
   }
 
-  // Otherwise, use task-level lock (original behavior)
+  // Otherwise, use the task-list lock (W-P40-4 列锁单锁制——原 taskPath
+  // 锁退役；check+claim 原子性升级为列锁，与全写者 choke 同一序列化点)
   let release: (() => Promise<void>) | undefined
   try {
-    // Acquire exclusive lock on the task file
-    release = await lock(taskPath, LOCK_OPTIONS)
+    const lockPath = await ensureTaskListLockFile(taskListId)
+    // Acquire exclusive lock on the task list
+    release = await lock(lockPath, LOCK_OPTIONS)
 
     // Read current task state
     const task = await getTask(taskListId, taskId)
@@ -891,11 +956,16 @@ export async function claimTask(
       return { success: false, reason: 'blocked', task, blockedByTasks }
     }
 
-    // Claim the task (already holding taskPath lock — use unsafe variant)
+    // Claim the task (already holding the list lock — use unsafe variant
+    // + W-P40-4 choke bump 同锁原子；vanish 竞态守卫禁 success:null 谎报)
     const updated = await updateTaskUnsafe(taskListId, taskId, {
       owner: claimantAgentId,
     })
-    return { success: true, task: updated! }
+    if (!updated) {
+      return { success: false, reason: 'task_not_found' }
+    }
+    await bumpTaskListRevisionLocked(taskListId)
+    return { success: true, task: updated }
   } catch (error) {
     logForDebugging(
       `[Tasks] Failed to claim task ${taskId}: ${errorMessage(error)}`,
@@ -971,11 +1041,17 @@ async function claimTaskWithBusyCheck(
       }
     }
 
-    // Claim the task
-    const updated = await updateTask(taskListId, taskId, {
+    // Claim the task (W-P40-4 L2 必改：列锁已持——禁同锁重入调 updateTask
+    // choke〔proper-lockfile 非重入，重入 = 重试耗尽〕，改 unsafe + 显式
+    // bump 同锁原子；vanish 竞态守卫禁 success:null 谎报)
+    const updated = await updateTaskUnsafe(taskListId, taskId, {
       owner: claimantAgentId,
     })
-    return { success: true, task: updated! }
+    if (!updated) {
+      return { success: false, reason: 'task_not_found' }
+    }
+    await bumpTaskListRevisionLocked(taskListId)
+    return { success: true, task: updated }
   } catch (error) {
     logForDebugging(
       `[Tasks] Failed to claim task ${taskId} with busy check: ${errorMessage(error)}`,

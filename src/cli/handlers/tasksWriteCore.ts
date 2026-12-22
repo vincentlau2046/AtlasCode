@@ -3,13 +3,27 @@
  * 工单 v1.0 @05563dae + v1.1 实勘定形；D6 族 rc 形与 trust/capabilities
  * 同文）。
  *
- * 面定形（F4 裁定冻结 §1）：
+ * 面定形（F4 裁定冻结 §1 + W-P40-4 C5-(i) v1.2 @ccd55759 §7）：
  *   create: --json --version-contract 1 --cwd <dir> --subject <text>
+ *           --expected-revision <n>
  *           [--description <text>] [--owner <id>] [--blocked-by <id>]…
  *   update: --json --version-contract 1 --cwd <dir> --task-id <id>
  *           --expected-revision <n> [--status <pending|in_progress|completed>]
  *           [--owner <id>] [--subject <text>] [--description <text>]
  *           [--operation-id <str>]
+ *
+ * ── W-P40-4 列命名空间契约（C3-(a) 终裁显文，SDD @52ede2d3 §2.1 判据段）──
+ * `atlas tasks create/update` 写**项目列**（resolveProjectConfigKey(cwd) =
+ * git-root canonical 键）；宿主 TaskListPanel snapshot 读**会话私有列**
+ * （tasks/<sanitize(session_id)>/）。**两群体不相交，写后读不可见**——CLI
+ * 写入对宿主会话面板零可见，宿主会话任务对 CLI 项目列零可见。CAS
+ * （expected_revision）保证范围 = **项目列内** CLI↔全写者（engine 工具/
+ * swarm/TUI 经同列键时）并发；跨列无保证可言。宿主需项目列可见性 = 读
+ * face 扩展后续卡（G1 同形）。拒写会话列 = 禁形（CLI 无 --session-id，
+ * 零改动即冻结拒绝形——T-17 腿断言 argparse 拒绝）。
+ * revision 语义（D3 + 显文增补）= **写事件计数**：含语义 no-op 覆写；
+ * deleteTask 主任务 unlink 不 bump（删除非 create/update 面）；create
+ * hook_rejected 回滚 deleteTask 亦不回退计数（单调，红线④延续）。
  *
  * 红线（§2 冻结）：① 写键 = 发起进程 workspace 作用域（resolveProjectConfigKey
  * 单源 = trust 同门 canonical 键——跨端隔离 = 路径作用域自然成形，跨端探测
@@ -59,7 +73,7 @@ import {
 export const TASKS_WRITE_VERSION = '1'
 
 export const TASKS_CREATE_USAGE =
-  'usage: atlas tasks create --json --version-contract 1 --cwd <dir> --subject <text> [--description <text>] [--owner <id>] [--blocked-by <id>]…'
+  'usage: atlas tasks create --json --version-contract 1 --cwd <dir> --subject <text> --expected-revision <n> [--description <text>] [--owner <id>] [--blocked-by <id>]…'
 export const TASKS_UPDATE_USAGE =
   'usage: atlas tasks update --json --version-contract 1 --cwd <dir> --task-id <id> --expected-revision <n> [--status <pending|in_progress|completed>] [--owner <id>] [--subject <text>] [--description <text>] [--operation-id <str>]'
 
@@ -69,6 +83,7 @@ export type ParsedTasksWriteArgs =
       verb: 'create'
       cwd: string
       subject: string
+      expectedRevision: number
       description?: string
       owner?: string
       blockedBy: string[]
@@ -154,6 +169,7 @@ export function parseTasksWriteArgs(argv: string[]): ParsedTasksWriteArgs {
     '--version-contract',
     '--cwd',
     '--subject',
+    '--expected-revision',
     '--description',
     '--owner',
     '--blocked-by',
@@ -184,11 +200,20 @@ export function parseTasksWriteArgs(argv: string[]): ParsedTasksWriteArgs {
     if (subject === undefined || subject.trim() === '') {
       return { ok: false, reason: 'missing --subject' }
     }
+    // C5-(i)（D4 终裁 CLI 必选）：create 绑 expected_revision——客户端
+    // 契约 = 先知列版本（首列 = 0〔trustRevision 首写形 ENOENT→0〕或上一次
+    // 回执 revision；冲突回执 current_revision = re-read 出口——禁自动重试，
+    // 并发同名合法新建不可分辨限显文）。
+    const expectedRaw = getString('--expected-revision')
+    if (expectedRaw === undefined || !/^\d+$/.test(expectedRaw)) {
+      return { ok: false, reason: 'missing or invalid --expected-revision (non-negative integer)' }
+    }
     return {
       ok: true,
       verb: 'create',
       cwd,
       subject,
+      expectedRevision: parseInt(expectedRaw, 10),
       description: getString('--description'),
       owner: getString('--owner'),
       blockedBy: getAll('--blocked-by'),
@@ -273,11 +298,12 @@ function checkTrustGate(
   return null
 }
 
-/** create 写核（红线 ①-④ 全链；T-01/02/03/07/08/09 腿本体）。 */
+/** create 写核（红线 ①-④ 全链 + C5-(i) create CAS；T-01/02/03/07/08/09/16 腿本体）。 */
 export async function runTasksCreate(
   args: {
     cwd: string
     subject: string
+    expectedRevision: number
     description?: string
     owner?: string
     blockedBy?: string[]
@@ -309,16 +335,29 @@ export async function runTasksCreate(
   const runCreated = deps.runCreated ?? runTaskCreatedHooks
   let created: Awaited<ReturnType<typeof createTaskWithRevision>>
   try {
-    created = await createTaskWithRevision(taskListId, {
-      subject: args.subject,
-      description: args.description ?? '',
-      status: 'pending',
-      blocks: [],
-      blockedBy,
-      ...(args.owner !== undefined ? { owner: args.owner } : {}),
-    })
+    // C5-(i)：expected_revision 直传（引擎锁内 CAS——非本列当前值 →
+    // conflict 形零写入；回执 current_revision = 客户端 re-read 出口）。
+    created = await createTaskWithRevision(
+      taskListId,
+      {
+        subject: args.subject,
+        description: args.description ?? '',
+        status: 'pending',
+        blocks: [],
+        blockedBy,
+        ...(args.owner !== undefined ? { owner: args.owner } : {}),
+      },
+      args.expectedRevision,
+    )
   } catch {
     return { ok: false, code: 'storage_error' }
+  }
+  if ('conflict' in created) {
+    return {
+      ok: false,
+      code: 'revision_conflict',
+      currentRevision: created.currentRevision,
+    }
   }
 
   // Hook 拒绝语义零变（红线 ④）：引擎工具同形 = 回滚 deleteTask + 阻塞

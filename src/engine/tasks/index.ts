@@ -34,6 +34,8 @@ export {
   createTaskWithRevision,
   updateTaskWithRevision,
   type CreateTaskWithRevisionResult,
+  // W-P40-4 C5-(i)：create CAS 冲突形（'conflict' 判别 union 支）。
+  type CreateTaskRevisionConflict,
   type UpdateTaskWithRevisionOutcome,
   // C 桶 ③ shell·swarm 波 S-E2d 扩面：TeamCreate call 面（任务列表目录
   // 创建，resetTaskList 后位）首消费者

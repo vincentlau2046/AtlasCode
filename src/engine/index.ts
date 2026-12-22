@@ -1207,6 +1207,7 @@ export {
   createTaskWithRevision,
   updateTaskWithRevision,
   type CreateTaskWithRevisionResult,
+  type CreateTaskRevisionConflict,
   type UpdateTaskWithRevisionOutcome,
   type ClaimTaskResult,
   type ClaimTaskOptions,
