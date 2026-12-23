@@ -1232,6 +1232,15 @@ export {
   setTaskSnapshotEventsEnabled,
 } from './tasks'
 
+// W-CE2-1：task_execution 引擎腿门面（绑定即认领 + 执行记录 + 事件族；
+// print.ts headless 启动期消费——schema v1 docs/2026-12-23-ce2-task-execution-schema-v1.md）
+export {
+  bindTaskExecution,
+  emitTaskExecutionEvent,
+  finalizeTaskExecution,
+  setTaskExecutionEventsEnabled,
+} from './tasks'
+
 // §8.56 S-D2：agent teams / swarms 总开关（messaging 域内文件，经域门面出）
 export { isAgentSwarmsEnabled } from './messaging'
 
