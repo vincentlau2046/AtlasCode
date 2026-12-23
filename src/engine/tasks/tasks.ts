@@ -856,6 +856,7 @@ export type ClaimTaskResult = {
     | 'already_resolved'
     | 'blocked'
     | 'agent_busy'
+    | 'revision_conflict'
   task?: Task
   busyWithTasks?: string[] // task IDs the agent is busy with (when reason is 'agent_busy')
   blockedByTasks?: string[] // task IDs blocking this task (when reason is 'blocked')
@@ -892,6 +893,13 @@ export type ClaimTaskOptions = {
    * using a task-list-level lock to prevent TOCTOU race conditions.
    */
   checkAgentBusy?: boolean
+  /**
+   * W-CE2-1（task_execution_version=1）：绑定即认领 CAS（CLI 写面
+   * expected_revision 同族，409 钉 b）——列锁内先于 owner 判定（陈旧计数
+   * = revision_conflict 正常路径，与写面 revision_conflict 枚举同源）。
+   * 缺席 = 既有语义零变（零 CAS 门）。
+   */
+  expectedRevision?: number
 }
 
 /**
@@ -932,6 +940,15 @@ export async function claimTask(
     const task = await getTask(taskListId, taskId)
     if (!task) {
       return { success: false, reason: 'task_not_found' }
+    }
+
+    // W-CE2-1：绑定即认领 CAS（列锁内，先于 owner 判定——陈旧计数 =
+    // revision_conflict 正常路径非异常，CLI 写面 revision_conflict 枚举同源）
+    if (options.expectedRevision !== undefined) {
+      const current = await readTaskListRevision(taskListId)
+      if (current !== options.expectedRevision) {
+        return { success: false, reason: 'revision_conflict', task }
+      }
     }
 
     // Check if already claimed by another agent
