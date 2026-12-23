@@ -4,6 +4,17 @@
 启动时抓取本文件缓存展示，见 `src/tui/utils/releaseNotes.ts`）。
 版本纪律：`0.1.x` 内自主递增，跨 `0.2`/`1.0` 需产品裁定。
 
+## v0.1.169（2026-12-23）
+
+**W-P40-7 第七卡：ExitPlanMode 计划审批模式短路修形**（CP0-F1/F2 双 HIGH 销项；工单 v1.1 @d643d78a 全链：SDD 三钉（review 预注 3 终裁）+ gate §7 九格/六格活体 + review 实施审计 PASS；0.1.169 候→现版）。
+
+- **planRouting 前置单支**（新 `src/cli/planRouting.ts` 路由核，askRouting 同构）：ExitPlanMode 计划审批自审批门内前置提升至 gate 裁定+发射面后、auto 分类器前——**auto 分类器结构性不再到达 ExitPlanMode**（CP0-F1 销项：分类器代批计划消灭）；**bypass 直通被前置支拦截**（CP0-F2 销项：零审阅放行消灭）。
+- **显式通道 = 宿主计划回路（任意模式）**：auto/bypass + `--approval-channel` → approval_request kind='plan' + plan 臂全形上 wire（0.1.165 臂判据全带）+ 人工批准显式回执——CP0 活体反向直证（三模式 kind=plan+臂+批准全绿）。
+- **显式模式无通道 → 显式 deny**：`plan_review_unavailable` 独立常量（不入 ApprovalDigestReason 审批域；deny 零 approval_denied 事件——W-P40-5 必改 1 (a) 形同款结构性零发射）；ExitPlanMode 零执行零「approved」非人工路径（F1/F2 销项判据可观测形）。
+- **default 模式全形零变**：前置支仅显式模式结算/否认（预注①(a)）——规则前置腿→approval 分支既有序落穿保真；pending-gated 守恒。
+- **settleApprovalViaChannel 单源提取**：:1886 approval 分支体原位提取闭包，前置支 settle 与 default 分支共一函数——臂构造/决策映射零复制（禁第二套臂构造结构性履行）；hardDenied 先决（gate 硬拒胜过通道路由——W-P40-5 finding-1 同款防回归 PL-3）。
+
+**破坏性变化（升级须知）**：auto/bypass 无通道会话中 ExitPlanMode 从「静默批准+执行」改为**显式 deny**（`plan_review_unavailable`）——模型面从歧义推进改明确不可用；auto/bypass + `--approval-channel` 宿主**新获得计划审阅回路**（计划正文可见+人工批准）。default 模式行为零变。
 ## v0.1.168（2026-12-22）
 
 **W-P40-6 第六卡（P40 收官）：项目列读 face——`atlas tasks list`**（工单 v1.4 @d609bb45 全链：SDD @6f54436f 终裁 §8 @e648a627 + review SDD PASS 零必改 + gate §10 @3f17ea06 + 必改 1 裁处 §11 + 修形复核 §12 + review 闭认；0.1.168 候→现版）。
