@@ -1,102 +1,80 @@
-# CX · 项目上下文与扩展的 AtlasCode 配套 SDD
+# CX · W48 项目上下文与扩展的 AtlasCode 配套 SDD
 
-[总入口](2026-12-23-web-01x-index.md) · 对应计划 Web **0.1.48 / W48**。主责为 AtlasCode 项目与扩展契约执行人，Web W48 执行人协审。前置为 W47 验收发布。CX0 先核对 TUI、Headless、公共 CLI 和正式包，CX1 的所有新接口均为 **待契约评审**。
+[总入口](2026-12-23-web-01x-index.md) · 对应计划 Web **0.1.48（Code 0.1.175）**。主责为 AtlasCode 实施组，Web W48 执行人协审。共同协议面见 [线规格 v1](2026-12-23-web-01x-code-wire-v1.md)。前置为 W47 验收发布（Code 0.1.174 + Web 0.1.47 锁定配对）。
 
-## 目标与只读硬边界
+## 硬边界（全部命令通用）
 
-向 Web 提供目标、上下文与压缩、用量、记忆、插件、Skills、Hooks、MCP 的来源、范围、有效状态和明确的变更边界。W44 的供应商、角色、权限和现有 MCP 入口继续复用同一配置事实，不能复制一套设置存储。
+- 全部新命令走 `src/atlascode/cli.ts` 早期拦截（镜像 `mcp inventory`/`tasks list` 先例），TUI/headless 引导前返回：零插件 bundle import、零 Skill 执行、零 Hook 运行、零 MCP 子进程、零推理、零网络、零配置写入、零目录创建。
+- `cli` 域禁 import `tui` 域（DEP-3）。goal/context/usage 的纯读取放 engine 或共享层，依赖注入。
+- 封闭 `source`/`scope` 枚举见线规格 §5。列表部分失败用 `partial_errors:[{id, code}]`，不整体失败。
+- 明确 unsupported / 非目标：插件安装与市场、跨进程 goal 变更、compaction 触发、Hook 开关。Web 对应按钮稳定返回 unsupported 且不显示可点击入口。
 
-打开任何只读面板不得加载或执行第三方插件代码、执行 Skill、运行 Hook、启动 MCP 子进程、发起推理、访问市场/更新/遥测网络或写配置。TUI 中可见、本机文件存在、内部服务可调用都不自动等于 Web 公共接口可用。
+## CX0 · 只读命令族
 
-Office、插件市场实现、云同步和跨设备管理不在本卡。只读能力与变更能力分别审计、分别验收。
+全部形如 `atlas <domain> <verb> --json --version-contract 1 [--cwd <dir>] [--session-id <id>]`，D6 退出码。
 
-## CX0 · 正式能力审计，只取证
+### CX0a · goal（只读）
 
-### CX0a · 隔离环境与副作用基线
+```json
+{"v":1,"state":"armed","condition":"<≤4KiB>","source_scope":"session_persisted","session_id":"<uuid>"}
+```
 
-1. 回报 master SHA、正式包版本/SRI、实际 CLI、工作树和在途实现。建立两个隔离 HOME、两个同名临时项目，以及不同的用户级、项目级和策略来源。
-2. 使用合成凭证、无害 Hook、假 MCP、无可执行代码的插件 fixture 和简单 Skill fixture。不得连接真实市场、真实模型或用户配置。
-3. 在每次打开、切换和刷新面板前记录进程、网络、推理、Hook、插件加载、MCP 启动和配置文件修改计数。任何非零副作用先登记并阻断对应接口。
-4. 读取仅覆盖授权项目和明确用户级配置类别。输出采用白名单，配置原文、环境、凭证、私有提示词和隐藏推理不进入审计回执。
+- `state: none|armed|cleared`。读取实现：`loadTranscriptFile` 收集 goalStates（`src/engine/session/load.ts:1095-1403`，LogOption.goal :535），按 `--session-id` + `--cwd` 解析 `getProjectDir(cwd)` 直读 transcript，不进进程 env。
+- goal create/pause/resume/clear 跨进程为非目标（进程内 goal 是全局内存态，一次性 CLI 进程调用 armGoal 会伪造成功，禁止）。
 
-### CX0b · 八栏目来源与公共可达性
+### CX0b · context
 
-| 栏目 | 先查实现 | 必答问题与禁止推断 |
+```json
+{"v":1,"used_tokens":null,"budget_tokens":null,"percent":null,"compacted_count":null,"estimation":"unavailable"}
+```
+
+未知一律 null + `estimation:'unavailable'`，禁止 0 或推测值。数据源取公开计数，不暴露隐藏推理。
+
+### CX0c · usage
+
+```json
+{"v":1,"input_tokens":1234,"output_tokens":567,"cache_read_tokens":0,"cost_usd":0.01,"estimated":true,"source":"session_costs","session_id":"<uuid>"}
+```
+
+数据源 `getStoredSessionCosts`（`src/tui/cost-tracker.ts:51`）。**DEP-3 边界**：纯逻辑抽到 engine/shared，cli 传依赖，不 import tui。查询失败返回 null 字段，不是零。
+
+### CX0d · memory（只读 + CAS 变更）
+
+- 路径面：`src/memory/paths.ts`（`getMemoryBaseDir()`、`getAutoMemPath(projectRoot)`）。`--scope project|user`，user 根显式钉到 FileSystemMemoryStore 的用户目录（实施前核实构造根）。
+- list/get：相对 markdown `path` 严格校验（`.md` 后缀、无 `..`/前导 `/`/NUL、realpath 包含于 scope 根、拒符号链接逃逸）。
+- 变更命令 `create|update|delete`：stdin 严格 JSON（≤256 KiB，5s EOF），`expected_revision`（`'sha256:'+文件字节哈希`，create 仅接受 null = 文件必须不存在）+ `confirmed:true`。复用 `FileSystemMemoryStore` 或原子写 + `validateMemoryFrontmatter`。冲突不覆盖。
+
+```json
+{"v":1,"path":"notes/architecture.md","revision":"sha256:<64hex>","scope":"project"}
+```
+
+### CX0e · plugins / skills / hooks（只读投影）
+
+| 域 | 读取方式 | 输出字段 |
 |---|---|---|
-| 目标 | `src/tui/commands/goal/`、goal 状态/恢复/检查实现 | 当前目标、来源、scope、状态和最后检查是否有公共只读面。TUI 可暂停不代表 Headless 可控制 |
-| 上下文与压缩 | `src/tui/commands/context/`、context usage 与 context collapse | 组成、预算、压缩记录和公开计数能否只读取得。估算需标记，不能暴露隐藏推理 |
-| 用量 | `src/tui/commands/usage/`、headless usage result 和计费来源 | 区间、token/费用单位、来源、估算和未知项是否明确。查询失败不是零，打开面板不发起推理 |
-| 记忆 | `src/tui/commands/memory/`、memory files/store/path | 来源、项目/用户范围、更新时间和敏感状态是否可读。打开选择器不得创建文件或启动编辑器 |
-| 插件 | `src/tui/commands/plugin/`、安装清单与 marketplace 解析 | 已安装、版本、来源、enabled/effective、权限和错误能否不导入 bundle 读取。浏览市场必须单独授权 |
-| Skills | `src/tui/commands/skills/`、Skill discovery 和 reload | 名称、来源、范围、可用性和错误能否不执行 Skill 读取。查看不替换系统提示 |
-| Hooks | `src/tui/commands/hooks/`、hooks schema/config | 事件、匹配器、来源、enabled、命令类别和权限能否只读投影。查看不得触发 Hook，命令需完整预览才可执行 |
-| MCP | `src/mcp/mcpInventory.ts`、`src/mcp/mcpProbe.ts` | inventory 是否零启动/零网络，probe 是否按 id/revision 单独确认。凭证不得进入子进程、响应或日志 |
+| plugins | 仅解析 manifest JSON（settings 插件目录的 plugin.json / marketplace 清单），永不 import() bundle、不碰 git/网络 | `{id, display_name, version\|null, source, scope, enabled, effective, permissions[], error\|null}` |
+| skills | SKILL.md frontmatter 扫描（`parseFrontmatter` `src/memory/frontmatterParser.ts` / `src/engine/skill/frontmatterFields.ts` 纯助手），永不执行 `!` shell 块、不改系统提示 | `{id, display_name, description\|null, source, scope, enabled, effective}` |
+| hooks | settings loader 合并 hooks 配置；`disableAllHooks`/`allowManagedHooksOnly` 纯策略谓词（`src/engine/config/hooksConfig.ts`），永不 runHooks | `{id, event, matcher\|null, source, scope, enabled, command_kind:'shell', command_preview}`（有界脱敏 preview，无 env） |
 
-每格填写可复用、部分、缺失、未测，并附 TUI 路径、Headless 事件、公共 argv、stdout/stderr、退出码和正式包版本。只读面不存在时不得通过通用 `runCli`、任意文件读取或导入内部模块绕过。
+### CX0f · 实施步骤
 
-### CX0c · 变更与冲突探针
+1. RED：`tests/unit/projectReadonlyCommands.test.ts`——每域成功/空/损坏/未授权四腿；副作用计数全零；goal 无 session-id rc2；memory 路径逃逸拒绝；usage DEP-3（cli 不 import tui，静态断言或模块边界测试）。
+2. 实现：每域独立纯 core + 薄 cli 适配，逐域 RED→GREEN。
+3. MCP 沿用已发布 `atlas mcp inventory|probe`（0.1.151），本卡只登记对表回执，不重开。
 
-| ID | 探针 | 必须回答的问题 |
-|---|---|---|
-| CX0-01 | 两个同名项目具有不同用户/项目/策略来源 | source、scope、effective 是否可区分，是否串读或静默合并 |
-| CX0-02 | 只读列表、详情和部分失败 | 是否按需读取正文，局部失败是否不污染其他栏目，未知是否保持未知 |
-| CX0-03 | 记忆或目标在两个窗口以同 revision 更新 | 是否支持局部更新、当前 revision 和无覆盖冲突，写后能否回读 |
-| CX0-04 | 查看后取消 Skill 运行、Hook 测试、MCP probe、插件重载 | 查看与取消是否零副作用，确认是否只作用于一个对象 |
-| CX0-05 | compaction、目标暂停/恢复/清除、记忆删除 | 是否分别授权，是否改变历史或推理，结果未知能否查询 |
-| CX0-06 | 安装、更新、启用、禁用、卸载、市场访问 | 公共能力和网络/外部代码风险是否明确，未支持时能否稳定拒绝 |
+## CX1 · 正式包与交叉验收
 
-CX0 不修改运行时。探针若需要实际变更，只能在隔离 fixture 中经现有正式命令执行，不能据此自动获得 Web 开放许可。
-
-## CX1 · 最小公共契约，待评审
-
-### CX1a · 统一只读投影
-
-1. 按八个领域分别定义命令和版本协商，不设计一个返回所有配置原文的大对象。每项尽可能包含 id、displayName、source、scope、enabled、effective、permissions、revision 和 lastError。
-2. 冻结 source/scope/enabled/effective/error 的封闭枚举。未由接口报告的字段使用明确 absent/unknown 语义，不能把未知当 disabled、零或空。
-3. 列表与详情分离。列表不读取记忆正文、插件代码、Hook 命令正文或 MCP 凭证，详情按需白名单读取并应用大小限制。
-4. 定义授权 cwd、配置根、用户级访问范围、信任失败、部分失败、损坏记录、路径和旧端行为。项目列键只由引擎解析。
-5. 只读命令必须有可测试的零副作用保证，包括不 import 第三方 bundle、不触发发现过程中的命令、不更新缓存到用户配置。
-
-### CX1b · 项目上下文与记忆变更
-
-1. 目标的建立、暂停、恢复、清除分别定义动作、目标 ID、revision、确认和结果。目标完成不能由状态查询或 Agent 文本推断。
-2. compaction 是改变历史并可能推理的主动作。请求必须明确 session、目标范围、当前代际和确认，冻结不支持、过期、失败和结果未知。响应不包含私有推理。
-3. 用量只读查询包含区间、来源、单位、估算和缺失原因。不得为了刷新费用自动调用模型或推测单价。
-4. 记忆新建、局部更新、删除分别绑定规范路径、scope、revision 和确认。冲突不覆盖，用户级与项目级不可串写，删除不能借通用文件 API 扩大范围。
-
-### CX1c · 扩展变更与外部风险
-
-1. 插件安装、更新、启用、禁用、卸载、重载和市场访问逐项独立评审。每个动作需要来源、版本、权限差异、网络风险、外部代码提示、幂等和结果查询，不提供“全部信任”或“全部更新”。
-2. Skill 查看、运行、启用和重载分离。Hook 保存、启用、禁用和测试运行分离，测试必须提供完整命令与目标预览。查看不触发任何动作。
-3. MCP 沿用现有 inventory/probe 边界。保存配置与 probe 分开，probe 绑定 id/revision/confirmed，配置快照在策略检查与连接间保持一致，专用密钥不得泄露给 MCP 子进程。
-4. 未获正式支持的安装、市场和变更能力返回稳定 unsupported，Web 不显示可点击入口。未来 Code 版本由维护者按实际实施分配。
-
-### CX1d · 兼容与审计交接
-
-1. 新命令和事件显式版本协商，旧端保持现有行为。新 Web + 旧 Code 只关闭新增栏目，未知枚举拒绝修改。
-2. 契约附每领域的成功、空、部分失败、拒绝、过期、超时和脱敏样本。所有写操作定义请求 ID、重试、写后断线和回读。
-3. 只读与变更分别签收。只读清单通过不代表插件管理、目标控制或 compaction 已通过。
-4. 双签前本节只是评审清单，不得直接按建议字段编码。任何需要改变已发布模型、权限、MCP 或 CE2 v1 语义的需求回协调 session。
-
-## CX2 · 双签后的实现顺序
-
-1. **先注册各域 schema 和拒绝测试**　优先使用独立只读 core 与薄 CLI adapter。先覆盖未授权、未知领域、坏 revision、部分失败和敏感字段扫描。
-2. **先项目只读**　从 goal/context/usage/memory 的现有数据源抽取纯查询，不渲染 TUI、不创建文件、不启动编辑器。上下文只返回公开计数和类别。
-3. **再扩展只读**　复用现有 discovery 的纯数据部分，将插件加载、Skill 执行、Hook 运行、MCP 连接和市场访问隔离在显式动作之后。发现逻辑有副作用时先停止，不用缓存掩盖。
-4. **逐项实现变更**　每次只领一个对象类型和一个动作，复用现有局部写与 revision。提交后立即回读，冲突和未知不自动重放。
-5. **全门禁与正式件**　每领域跑定向测试、副作用计数、真实 CLI、旧端组合和全仓门禁。按仓规发布后从 `@atlaswork` 清洁安装，再交 Web 双端验收。
-
-## 销项验收
+发布 Code 0.1.175，锁配对行，`@atlaswork` 清洁安装 0.1.175 + Web 0.1.48 跑全量场景。
 
 | ID | 场景 | Code 侧通过证据 | 对应 Web |
 |---|---|---|---|
-| CX-01 | 八栏目打开、切换、刷新和详情读取 | 推理、插件执行、Hook、MCP 启动、主动网络和配置写入均为零 | X1 |
-| CX-02 | 同名项目、不同来源和合成凭证 | source/scope/effective 正确，无串读串写、环境或凭证泄漏 | X2 |
-| CX-03 | 部分失败、旧端、未知状态和坏 revision | 局部错误可见，未知不当作零/关闭，写动作安全拒绝 | X3 |
-| CX-04 | 记忆/目标并发更新和写后断线 | 冲突不覆盖，结果未知先查询，重连不重复写 | X4 |
-| CX-05 | 查看后取消运行、probe、测试或重载 | 查看与取消零副作用，确认仅作用一个目标 | X5 |
-| CX-06 | 用量缺失、上下文压缩、目标无历史 | 不伪造零、百分比、完成或隐藏推理 | X6 |
-| CX-07 | 未支持的安装、更新、启用、禁用和市场 | 稳定 unsupported，无通用 CLI 或文件旁路 | X7 |
-| CX-08 | 恶意名称/Markdown/路径、旧配置和回退 | 不执行嵌入内容，路径不越界，回退不删除用户状态 | X8 |
+| CX-01 | 八栏目打开/切换/刷新 | 副作用计数全零 | X1 |
+| CX-02 | 同名项目不同来源 | source/scope 正确，无串读 | X2 |
+| CX-03 | 部分失败/损坏记录 | partial_errors 明示，未知不当作零 | X3 |
+| CX-04 | 记忆并发 CAS | 冲突不覆盖，写后回读 | X4 |
+| CX-05 | 记忆路径逃逸/符号链接 | 拒绝且报封闭 code | X5 |
+| CX-06 | usage/context 未知 | null + unavailable，不伪造 | X6 |
+| CX-07 | 安装/市场/goal 变更/compaction | 稳定 unsupported，无旁路 | X7 |
+| CX-08 | 旧 Web + 新 Code | 旧端零影响，新命令未调用无感知 | X8 |
 
-**销项回执**　CX0 四层矩阵、八栏目零副作用计数、CX1 双签契约、只读与变更分项结论、CX-01～08、Web X1–X8 交叉验收、真实 CLI 样本和正式包版本/SRI。只完成清单不得宣称扩展管理完成，未实施动作继续明确关闭。
+**停止条件**：import 第三方 bundle、执行 Skill/Hook、启动 MCP、发起网络、写用户配置、伪造 usage/context 数值、以一次性进程改 goal。出现即停。

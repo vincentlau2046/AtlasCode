@@ -1,79 +1,97 @@
-# CD · 审查、恢复与交付的 AtlasCode 配套 SDD
+# CD · W47 审查、恢复与交付的 AtlasCode 配套 SDD
 
-[总入口](2026-12-23-web-01x-index.md) · 对应计划 Web **0.1.47 / W47**。主责为 AtlasCode 文件与交付契约执行人，Web W47 执行人协审。前置为 W46 验收发布。CD0 先审计现有正式能力，所有新增公共接口均为 **待契约评审**。
+[总入口](2026-12-23-web-01x-index.md) · 对应计划 Web **0.1.47（Code 0.1.174）**。主责为 AtlasCode 实施组，Web W47 执行人协审。共同协议面见 [线规格 v1](2026-12-23-web-01x-code-wire-v1.md)。前置为 W46 验收发布（Code 0.1.173 + Web 0.1.46 锁定配对）。
 
-## 目标和事实分离
+## 已实勘现状（实施前必读）
 
-Code 只提供可核实的文件、执行、Git 和测试事实。工作区当前变化、带 turn/execution 引用的归因变化、Git 状态、测试证据和用户交付决定分别建模。文件存在、Agent 成功、命令退出 0、测试通过、恢复成功和交付完成不可互相替代。
+- `src/cli/approvalChannel.ts` `V1_NONAPPROVABLE_FILE_TOOLS = {'Edit','Write','NotebookEdit'}`，`buildApprovalDigest` 对其返回 `{state:'unavailable', reason:'sensitive'}`（约 194 行）。Web 当前用正则/transcript 扫描猜文件变化，`upstream.ts` legacy 路径含 `MultiEdit` 但 Code 不可审批集合没有 MultiEdit，v1 保持 MultiEdit 不可预览。
+- `fileHistory` 已从引擎裁掉；`--rewind-files` 仅 parse 不实现；TUI `/rewind` 返回 skip。恢复子系统需新建。
+- 审批决策校验在 approvalChannel 约 484/547 行：`decision==='approved' && digest.state!=='complete'` → denied。
 
-不在本卡自动 stage、clean、reset、commit、push、创建 PR、分享、验收项目任务或修复测试。文件写入审批仍走既有权限通道，Bypass 不代替 Web 的外部动作确认。
+## CD0 · file_preview 审批臂（Write / Edit）
 
-## CD0 · 正式件审计，只取证
+### CD0a · 契约形
 
-### CD0a · 文件审批和变化来源
+`approval_request` 新增 additive 键 `file_preview`（镜像既有 `plan` 臂展开形，approvalChannel 约 408 行）：
 
-1. 回报主线、正式包、实际 CLI 和在途工单。用隔离临时 Git 项目构造新增、修改、删除、重命名、二进制、符号链接、超限文件、已有未提交修改和用户并发修改。
-2. 从 `src/engine/tools/files/` 的读写、diff、binary、文件写入审批及现有权限预览入口，核对批准前的目标、操作类型、前后版本、完整性和实际写入版本。
-3. 从 `src/engine/worktree/` 和现有执行事件核对工作树、检查点、恢复、turn/execution 关联是否真实存在。TUI 内部可显示不等于公共 Headless 接口存在。
-4. 对 shell 命令造成的文件变化单独登记。无法完整预览时说明限制，不能声称已审批所有副作用。
+```json
+{"v":1,"operation":"write","path_display":"src/app.ts","pre_sha256":"absent","post_sha256":"<64hex>","content_state":"complete","diff":"<可选，≤128KiB>","binary":false}
+```
 
-**CD0a 退出证据**　每种文件类型的真实预览、批准/拒绝/过期样本、批准版本绑定、路径边界和未测项。
+封闭枚举与规则：
 
-### CD0b · Git、测试与恢复探针
+- `operation: write|edit`（NotebookEdit v1 保持 fail-closed，不加臂）。
+- `content_state: complete|too_large|sensitive|unavailable`。
+- `path_display`：工作区相对 POSIX 路径，无前导 `/`、无 `..`。文件 ≤256 KiB 才可为 complete；敏感路径（`.env*`、密钥/凭证类，复用既有敏感检查）→ `sensitive`。
+- `pre_sha256`：目标现存文件 sha256（64 位小写 hex），不存在为 `'absent'`。
+- 仅当臂合法、`content_state==='complete'` 且装配时哈希核验通过，才设 `input_digest.state='complete'`。
 
-| ID | 探针 | 必须回答的问题 |
+### CD0b · 决策期绑定
+
+`requestApproval` 增加 `filePreviewArm` 入参；决策校验改为：`effectiveDigest = filePreviewArm ? digestFromFilePreviewArm(filePreviewArm) : digest`，且**决策时重哈希目标文件**，当前 sha256 ≠ `pre_sha256` 时 approved → denied（fail closed）。
+
+`approval_response` 键不变：`{type:'approval_response', approval_id, decision, session_id?}`。Web 不发送 target_sha256，绑定在引擎侧完成。
+
+### CD0c · 实施步骤
+
+1. RED：`tests/unit/filePreviewArm.test.ts`——Write/Edit 产生 file_preview 臂；NotebookEdit 不产生；敏感路径 content_state=sensitive 且 digest unavailable；决策时目标被改 → denied；臂缺失 → fail closed。
+2. 实现：arm 构造 + digestFromFilePreviewArm + 决策校验扩展；Edit 的 post 内容复用 `src/engine/tools/files/` 纯替换函数（arm 与 fileEditTool 同一实现，禁止第二套编辑逻辑）。
+3. `print.ts` `settleApprovalViaChannel`（约 1883-1958 行）装配 arm（异常 → arm undefined → fail closed），approved 文件决策返回 `{allowed:true, writeBinding:{expectedPreSha256: arm.pre_sha256}}`。
+4. GREEN：`bun test --isolate tests/unit/filePreviewArm.test.ts`。
+
+## CD1 · 写入 CAS 与文件检查点子系统
+
+### CD1a · 引擎侧写入绑定
+
+- `GateVerdict`（`src/engine/pipeline/toolExecution.ts:181`）加可选 `writeBinding?:{expectedPreSha256:string}`；gate 放行后（约 587 行 callInput 前）合入传给 tool.call 的 context。
+- `FilesToolUseContext`（`src/engine/tools/files/filesToolInput.ts:126`）加可选 `writeBinding`。
+- 原子写助手 `writeFileSyncAndFlush_DEPRECATED`（`src/engine/tools/files/fileUtils.ts:423`，writeTextContent 与 fileWriteTool 均使用）选项加 `expectedPreSha256?`：temp 写/rename 前对 symlink-resolved 实际字节（或 absent）重哈希，不匹配抛类型化 `FileWriteConflictError`（code `file_changed_since_approval`，零写入）。注意 `src/kernel/utils/fileFlush.ts` 存在遗留同名副本，核对 import 确保引擎文件路径用扩展后的这份并在文档登记两者。
+- `fileWriteTool.ts`（call 约 311 行）与 `fileEditTool.ts`（call 约 436 行）catch `FileWriteConflictError` → 结构化工具错误（含 code 与 checkpoint 结果），不抛未捕获崩溃。
+
+1. RED：`tests/unit/writeCas.test.ts`——批准后外部改文件 → 写入被拒、零字节变更、错误 code 正确；正常写入不受影响。
+2. 最小实现 + GREEN。
+
+### CD1b · 检查点子系统（新建，engine 自有）
+
+模块 `src/engine/files/checkpoints/`，`attribution:'tool_only'`（Write/Edit 之外，含 shell/bash 变更，明确排除）。
+
+- Write/Edit 预写（CAS 校验后、变更前）存 preimage 字节（或 `pre_sha256:'absent'` 标记）+ 写后 post_sha256，落 `getAtlasConfigHomeDir()/checkpoints/<sha256(cwd_realpath)前32位>/`，目录 0700 文件 0600，tmp+rename 原子。每 turn 一个 manifest JSON：`checkpoint_id`(UUID)、`session_id`、`turn_id|execution_id`（在则带）、`created_at`、`items:[{path_rel, pre_sha256, post_sha256, size, skipped?, reason?}]`。
+- 上限：1 MiB/文件、200 文件/turn。超限 item 记 `skipped`+`checkpoint_cap_exceeded`，写入继续，证据面 `checkpoint_complete:false`，不宣称可恢复。
+
+公共 CLI（早期拦截，D6 退出码，`--json --version-contract 1 [--cwd <dir>]`）：
+
+| 命令 | stdin | 成功 stdout 形 |
 |---|---|---|
-| CD0-01 | 进入回合前已有修改，本轮再改，用户同时改另一文件 | 当前工作区和归因变化能否分开，用户内容是否保全 |
-| CD0-02 | 未暂存、已暂存、未跟踪、非 Git 目录和子目录 | Git 状态是否有结构化公共读取，读取是否改变 index 或配置 |
-| CD0-03 | Agent 文本称测试通过，实际未跑、失败、成功、输出截断 | 是否有命令、退出码、时间、目标、关联 ID 和完整性证据 |
-| CD0-04 | 文件批准后目标被改，双窗口批准，旧请求重放 | 实际写入是否等于批准版本，决定是否至多一次 |
-| CD0-05 | 恢复前用户修改、目标删除、未跟踪文件和部分失败 | 是否有正式检查点和冲突检测，能否逐文件回读，是否可能 reset/clean |
-| CD0-06 | 未信任、撤销信任、路径逃逸、二进制和超大文件 | 授权与路径是否 fail-closed，截断是否可见，敏感内容是否被完整转储 |
+| `atlas files checkpoints list` | 无 | `{"v":1,"items":[{"checkpoint_id":"<uuid>","created_at":"...","file_count":2,"attribution":"tool_only","complete":true}]}` |
+| `atlas files checkpoints preview --checkpoint-id <uuid>` | 无 | 逐文件 `{path_rel, action:'overwrite'|'restore_missing', current_sha256, expected_current_sha256, state:'clean'|'conflict'|'absent'}` |
+| `atlas files checkpoints restore --checkpoint-id <uuid>` | ≤64 KiB 5s EOF：`{"expected_current_sha256":{"<path_rel>":"<hex>"},"confirmed":true,"remove_created":false}` | 逐文件封闭枚举 `restored|conflict|failed|skipped` + 封闭 reason |
 
-CD0 只运行无害临时 fixture，记录 TUI、Headless、公共 CLI 和正式包四层差异。禁止为了取证在用户项目创建检查点或运行恢复。
+恢复规则：信任门与 tasks 写路径同族；逐文件校验 `expected_current_sha256`，不符 → conflict；`pre_sha256:'absent'` 的文件仅当 `remove_created:true` 且当前 sha === 记录 post_sha256 才删除，否则 skipped/conflict。**永不**`git reset`/`git checkout --`/`git clean`，永不触碰工作区 realpath 之外文件。
 
-## CD1 · 最小缺口契约，待评审
+1. RED：`tests/unit/fileCheckpoints.test.ts`——写前有 manifest、恢复 conflict 逐文件回执、remove_created 语义、路径逃逸拒绝、权限位 0600/0700。
+2. 最小实现 + GREEN。
 
-### CD1a · 变化与验证读取
+## CD2 · changes 只读命令与结构化命令证据
 
-1. 定义工作区当前条目和归因条目的判别联合。每条包含来源类型、权威 ID、路径类别、变化类型、前后版本或摘要、采集时间和完整性。缺归因时返回未采集，不按路径和时间猜测。
-2. Git 只读投影分别表达 unstaged/staged/untracked/unavailable。命令、argv、stdout/stderr 投影、退出码和非 Git 行为须冻结，读取不得 stage 或写配置。
-3. 测试证据引用真实命令执行记录，包含命令类别、目标、退出码、开始/结束时间、turn/execution（若存在）、输出截断和来源。Agent 文本只作为独立报告，不能生成机器通过状态。
-4. 定义大小限制、二进制摘要、重命名/删除、符号链接、路径逃逸、权限不足和损坏状态。列表和详情都必须可表示不完整。
+- `atlas changes list --json --version-contract 1 [--cwd <dir>]`：只读 `git status --porcelain=v2 -z`（execFile argv，`GIT_OPTIONAL_LOCKS=0`，禁 shell 拼接）；非 Git 目录 → D6 `{"v":1,"error":"not_git_repo"}`；永不 stage/clean。输出 item 带封闭 `source:'tool_checkpoint'|'git_worktree'`，两类分开。
+- 命令/测试证据：从真实工具执行记录导出（tool_use_id、命令类别、exit_code、started_at/ended_at、截断标记），stream-json 结构化 `command_result` 或等价只读查询；**永不**解析 Agent 文本生成通过状态。
 
-### CD1b · 文件审批与恢复
+1. RED：`tests/unit/changesList.test.ts`——干净仓空 items、非 Git error=not_git_repo、读零副作用（index/配置不变）。
+2. 最小实现 + GREEN。
 
-1. 文件审批继续使用现有 operationId 和决策通道。契约须明确预览摘要、目标版本、请求代际和决定绑定，批准后目标变化或旧请求必须拒绝。
-2. 批量、重命名和删除逐项列范围。批准一个版本不自动批准后续版本，Always 只按已发布规则范围生效。
-3. 只有确有检查点能力时才设计恢复契约。请求必须绑定检查点、目标文件、当前摘要和预期版本，响应逐项报告 restored/conflict/failed/skipped。
-4. 恢复默认只读预览，用户明确确认后才写。用户修改、目标缺失、仓库变化和部分证据缺失均进入冲突。禁止用 Git reset/clean 模拟恢复。
+## CD3 · 正式包与交叉验收
 
-### CD1c · 授权、兼容和外部边界
-
-1. 所有路径由授权项目解析并规范化，拒绝工作区外目标。敏感文件、凭证和大文件遵循现有读取边界，响应不含环境和无关正文。
-2. 新读取和事件显式协商版本，旧端不接收未知事件。新 Web 遇到旧 Code 关闭归因、恢复等未证能力，保留当前文件查看。
-3. Code 不提供由 Web 一键外发代码的隐式能力。commit、push、PR、分享若未来需要引擎接口，分别评审目标、远程、范围、确认、幂等和结果查询。
-4. 双签前不得把本节示例状态当成已实现枚举。Code 未来版本不在此预定。
-
-## CD2 · 双签后的实现顺序
-
-1. **先文件类型和拒绝测试**　在 `src/engine/tools/files/` 复用现有 diff、读取限制和路径检查，先覆盖路径逃逸、过期审批、二进制、超限和删除。不得另写 Web 专用文件解析器。
-2. **再只读投影**　复用 `src/engine/worktree/` 和实际命令记录，分别输出当前变化、归因和验证。无权威关联时保持缺省，不做启发式拼接。
-3. **再接审批版本绑定**　在现有文件写入审批入口增加经评审的代际与摘要核验，保持 operationId、Always 和权限决策语义不变。
-4. **最后恢复**　只有 CD1 双签后实现检查点预览、冲突、显式恢复和逐文件回读。任何一步缺证据都保持只读，不开放部分不透明的恢复。
-5. **全门禁和正式件**　先定向后全仓，补真实 Headless/CLI 和旧端兼容。按仓规发布并从 `@atlaswork` 清洁安装，向 Web 提交成功及失败样本。
-
-## 销项验收
+发布 Code 0.1.174，锁配对行，`@atlaswork` 清洁安装 0.1.174 + Web 0.1.47 跑全量场景。
 
 | ID | 场景 | Code 侧通过证据 | 对应 Web |
 |---|---|---|---|
-| CD-01 | 既有修改、本轮修改和用户并发修改 | 当前与归因分离，用户已有内容不丢失 | D1 |
-| CD-02 | 七类文件及路径逃逸 | 类型、截断和不完整准确，越界拒绝 | D2 |
-| CD-03 | 批准后修改、双窗口和旧请求 | 批准版本与实际写入一致，决定至多一次 | D3 |
-| CD-04 | 未跑、失败、成功和 Agent 自述 | 机器证据与文本报告分离，失败历史不覆盖 | D4 |
-| CD-05 | 恢复冲突、取消、部分失败和未跟踪文件 | 取消零写，冲突不覆盖，逐项回读，无 reset/clean | D5 |
-| CD-06 | 查看与 commit/push/PR/分享边界 | 查看零外部动作，未评审外部接口不可达 | D6 |
-| CD-07 | 写后断线、迟到响应和重连 | 结果未知先查询，不重复执行写操作 | D7 |
-| CD-08 | 大项目、旧 Code 和无恢复能力 | 只读可用，未支持动作明确拒绝，不阻塞对话 | D8 |
+| CD-01 | 既有修改 + 本轮修改 + 用户并发改 | file_preview pre/post 分明，用户内容不丢 | D1 |
+| CD-02 | 新增/修改/删除/二进制/超限/敏感 | content_state 如实，截断可见 | D2 |
+| CD-03 | 批准后目标被改、双窗口、旧请求重放 | 决策时重哈希 fail closed，决定至多一次 | D3 |
+| CD-04 | CAS 冲突 | 零写入，file_changed_since_approval 结构化错误 | D4 |
+| CD-05 | 检查点恢复冲突/取消/部分失败 | 逐文件回执，取消零写，无 git reset/clean | D5 |
+| CD-06 | remove_created 边界 | 仅 hash 相符且显式确认才删除，否则 skipped | D6 |
+| CD-07 | changes 非 Git / 权限不足 | D6 error 闭集，读零副作用 | D7 |
+| CD-08 | 旧 Web + 新 Code | 旧 approval_response 键不变，旧端无感知 | D8 |
 
-**销项回执**　CD0 四层矩阵、CD1 双签契约、真实文件与审批样本、用户修改保全、恢复冲突、CD-01～08、Web D1–D8 交叉验收及正式包版本/SRI。任何用户内容丢失、跨项目读取、不完整预览可批准或未经确认的外部动作都是停止发布问题。
+**停止条件**：approval_response 增键、第二套编辑逻辑、git reset/clean/clean 模拟恢复、检查点越界写入、Agent 文本当测试证据。出现即停。

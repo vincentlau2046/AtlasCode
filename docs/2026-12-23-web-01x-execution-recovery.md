@@ -1,81 +1,74 @@
-# CR · 执行观察、干预与恢复的 AtlasCode 配套 SDD
+# CR · W46 执行观察、干预与恢复的 AtlasCode 配套 SDD
 
-[总入口](2026-12-23-web-01x-index.md) · 对应计划 Web **0.1.46 / W46**。主责为 AtlasCode 执行契约执行人，Web W46 执行人协审。前置为 W45 验收发布和 CE2 0.1.170 宿主消费证据。本卡先做 CR0 能力审计，缺口全部标记 **待契约评审**，未评审不得实施 CR1。
+[总入口](2026-12-23-web-01x-index.md) · 对应计划 Web **0.1.46（Code 0.1.173）**。主责为 AtlasCode 实施组，Web W46 执行人协审。共同协议面见 [线规格 v1](2026-12-23-web-01x-code-wire-v1.md)。前置为 W45 验收发布（Code 0.1.172 + Web 0.1.45 锁定配对）。
 
-## 目标与不可扩张的边界
+## 架构事实（已实勘，实施前必读）
 
-向 Web 提供有权威 ID 的运行对象、增量输出、父子关系、单项停止和结果查询，使浏览器重连、附着既有进程、恢复历史会话和新建执行可以分别验证。CE2 只覆盖指定项目任务的启动绑定与记录查询，不能据此宣称通用 Run、子 Agent 控制或跨进程附着已经存在。
+Web 宿主每回合 spawn 一个 CLI 进程（`atlas -p <text> [--resume id|--session-id id] --output-format stream-json --verbose --approval-channel stream-json`，`packages/web-host/src/execution/upstream.ts:233-254`）。后台任务活在该回合进程的 AppState 内（`registerTask`，`src/engine/coordinator/tasks/framework.ts`），输出文件在 `getProjectTempDir()/<sessionId>/tasks/<taskId>.output`。`--approval-channel stream-json` 与 `--input-format stream-json` 互斥（`src/cli/parse.ts:454-466`）。回合结束进程退出，宿主 abort 时 `reapRider` 杀整个进程组。
 
-不在本卡实现第二套调度器、通用 shell、裸 PID 控制、私有 transcript 读取、自动重放、团队通信或跨机器控制。无公开摘要时只暴露工具事实，不提供隐藏推理。
+**因此本卡不做也不承诺**：跨进程附着、跨进程/PID 停止、单后台项停止、事后 stdout 重建。新的短命 `atlas runs` 进程读不到另一存活回合进程的内存 AppState。任何宣称上述能力的实现都停止并回协调 session。
 
-## CR0 · 正式件能力审计，只取证
+## CR0 · 运行事件流（--run-events-version 1）
 
-### CR0a · 基线与对象清单
+### CR0a · opt-in 旗标与事件形
 
-1. 回报 master SHA、正式包版本/SRI、实际 CLI、工作树和在途卡。准备两个同名临时项目、两个会话、独立 HOME 和配置根。
-2. 从 [事件队列](../src/engine/coordinator/tasks/sdkEventQueue.ts)、[后台跟踪](../src/engine/tools/agent/backgroundTracker.ts)、[作业输出](../src/engine/tools/tasks/taskOutputTool.ts)、[作业停止](../src/engine/tools/tasks/taskStopTool.ts) 和 `src/cli/print.ts` 列出对象类型及所有者。
-3. 对普通回合、CE2 执行、后台命令、子 Agent 分别记录当前进程可得、退出后可查、可附着、可单停和无公开支持。不要把工具内部 `task_id` 自动改名为公共 `run_id`。
-4. 保存真实 ID 和原始事件顺序，正文只留在隔离测试目录。缺显式关联时登记缺失，不按时间、标题或 PID 补齐。
+新增 headless 旗标 `--run-events-version 1`（要求 `--output-format stream-json`，默认关闭，旧消费者流上零新行）。开启后，回合进程对进程内观察到的后台任务发射：
 
-**CR0a 退出证据**　能力矩阵、对象与字段来源表、真实脱敏样本、进程寿命和未测项。
+```json
+{"type":"system","subtype":"run_event","v":1,"run_id":"<公开 run id>","session_id":"<uuid>","turn_id":"<uuid>","parent_run_id":null,"kind":"shell","status":"running","sequence":1,"description":"npm test","output":{"text":"...","truncated":false},"started_at":"2026-12-23T00:00:00Z"}
+```
 
-### CR0b · 查询、增量和停止探针
+封闭枚举与字段规则：
 
-| ID | 探针 | 必须回答的问题 |
-|---|---|---|
-| CR0-01 | 两个后台作业交错输出，TaskOutput 阻塞与非阻塞读取 | ID 是否稳定，输出是否有权威游标、序号、截断和保留窗口，重复读取是否只返回新增内容 |
-| CR0-02 | 子 Agent 与父回合并存，普通后台命令并存 | parent/session/turn 是否有正式字段，完成和失败如何与父对象区分 |
-| CR0-03 | 同时运行两个对象，TaskStop 只停一个，再重复停止 | 作用域是否精确，停止回执是否结构化，是否承诺级联，另一个对象是否继续 |
-| CR0-04 | 进程退出、宿主重启、旧记录仍为 running | 能否跨进程查询，旧状态是否被误报为存活，结果未知如何表达 |
-| CR0-05 | 等待审批时断线，决定后断线，迟到输出和重复事件 | 审批是否仍活动，决定是否已结算，重连是否可能重发或重复同意 |
-| CR0-06 | CE2 get/list、记录缺失、损坏、未信任和 cwd 别名 | 查询是否只读，错误和退出码是否与正式契约一致，项目列键是否只由引擎解析 |
+- `kind: shell|agent|workflow`；`status: running|completed|failed|stopped`。
+- `sequence` 单调递增，进程内唯一；`run_id` 由内部 `task_id` 显式映射为公开 ID，不复用内部名。
+- `output.text` ≤ 32 KiB/事件，超出 `truncated:true`；**永不发射 output_file 路径**。
+- `ended_at` 仅终态事件出现；`description`/`summary` 有界。
 
-每项同时检查 TUI、Headless 事件和公共 CLI。内部工具存在但 Headless 不可订阅时，结论只能写“内部可用，公共接口缺失”。CR0 不改产品代码。
+### CR0b · 实施步骤
 
-## CR1 · 最小缺口契约，待评审
+1. RED：`tests/unit/runEvents.test.ts`——未带旗标时流上无 run_event；带旗标时后台任务启动/完成/失败各发一事件；sequence 单调；output 超 32 KiB 截断；run_event 不含 output_file。
+2. 实现：`src/cli/print.ts` 事件发射点（镜像 task_snapshot 先例，enqueueSdkEvent headless 门内）；内部 task 状态迁移处挂钩。最小 diff，不动 TUI。
+3. GREEN：`bun test --isolate tests/unit/runEvents.test.ts`。
 
-只有 CR0 证明缺口后才写契约。优先扩展现有显式协商的 stream-json 与 CLI 查询，不新增隐式默认行为。以下内容是需要裁定的协议问题，不是已冻结字段。
+## CR1 · runs capabilities 只读命令
 
-### CR1a · 对象和只读投影
+新增 `atlas runs capabilities --json --version-contract 1`（早期拦截，零副作用）：
 
-1. 为每类对象定义稳定公共 ID、对象类型、项目、session/turn、可选 parent、执行状态和最后可信时间。CE2 继续用 execution_id，其他类型不能复用 CE2 sequence。
-2. 冻结状态闭集、来源、时间戳、当前进程/持久记录范围、缺失关联的表示和未知枚举处理。`running` 只能由存活证据支持。
-3. 定义快照与增量读取的 argv、stdout JSON、游标、序号、截断、保留窗口、空列表、错误闭集和退出码。快照与增量必须有确定先后，不能拼出重复或缺口不明的日志。
-4. 定义附着能力查询和附着请求。若只支持新页面重连现有宿主，不支持新宿主接管进程，必须明确返回 unsupported。
+```json
+{"v":1,"status":"ok","capabilities":{"live_turn_run_events":true,"turn_stop":true,"single_item_stop":false,"cross_process_attach":false,"cross_process_stop":false,"postmortem_output":false,"persistent_run_history":false}}
+```
 
-### CR1b · 单项干预和幂等
+消费判据：`false` 旗标是**通过条件**——Web 看到即隐藏对应按钮，永不回退到 PID 扫描或伪造 `runs` 调用。回合级停止继续走宿主既有 abort（`reapRider`）。
 
-1. 停止只接受授权上下文与公共对象 ID，拒绝 PID、信号、命令和任意会话。冻结目标不存在、已结束、权限不足、不支持和内部失败。
-2. 确认页需要的父子范围、是否会停止子项、是否影响文件必须由契约回答。停止不等于回滚、任务完成或测试失败。
-3. 重复同一决定返回同一操作结果或当前状态，不能重复发送信号。请求结果未知先查询，不允许宿主自动重放。
-4. 现有 turn 停止和 CE2 任务状态保持不变。若需新增 execution 取消，另开字段级评审，不能借通用停止暗改 CE2 v1。
+### 实施步骤
 
-### CR1c · 兼容、脱敏和授权
+1. RED：`tests/unit/runsCapabilities.test.ts`——argv 正确返回上形；`--version-contract 2` rc2；无 stdin 读取；零文件写入。
+2. 实现：`src/atlascode/cli.ts` 早期拦截 + 纯 core。
+3. GREEN 后接正式包。
 
-1. 新事件采用显式版本协商，旧消费者没有未知 subtype 必须失败的风险。旧 Web + 新 Code 不接收未请求事件，新 Web + 旧 Code 关闭对应动作。
-2. 读取沿用项目信任和配置根，写入重新验证对象归属。跨项目、撤销信任、符号链接别名和同名项目均有拒绝样本。
-3. 输出采用大小上限和截断标记。凭证、环境、配置原文、私有推理和完整敏感路径不进入能力查询或诊断。
-4. 双签后才允许指定实现文件和版本。Code 未来补丁号由维护者按当时主线分配。
+## CR2 · control_request 未知子类型显式错误
 
-## CR2 · 双签后的实现顺序
+现状（已实勘）：`src/cli/print.ts` `handleControlRequestLocal`（约 868-916 行）`default:` 分支只 log 不响应，存在挂死风险。
 
-1. **先注册类型和失败测试**　在正式 schema 位置登记封闭枚举、事件和查询形状，固化旧端样本。先实现未授权、未知 ID、已结束、游标过期和损坏记录拒绝。
-2. **复用一个权威所有者**　查询只读取现有后台跟踪与事件源，不建立 Web 专用镜像任务库。需要持久化时先评审寿命、原子写、并发和清理，禁止扫描临时文件拼装。
-3. **先只读后干预**　先完成清单、快照、增量和附着能力，再接单停。每步复跑 CR0 反例，不改变现有 turn/approval/CE2 语义。
-4. **最后接正式 CLI**　复用 parser、print 和现有查询出口纪律。公共事件只从现有队列发出，不能由 TUI 或 Web 伪造。
-5. **全门禁和正式件**　按仓规跑定向、全仓、类型、lint、真实 CLI、边界和发布门禁。统一从 `@atlaswork` 清洁安装后交 Web。
+修复：default 分支发射 `control_response` `{"subtype":"error","request_id":"<原 id>","error":"unsupported_control_subtype"}`，与既有 `mcp_set_servers` 分支同形。`interrupt` 与回合停止语义不变；不改 stdin 行分发（approvalChannel 独占 stdin pending 行）。
 
-## 销项验收
+1. RED：`tests/unit/controlRequestUnknown.test.ts`——未知 subtype 收到 error control_response；已知 subtype 行为不变。
+2. 最小实现 + GREEN。
+
+## CR3 · 正式包与交叉验收
+
+发布 Code 0.1.173，锁配对行，`@atlaswork` 清洁安装 0.1.173 + Web 0.1.46 跑全量场景。
 
 | ID | 场景 | Code 侧通过证据 | 对应 Web |
 |---|---|---|---|
-| CR-01 | 两作业交错输出和重复读取 | 对象归属正确，游标单调，重复不重复结算，截断可见 | R1 |
-| CR-02 | CE2 与后台作业并存，跨进程查询 | 各 ID/游标独立，CE2 三元组不串，不读私有文件 | R2 |
-| CR-03 | 两作业只停一个，重复停止 | 目标唯一，另一作业继续，停止不冒充回滚或任务完成 | R3 |
-| CR-04 | 父子对象分别停止 | 级联范围与契约一致，无猜测关联 | R4 |
-| CR-05 | 启动、停止、审批后断线 | 结果未知可查，实际动作至多一次，不自动重发 | R5 |
-| CR-06 | 进程消失、宿主重启、旧 running | 可查则给权威状态，否则 unknown，不复活审批 | R6 |
-| CR-07 | 历史会话发起新回合 | 新 turn 独立，旧执行和授权不被改写 | R7 |
-| CR-08 | 新旧端、无附着、游标过期、输出截断 | 未支持动作明确拒绝，旧端可用，历史缺口可见 | R8 |
+| CR-01 | 两后台作业交错输出，重复读取 | run_event sequence 单调，无重复结算，截断可见 | R1 |
+| CR-02 | CE2 执行与后台作业并存 | execution 三元组与 run_id 不串 | R2 |
+| CR-03 | 只停回合 | 单项停止旗标为 false，Web 隐藏单项停止按钮 | R3 |
+| CR-04 | 回合 abort | 进程组终止，子作业随回合结束，回执如实 | R4 |
+| CR-05 | 断线重连 | 结果未知显式表达，不自动重放 | R5 |
+| CR-06 | 进程消失后查询 | 无 persistent_run_history，capabilities 如实 false | R6 |
+| CR-07 | 历史会话新回合 | 新 turn 独立 run_id 序列 | R7 |
+| CR-08 | 旧 Web + 新 Code | 旧端流上零新行（默认关闭）；未知 control_request 得显式错误 | R8 |
 
-**销项回执**　CR0 矩阵、CR1 双签契约、定向与全仓测试、真实 CLI 成功/失败样本、正式包版本/SRI、CR-01～08 和 Web R1–R8 交叉验收。若公共能力仍有缺口，只交付已证部分，Web 继续关闭对应按钮，不能隐藏失败场景宣称整卡完成。
+**停止条件**：发射 output_file 路径、伪造跨进程控制、未带旗标出现新事件、capabilities 报假 true、default 分支继续静默。出现即停。
