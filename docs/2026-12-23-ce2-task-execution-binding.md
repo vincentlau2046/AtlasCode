@@ -1,10 +1,10 @@
 # W-CE2-1 轻量契约卡 · 任务执行绑定 task_execution_version=1 运行时落地
 
-- 地位：**轻量契约卡（CE2 前置门）**——双签合流稿冻结条款承接，Atlas-reveiw 审过后发 CE2 实施信号。
+- 地位：**轻量契约卡（CE2 前置门）**——双签合流稿冻结条款承接，Atlas-reveiw 审过后发 CE2 实施信号。**v1.1（2026-12-23 Atlas-reveiw 审计放行：必改 1 折入 + 预注 3 折入）**。
 - 基线：合流稿 `docs/2026-12-23-web01x-ce1-review-draft.md` @67d76989（b89068fe F4 裁定折入 + 67d76989 Code lane countersign）+ atlasweb-main 共审回执（Web 腿签）。**双签合流 2026-12-23 成**。
 - CE0 锚：`docs/2026-12-23-web01x-ce0-receipt.md` @7c2d9411（0.1.168 发布件实证）。
 - 版本契约：0.1.x；引擎腿占下一 patch 位（0.1.170 候——P40 族七卡已全闭于 0.1.169）；宿主腿随其 carrier pin bump 波。独立实施、独立验收、独立回执。
-- **§0 活码重核**：合流稿形状断言（launchCli 组装点 / claimTask+already_claimed 语义 / 事件 stream-json 面）系 0.1.168 发布件实证；CE2 落码前须对实施基线 tip 重核一遍，偏差回卡报裁（argv 具体名按 §二保留条款对照 parser 冻结）。
+- **§0 活码重核**：合流稿形状断言（launchCli 组装点 / claimTask+already_claimed 语义 / 事件 stream-json 面）系 0.1.168 发布件实证；CE2 落码前须对实施基线 tip 重核一遍，偏差回卡报裁（argv 具体名按 §二保留条款对照 parser 冻结）；**重核结果落卡回执显文（一段）**。
 
 ## 一、冻结条款（合流稿 §四六项 + 两钉，零重开）
 
@@ -25,20 +25,23 @@
 - 绑定即认领：CLI 写面同族 CAS（expected_revision）启动即绑定，owner 置 execution_id；fail-closed `already_claimed` 复用现役 `claimTask` 语义，与 teammate `findAvailableTask` owner 跳过天然互斥（**零第二套任务调度器**，SDD 红线；禁 prompt 标题充当绑定）。
 - `sequence`：同一 execution 内单调递增，重连按游标去重。
 - 事件投影：`task_execution` 事件族 `{v:1, execution_id, turn_id, sequence, status, ts}`；终态回执 `{execution_id, task_id, final_status, revision_after}`。
-- 执行记录落盘：`$CONFIG/tasks/{列键}/executions/{execution_id}.json`；查询 = 读记录面 + CLI list 现役形。**仅执行记录持久化——引擎内存任务店不动**（C3-(a) 双列分立纪律不涉）。
+- 执行记录落盘：`$CONFIG/tasks/{列键}/executions/{execution_id}.json`。**仅执行记录持久化——引擎内存任务店不动**（C3-(a) 双列分立纪律不涉）。
+- **查询面形制（v1.1 钉，审计必改 1，形制 (a)）**：**引擎 CLI 查询动词族**（`tasks executions` get/list 形；argv 具体名随本节保留条款 CE2 对照 parser 冻结）；宿主消费经 CLI 代调（现役 tasks 代调 pattern）。**宿主禁直读记录文件、禁自行推导列键**——键推导单源在引擎（resolveProjectConfigKey 单源纪律，W-P40-6 落店判别先例；宿主重算 git-root canonical 键 = 漂移面）。
+- **显文（审计登记 a）**：execution 终态**禁自动写 task status**——`final_status` = 执行终态非任务状态；`revision_after` = 观测值非联动值；状态迁移仍仅显式 `TaskUpdate`（CE0 缺席 6 零改守恒，防实施期顺手联动）。
+- **显文（审计登记 b）**：`executions/` 子目录与 W-P40-6 `tasks list` 读核**零交互**——readdir `.json` 过滤天然排除子目录，task count 界不受影响（SDD 落文，防未来读核重排破坏）。
 
 ## 三、腿拆分与归属
 
 | 腿 | 归属 | 内容 |
 |---|---|---|
-| 引擎腿 | AtlasCode（Main） | `--task-execution-version` 旗标 + launch 请求消费 + 绑定即认领 + turn_id 校验/回带 + 事件族发射 + executions 落盘/查询面 |
+| 引擎腿 | AtlasCode（Main） | `--task-execution-version` 旗标 + launch 请求消费 + 绑定即认领 + turn_id 校验/回带 + 事件族发射 + executions 落盘/查询面 + **契约 schema 文档落 docs 随引擎腿发布**（launch 请求/`task_execution` 事件族/终态回执 shapes；model-config-schema-v1 先例同形，双向知会义务显文——审计登记 c） |
 | 宿主腿 | AtlasWeb（atlasweb-main） | execution_id/turn_id 宿主生成（--session-id 预派同族）+ launch 臂构造（spawn argv 零 shell 纪律族）+ 三元组投影校验 + 409→launch 失败显文 + 执行面 UI 关联 |
 | 时序 | — | 引擎腿先行（契约生产者）→ 引擎版发布 → 宿主腿随行（carrier pin bump）→ 双端验收 |
 
 ## 四、验收判据（AC——正式包实勘，禁模拟数据，禁跳过）
 
 - AC-1（Q1 闭合）：宿主指定任务启动——launch 请求真实 CLI 样本，任务按 expected_revision CAS 绑定，owner=execution_id 落列。
-- AC-2（Q2 闭合）：跨进程查询——进程 A 启动执行 → 进程终 → 进程 B 经 executions 记录面查询关联与结果。
+- AC-2（Q2 闭合）：跨进程查询——进程 A 启动执行 → 进程终 → 经**引擎 CLI 查询动词族**（§二 v1.1 钉形，argv CE2 冻结）查询关联与结果；宿主消费经 CLI 代调，禁直读。
 - AC-3：turn_id 逐字回带；非 uuid 形 fail-closed 拒。
 - AC-4（钉 a）：三元组 mismatch fail-closed 拒面（宿主腿投影侧）。
 - AC-5（钉 b）：并发 UI 写烧 CAS → 409 → launch 失败显文，非异常路径。
