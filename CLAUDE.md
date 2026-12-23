@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 项目
 
-AtlasCode = 面向国产计算生态的通用 Coding Agent（CLI + TUI，React+Ink 壳）。npm 双组织发布：`@atlasharness/atlascode`（主）+ `@atlaswork/atlascode`（镜像，对外统一呈现）——同 tgz 同源仅改 name 行，禁独立重建（纪律见 `docs/sri/atlaswork-mirror-publishing.md`）。bin 双命令 `atlas` / `atlascode` 同起 TUI。版本线 0.1.x。
+AtlasCode = 面向国产计算生态的通用 Coding Agent（CLI + TUI，React+Ink 壳）。npm 单组织发布（2026-12-23 用户指令）：`@atlaswork/atlascode` = 唯一发布与下载通道；`@atlasharness/atlascode` 历史版本在档不动（0.1.170 及以前为双组织口径历史，双面镜像纪律随之废止——新发布禁再走双面）。bin 双命令 `atlas` / `atlascode` 同起 TUI。版本线 0.1.x。
 
 ## 常用命令
 
