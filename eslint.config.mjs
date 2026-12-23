@@ -550,6 +550,25 @@ export default tseslint.config(
       ]),
     },
   },
+  // W-CE2-1（0.1.170 候）：task_execution 引擎腿查询面/旗标校验核——
+  // tasksExecutionsCore 直连 engine execution 记录面（形制钉 (a) 宿主代调
+  // 消费单源）；taskExecutionLaunch 直连 uuid 形校验（案 A 钉 fail-closed）。
+  {
+    files: ["src/cli/handlers/tasksExecutionsCore.ts"],
+    rules: {
+      "boundaries/entry-point": scopedEntryPoint([
+        { target: "engine", allow: ["tasks/execution.ts"] },
+      ]),
+    },
+  },
+  {
+    files: ["src/cli/handlers/taskExecutionLaunch.ts"],
+    rules: {
+      "boundaries/entry-point": scopedEntryPoint([
+        { target: "engine", allow: ["tasks/execution.ts"] },
+      ]),
+    },
+  },
 
   // W-P40-3 AC-05（plan 臂）：headless 驱动 import engine/tools/plan 子门面
   //（peekPlanSlug 只读窥视身份面〔禁铸造〕+ getPlansDirectory 供 plan_file

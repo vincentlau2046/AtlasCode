@@ -230,6 +230,9 @@ import { getPlansDirectory, peekPlanSlug } from '../engine/tools/plan'
 // 仅存通道实例装配，问题载荷路由/EOF/显式模式 deny 面全部域内）。
 import { StreamJsonAskChannel, StreamJsonLineHub } from './askChannel'
 import { routeAskUserQuestion } from './askRouting'
+import { routePlanApproval } from './planRouting'
+import { parseTaskExecutionLaunchFlags } from './handlers/taskExecutionLaunch'
+import { resolveProjectConfigKey } from '../kernel/utils/configWriteCore.js'
 import {
   assembleRuleOffer,
   handleDecideAndSave,
@@ -361,6 +364,16 @@ export interface HeadlessOptions {
   // headless 启用。仅 stream-json 输出合法；版本 ≠1 / 缺 stream-json /
   // 不安全域（共享/团队列）= 启动期 exit 2（fail before task）。
   taskSnapshotVersion?: number
+  // W-CE2-1（契约卡 v1.1 @bc493cb9 §〇 argv 冻结）：--task-execution-* 五旗标
+  // ——launch 请求物理载体（每 turn spawn = 一次请求）。配对/uuid/版本/流形
+  // 校验在 runHeadless 启动期（parseTaskExecutionLaunchFlags 单源）；绑定即
+  // 认领 owner=execution_id；launch 失败 = stderr 单行 + exit 1（钉 b 非异常
+  // 路径显文）。
+  taskExecutionVersion?: number
+  taskExecutionId?: string
+  taskExecutionTaskId?: string
+  taskExecutionExpectedRevision?: number
+  taskExecutionTurnId?: string
 }
 
 // 本地窄型（result wire 消息读面；writer 支类型自明，避免与 sdkTypes 循环）
@@ -1429,6 +1442,38 @@ export async function runHeadless(
     setTaskSnapshotEventsEnabled(true)
     ensureTaskSnapshotEventSubscription()
   }
+  // W-CE2-1（契约卡 v1.1 @bc493cb9 §〇 argv 冻结）：--task-execution-* 启动
+  // 期校验 + 绑定即认领。五旗标配对/uuid 形（案 A 钉）/版本/stream-json =
+  // parseTaskExecutionLaunchFlags 单源（fail-closed exit 2，stderr 单行，
+  // stdout 零字节——W-TASKSNAPSHOT-1 校验段同形）；绑定经 claimTask CAS
+  //（expectedRevision，409 钉 b 同源）；launch 失败 = stderr 单行
+  // `task execution launch failed: <reason>` + exit 1（非异常路径显文，流上
+  // 零事件——绑定败于首 drain 前）；成功 = 执行记录落盘 + running 事件入队
+  //（drain 站点 flush）。
+  {
+    const launch = parseTaskExecutionLaunchFlags(options)
+    if (launch.ok === false) {
+      process.stderr.write(`Error: ${launch.reason}\n`)
+      process.exit(2)
+    }
+    if (launch.req !== undefined) {
+      const { bindTaskExecution, emitTaskExecutionEvent, setTaskExecutionEventsEnabled } =
+        await import('../engine')
+      const cwdRealpath = await import('node:fs/promises').then(fs =>
+        fs.realpath(process.cwd()),
+      )
+      const bind = await bindTaskExecution(resolveProjectConfigKey(cwdRealpath), {
+        ...launch.req,
+        cwdRealpath,
+      })
+      if (bind.ok === false) {
+        process.stderr.write(`task execution launch failed: ${bind.reason}\n`)
+        process.exit(1)
+      }
+      setTaskExecutionEventsEnabled(true)
+      await emitTaskExecutionEvent('running', launch.req.turnId)
+    }
+  }
   if (options.resumeSessionAt && !options.resume) {
     process.stderr.write(`Error: --resume-session-at requires --resume\n`)
     process.exit(1)
@@ -1832,58 +1877,12 @@ export async function runHeadless(
     if (askRouting.route === 'deny') {
       return { allowed: false, reason: askRouting.reason }
     }
-    if (verdict.ask && autoDecide) {
-      const toolName = (tool as { name: string }).name
-      // 安全审查 finding-1 修：会话上下文投影（近 12 消息文本块，6KB 有界
-      // 尾截——用户意图 + 先前动作对分类器可见；resumed/multi-turn 均生效，
-      // conversation 为 run 级 let 闭包活读）。
-      const transcriptContext = buildTranscriptProjection(conversation)
-      const classifierVerdict = await classifyForHeadlessAuto({
-        toolName,
-        toolInput:
-          input !== null && typeof input === 'object' && !Array.isArray(input)
-            ? (input as Record<string, unknown>)
-            : {},
-        signal: abortController.signal,
-        transcriptContext,
-      })
-      // A03 记录实际分类次数（run 级计数器；debug 行 = 证据面）
-      logForDebugging(
-        `[auto-mode] classifier verdict: ${classifierVerdict.outcome} (${classifierVerdict.reason}); total calls=${getHeadlessClassifierCallCount()}`,
-      )
-      // 仅明确 allow 可通过；deny/超时/异常/不可解析 → 拒绝（gate 站点在
-      // 工具执行前——deny 即目标工具零执行，结构性保证）。
-      if (classifierVerdict.outcome === 'allow') {
-        return { allowed: true }
-      }
-      return {
-        allowed: false,
-        reason: `auto classifier: ${classifierVerdict.reason}`,
-      }
-    }
-    // W4（0.1.156 候）：持久规则匹配前置腿（契约 §3——default 模式普通可
-    // 记忆 ask；命中窄规则 = 逐字参数自动放行；五值显式模式/分类器车道不触）。
-    if (verdict.ask && !autoDecide && options.permissionMode === undefined) {
-      const toolName = (tool as { name: string }).name
-      const matchedRule = await matchSavedRuleForCall({
-        toolName,
-        toolInput:
-          input !== null && typeof input === 'object' && !Array.isArray(input)
-            ? (input as Record<string, unknown>)
-            : {},
-        sessionId: getSessionEnv().getSessionId(),
-      })
-      if (matchedRule !== undefined) {
-        logForDebugging(
-          `[approval-rules] pre-leg match: ${matchedRule.rule_id} (${matchedRule.scope})`,
-        )
-        return { allowed: true }
-      }
-    }
-    // W-P40-5：原 :1847 ask 通道分支已前置提升至 auto 分类器分支之前
-    // （askRouting 单源——askRouting.ts 承原分支体逐字 + 显式模式 deny
-    // 形；本位零残留，approval 分支 :1896 与规则前置腿零触）。
-    if (verdict.ask && approvalChannel && !autoDecide) {
+    // W-P40-7：approval 分支体原位提取（零变重构——臂构造/决策映射单源，
+    // default 路行为保真；前置支 settle 与既有分支共用同一结算函数，预注③
+    // 禁第二套臂构造）。闭包捕获本裁决调用的 tool/input/verdict。
+    const settleApprovalViaChannel = async (): Promise<
+      { allowed: true } | { allowed: false; reason: string }
+    > => {
       // 0.1.129 C1-b（呈批书 §1）：审批通道分支先于 SDK prompt 路由（C1-g
       // 补注册分支优先序——flag 显式 opt-in 优先）。决策映射：approved→allow
       // / denied→deny / expired→deny(reason=expired) / EOF(closed)→deny
@@ -1956,6 +1955,87 @@ export async function runHeadless(
         }
         throw error
       }
+    }
+    // W-P40-7：ExitPlanMode 计划审批前置单支（工单 v1.0 @57f323c5 §2/§6；
+    // planRouting 路由核单源 + settleApprovalViaChannel 结算单源）。触发
+    // 判据 = classifyApprovalKind==='plan'（EXIT_PLAN_MODE 族单源）×
+    // approvalChannel 对象在场（预注②——旗标在场不构成充分条件）× 显式
+    // 模式（预注①——default 落穿既有序零变）。CP0-F1/F2 销项：显式模式
+    // 下分类器/bypass 直通结构性不再到达 ExitPlanMode——通道在场 = 宿主
+    // 计划回路（approval_request kind=plan + 臂全形），通道缺席 = deny
+    // plan_review_unavailable（独立常量不入 ApprovalDigestReason；本
+    // return 于 emission 站点后 = 结构性零 approval_denied 事件）。
+    const planRouting = routePlanApproval({
+      toolName: (tool as { name: string }).name,
+      approvalChannelPresent: approvalChannel !== undefined,
+      mode:
+        effectiveMode === 'auto'
+          ? 'auto'
+          : effectiveMode === 'bypassPermissions'
+            ? 'bypass'
+            : 'default',
+      hardDenied: verdict.allowed === false && !verdict.ask,
+    })
+    if (planRouting.route === 'deny') {
+      return { allowed: false, reason: planRouting.reason }
+    }
+    if (planRouting.route === 'settle') {
+      return await settleApprovalViaChannel()
+    }
+    if (verdict.ask && autoDecide) {
+      const toolName = (tool as { name: string }).name
+      // 安全审查 finding-1 修：会话上下文投影（近 12 消息文本块，6KB 有界
+      // 尾截——用户意图 + 先前动作对分类器可见；resumed/multi-turn 均生效，
+      // conversation 为 run 级 let 闭包活读）。
+      const transcriptContext = buildTranscriptProjection(conversation)
+      const classifierVerdict = await classifyForHeadlessAuto({
+        toolName,
+        toolInput:
+          input !== null && typeof input === 'object' && !Array.isArray(input)
+            ? (input as Record<string, unknown>)
+            : {},
+        signal: abortController.signal,
+        transcriptContext,
+      })
+      // A03 记录实际分类次数（run 级计数器；debug 行 = 证据面）
+      logForDebugging(
+        `[auto-mode] classifier verdict: ${classifierVerdict.outcome} (${classifierVerdict.reason}); total calls=${getHeadlessClassifierCallCount()}`,
+      )
+      // 仅明确 allow 可通过；deny/超时/异常/不可解析 → 拒绝（gate 站点在
+      // 工具执行前——deny 即目标工具零执行，结构性保证）。
+      if (classifierVerdict.outcome === 'allow') {
+        return { allowed: true }
+      }
+      return {
+        allowed: false,
+        reason: `auto classifier: ${classifierVerdict.reason}`,
+      }
+    }
+    // W4（0.1.156 候）：持久规则匹配前置腿（契约 §3——default 模式普通可
+    // 记忆 ask；命中窄规则 = 逐字参数自动放行；五值显式模式/分类器车道不触）。
+    if (verdict.ask && !autoDecide && options.permissionMode === undefined) {
+      const toolName = (tool as { name: string }).name
+      const matchedRule = await matchSavedRuleForCall({
+        toolName,
+        toolInput:
+          input !== null && typeof input === 'object' && !Array.isArray(input)
+            ? (input as Record<string, unknown>)
+            : {},
+        sessionId: getSessionEnv().getSessionId(),
+      })
+      if (matchedRule !== undefined) {
+        logForDebugging(
+          `[approval-rules] pre-leg match: ${matchedRule.rule_id} (${matchedRule.scope})`,
+        )
+        return { allowed: true }
+      }
+    }
+    // W-P40-5：原 :1847 ask 通道分支已前置提升至 auto 分类器分支之前
+    // （askRouting 单源）；W-P40-7：approval 通道分支体已原位提取至
+    // settleApprovalViaChannel（前置支 settle 与本分支共用单源结算——
+    // default 守卫零变，行为保真）。
+    if (verdict.ask && approvalChannel && !autoDecide) {
+      return await settleApprovalViaChannel()
     }
     if (verdict.ask && hasPromptRoute && !autoDecide) {
       // SDK prompt 路由：ask 决断 → structuredIO can_use_tool control_request
@@ -2353,6 +2433,13 @@ export async function runHeadless(
     // 也发；读取失败发显式 error 事件禁旧表/空表冒充——落钉 j）。
     const { emitTaskSnapshotEvent } = await import('../engine')
     await emitTaskSnapshotEvent(true)
+    // W-CE2-1：execution 终态回执（审计登记 a——final_status=执行终态非任务
+    // 状态，零 task store 写；revision_after=观测值；defer 挂起路径零终态，
+    // 执行记录停留 running 由重绑续跑）。旗标缺席/未绑定 = no-op。
+    {
+      const { finalizeTaskExecution } = await import('../engine')
+      await finalizeTaskExecution(loopResult.terminated ? 'completed' : 'failed')
+    }
     // drain 站点 ①：result 消息前 flush（SDK 事件先于 result 上流）
     await drainToOutput()
     await writeMessage(resultMessage)
@@ -2727,6 +2814,17 @@ export async function runHeadless(
     logForDebugging(headlessErrorLine(error), { level: 'error' })
     // 旧仓错误 result 消息逐字面（error_during_execution + is_error +
     // 零值 usage 面；getInMemoryErrors 族裁登记——新仓 errorUtils 域缺席）
+    // W-CE2-1：错误 result 写出前终态化 + flush 排队事件（绑定 running +
+    // 终态 task_execution 族——错误支也保事件上流，禁队列死掉）。
+    {
+      const { finalizeTaskExecution } = await import('../engine')
+      await finalizeTaskExecution('failed')
+    }
+    try {
+      await drainToOutput()
+    } catch {
+      // 事件 flush 失败不掩盖错误 result 本体
+    }
     try {
       await structuredIO.write({
         type: 'result',

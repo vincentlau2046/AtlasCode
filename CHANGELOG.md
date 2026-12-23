@@ -4,6 +4,29 @@
 启动时抓取本文件缓存展示，见 `src/tui/utils/releaseNotes.ts`）。
 版本纪律：`0.1.x` 内自主递增，跨 `0.2`/`1.0` 需产品裁定。
 
+## v0.1.170（2026-12-23）
+
+**W-CE2-1 引擎腿：任务执行绑定 `task_execution_version=1`**（CE2 前置门全链：CE0/CE1 取证评审 → 双签合流 → W-CE2-1 契约卡 v1.1 审计闭（Atlas-reveiw 五基点 PASS）→ gate 采认 @c951d7bf（四件套+负控+活体七腿）放行段 L；0.1.170 候→现版）。
+
+- **宿主指定任务启动**（CE0 Q1 补齐）：`--task-execution-version 1` 与 `--task-execution-id/-task-id/-expected-revision/-turn-id` 五旗标并设（argv 分立零 shell）——启动即按 CLI 写面同族 CAS 绑定（**绑定即认领**，owner=execution_id；与 teammate `findAvailableTask` 域天然互斥）；失败 = stderr 单行封闭枚举（`revision_conflict`〔=409 钉〕/`already_claimed`/`already_resolved`/`blocked`/`task_not_found`）exit 1；argv 校验败 exit 2。
+- **turn_id = 案 A**（CE0 Q5 补齐）：宿主生成随请求传入、引擎逐字回带；uuid 形校验拒非形 fail-closed；`sequence` 同 execution 单调持久（跨进程续跑，宿主按游标去重）。
+- **事件族 + 终态回执**：`task_execution` `{v,execution_id,turn_id,sequence,status,ts}` + `task_execution_result` `{execution_id,task_id,final_status,revision_after}`（sdkEventQueue 通道，正常/错误双路径 flush）；**终态零 task store 写**（final_status=执行终态非任务状态、revision_after=观测值——显文守恒）。
+- **执行记录落盘 + 跨进程查询**（CE0 Q2 补齐）：`$CONFIG/tasks/{列键}/executions/{execution_id}.json`（tmp+rename）；`atlas tasks executions get|list --json --version-contract 1` 查询动词族——键推导单源在引擎，宿主经 CLI 代调消费禁直读记录文件。
+- **契约 schema v1 文档**：`docs/2026-12-23-ce2-task-execution-schema-v1.md`（宿主腿消费面；字段增删=新协商版本，双向知会义务显文）。
+
+**破坏性变化**：无——新面全部旗标协商制（不传旗标零行为变化，缺席零事件守恒）；teammate 域/快照桥面/任务状态联动零变（缺席 4/6/7 零改承诺守恒）。
+
+## v0.1.169（2026-12-23）
+
+**W-P40-7 第七卡：ExitPlanMode 计划审批模式短路修形**（CP0-F1/F2 双 HIGH 销项；工单 v1.1 @d643d78a 全链：SDD 三钉（review 预注 3 终裁）+ gate §7 九格/六格活体 + review 实施审计 PASS；0.1.169 候→现版）。
+
+- **planRouting 前置单支**（新 `src/cli/planRouting.ts` 路由核，askRouting 同构）：ExitPlanMode 计划审批自审批门内前置提升至 gate 裁定+发射面后、auto 分类器前——**auto 分类器结构性不再到达 ExitPlanMode**（CP0-F1 销项：分类器代批计划消灭）；**bypass 直通被前置支拦截**（CP0-F2 销项：零审阅放行消灭）。
+- **显式通道 = 宿主计划回路（任意模式）**：auto/bypass + `--approval-channel` → approval_request kind='plan' + plan 臂全形上 wire（0.1.165 臂判据全带）+ 人工批准显式回执——CP0 活体反向直证（三模式 kind=plan+臂+批准全绿）。
+- **显式模式无通道 → 显式 deny**：`plan_review_unavailable` 独立常量（不入 ApprovalDigestReason 审批域；deny 零 approval_denied 事件——W-P40-5 必改 1 (a) 形同款结构性零发射）；ExitPlanMode 零执行零「approved」非人工路径（F1/F2 销项判据可观测形）。
+- **default 模式全形零变**：前置支仅显式模式结算/否认（预注①(a)）——规则前置腿→approval 分支既有序落穿保真；pending-gated 守恒。
+- **settleApprovalViaChannel 单源提取**：:1886 approval 分支体原位提取闭包，前置支 settle 与 default 分支共一函数——臂构造/决策映射零复制（禁第二套臂构造结构性履行）；hardDenied 先决（gate 硬拒胜过通道路由——W-P40-5 finding-1 同款防回归 PL-3）。
+
+**破坏性变化（升级须知）**：auto/bypass 无通道会话中 ExitPlanMode 从「静默批准+执行」改为**显式 deny**（`plan_review_unavailable`）——模型面从歧义推进改明确不可用；auto/bypass + `--approval-channel` 宿主**新获得计划审阅回路**（计划正文可见+人工批准）。default 模式行为零变。
 ## v0.1.168（2026-12-22）
 
 **W-P40-6 第六卡（P40 收官）：项目列读 face——`atlas tasks list`**（工单 v1.4 @d609bb45 全链：SDD @6f54436f 终裁 §8 @e648a627 + review SDD PASS 零必改 + gate §10 @3f17ea06 + 必改 1 裁处 §11 + 修形复核 §12 + review 闭认；0.1.168 候→现版）。

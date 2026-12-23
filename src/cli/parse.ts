@@ -304,6 +304,18 @@ export function buildHeadlessOptions(
     //（版本/stream-json/不安全域组合校验在 runHeadless 启动期）
     taskSnapshotVersion: options.taskSnapshotVersion as
       HeadlessOptions['taskSnapshotVersion'],
+    // W-CE2-1：--task-execution-* 五旗标透传（配对/uuid/版本/流形校验在
+    // runHeadless 启动期——taskExecutionLaunch 单源）
+    taskExecutionVersion: options.taskExecutionVersion as
+      HeadlessOptions['taskExecutionVersion'],
+    taskExecutionId: options.taskExecutionId as
+      HeadlessOptions['taskExecutionId'],
+    taskExecutionTaskId: options.taskExecutionTaskId as
+      HeadlessOptions['taskExecutionTaskId'],
+    taskExecutionExpectedRevision: options.taskExecutionExpectedRevision as
+      HeadlessOptions['taskExecutionExpectedRevision'],
+    taskExecutionTurnId: options.taskExecutionTurnId as
+      HeadlessOptions['taskExecutionTurnId'],
     disablePersistence:
       options.sessionPersistence === false ? true : undefined,
     // ── D-5b（S-4，§8.73.2）：headless 5 高频选项 + --effort 真消费映射 ──
@@ -663,6 +675,22 @@ export function buildProgram(): CommanderCommand {
       'Emit task_snapshot events and enable Task tools (only works with --output-format=stream-json)',
       Number,
     )
+    // W-CE2-1（契约卡 v1.1 @bc493cb9 §〇 argv 冻结）：--task-execution-* 五旗标
+    // 同现同缺（部分在场 = runHeadless 启动期 usage 拒 exit 2）；uuid 形
+    // fail-closed（案 A 钉）；stream-json 强制。flag 缺席 = 零行为变更。
+    .option(
+      '--task-execution-version <version>',
+      'Bind a task execution at launch (claim via CAS; only works with --output-format=stream-json)',
+      Number,
+    )
+    .option('--task-execution-id <uuid>', 'Execution id (uuid, host-generated)', String)
+    .option('--task-execution-task-id <id>', 'Task id to bind (project column)')
+    .option(
+      '--task-execution-expected-revision <n>',
+      'CAS expected revision for the binding claim',
+      Number,
+    )
+    .option('--task-execution-turn-id <uuid>', 'Turn id (uuid, host-generated, echoed verbatim)', String)
     .addOption(
       new Option('--enable-auth-status', 'Enable auth status messages in SDK mode')
         .default(false)

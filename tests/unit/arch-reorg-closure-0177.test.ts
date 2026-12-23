@@ -58,6 +58,12 @@ const STR1_DEEP_IMPORT_EXEMPT = new Set([
   // 已同批登记。
   'src/engine/tasks/snapshot',
   'src/engine/tasks/snapshot.ts',
+  // W-CE2-1（0.1.170 候）：tasks executions 查询命令 import 执行记录面
+  // engine/tasks/execution（形制钉 (a) 宿主代调单源）+ 旗标校验核 uuid 形
+  // 消费——早拦截零 bootstrap 红线禁走 engine 桶（同上豁免形）；eslint
+  // scopedEntryPoint 已同批登记。
+  'src/engine/tasks/execution',
+  'src/engine/tasks/execution.ts',
 ])
 
 // ── 仓库快照（模块级单次装载；--isolate 隔离进程 = 无跨文件泄漏）──
