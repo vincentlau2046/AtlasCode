@@ -4,6 +4,18 @@
 启动时抓取本文件缓存展示，见 `src/tui/utils/releaseNotes.ts`）。
 版本纪律：`0.1.x` 内自主递增，跨 `0.2`/`1.0` 需产品裁定。
 
+## v0.1.170（2026-12-23）
+
+**W-CE2-1 引擎腿：任务执行绑定 `task_execution_version=1`**（CE2 前置门全链：CE0/CE1 取证评审 → 双签合流 → W-CE2-1 契约卡 v1.1 审计闭（Atlas-reveiw 五基点 PASS）→ gate 采认 @c951d7bf（四件套+负控+活体七腿）放行段 L；0.1.170 候→现版）。
+
+- **宿主指定任务启动**（CE0 Q1 补齐）：`--task-execution-version 1` 与 `--task-execution-id/-task-id/-expected-revision/-turn-id` 五旗标并设（argv 分立零 shell）——启动即按 CLI 写面同族 CAS 绑定（**绑定即认领**，owner=execution_id；与 teammate `findAvailableTask` 域天然互斥）；失败 = stderr 单行封闭枚举（`revision_conflict`〔=409 钉〕/`already_claimed`/`already_resolved`/`blocked`/`task_not_found`）exit 1；argv 校验败 exit 2。
+- **turn_id = 案 A**（CE0 Q5 补齐）：宿主生成随请求传入、引擎逐字回带；uuid 形校验拒非形 fail-closed；`sequence` 同 execution 单调持久（跨进程续跑，宿主按游标去重）。
+- **事件族 + 终态回执**：`task_execution` `{v,execution_id,turn_id,sequence,status,ts}` + `task_execution_result` `{execution_id,task_id,final_status,revision_after}`（sdkEventQueue 通道，正常/错误双路径 flush）；**终态零 task store 写**（final_status=执行终态非任务状态、revision_after=观测值——显文守恒）。
+- **执行记录落盘 + 跨进程查询**（CE0 Q2 补齐）：`$CONFIG/tasks/{列键}/executions/{execution_id}.json`（tmp+rename）；`atlas tasks executions get|list --json --version-contract 1` 查询动词族——键推导单源在引擎，宿主经 CLI 代调消费禁直读记录文件。
+- **契约 schema v1 文档**：`docs/2026-12-23-ce2-task-execution-schema-v1.md`（宿主腿消费面；字段增删=新协商版本，双向知会义务显文）。
+
+**破坏性变化**：无——新面全部旗标协商制（不传旗标零行为变化，缺席零事件守恒）；teammate 域/快照桥面/任务状态联动零变（缺席 4/6/7 零改承诺守恒）。
+
 ## v0.1.169（2026-12-23）
 
 **W-P40-7 第七卡：ExitPlanMode 计划审批模式短路修形**（CP0-F1/F2 双 HIGH 销项；工单 v1.1 @d643d78a 全链：SDD 三钉（review 预注 3 终裁）+ gate §7 九格/六格活体 + review 实施审计 PASS；0.1.169 候→现版）。
