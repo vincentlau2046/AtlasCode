@@ -44,15 +44,20 @@
 - 可交付：tasks list/create/update 项目列契约 + snapshot 桥面（旗标判据）+ Plan default 全形 + realpath cwd 规避注记。
 - 禁开放：执行绑定承诺（本契约**签署并 CE2 落地前**）、执行恢复/跨进程查询承诺、auto/bypass 无通道计划审阅承诺、重启后计划重审承诺（X2）。
 
-## 四、待两端裁决清单（评审签字时逐项）
+## 四、待两端裁决清单（合流终裁 2026-12-23——F4 六项 + atlasweb-main 四点意见合流，Code lane countersign 折入）
 
-1. ~~turn_id 生成方~~ **已裁 = 案 A（宿主生成回带，引擎 uuid 形校验 fail-closed）——F4 终裁 2026-12-23 折入**。
-2. 绑定即认领的 owner 语义：owner=execution_id vs owner=宿主 agent 标识（候 Web 侧合流）。
-3. 执行记录持久寿命：进程存活期 vs 落盘登记（落盘则寿命/清理面须冻结）。
-4. `--task-execution-version` 与 `--task-snapshot-version` 并设 vs 合并单旗标。
-5. cwd_realpath 由宿主保证的前置依赖（CT2 symlink 裁决未落前的过渡条款）。
-6. execution 记录是否入 snapshot 桥面（现 `tasks:[]` 空转形是否随执行记录增列）。
+1. turn_id 生成方：**已裁 = 案 A**（宿主生成回带，引擎 uuid 形校验 fail-closed）——F4 终裁 + 双侧核认，闭。
+2. owner 语义：**已裁 = execution_id**（采认 Web：Q2 跨进程查询面按 execution_id 机器可关联；agent 标识语义弱且与 teammate 域互斥判定无涉——现役 claimTask owner 任意非空串即互斥，owner=execution_id 天然兼容）。
+3. 执行记录寿命：**已裁 = 落盘登记**（采认 Web：CE0 Q2 五缺席含持久化——内存态进程终即灭不可跨进程查；CE2 增引擎持久化面；寿命/清理 CE2 冻结，宿主 UI 不承诺历史无限期）。
+4. 旗标形制：**已裁 = 并设**——`--task-execution-version`（写/绑定语义）vs `--task-snapshot-version`（读/桥面语义）分立（D1 双义分立同形理据，W-P40-6 先例）。
+5. cwd_realpath 宿主保证：**已裁 = 采认**（W42b resolveDir 已役；CT2 过渡条款宿主侧消化零候；CT2 引擎本体修另行排队不变）。
+6. execution 记录入 snapshot 桥面：**已裁 = 零增列**（清单面/执行记录查询面分立，D1 禁混族同形；查询走 executions 记录面）。
+
+**契约卡两钉（Web 侧建议采认，CE2 冻结面）**：
+- (a) **三元组逐字校验**：execution_id↔task_id↔turn_id 宿主事件投影 + 引擎回带逐字核对，mismatch fail-closed 拒面。
+- (b) **409 conflict → launch 失败显文**：CAS 并发烧 = 正常路径非异常（与 CLI 写面 `revision_conflict` 枚举同族）。
 
 ## 五、后续流序
 
-**契约卡流（F4 裁定 2026-12-23）**：本稿 → Web 侧共审（atlasweb-main 已派）→ 双侧签 → 轻量工单（新 wire/CLI 契约 = 双签流不豁免）→ CE2 落码（CE0 缺席能力 1/2/3 为 CE2 范围；4/6/7 零改承诺）→ 定向单测 + 真实 CLI + 仓规门禁 → @atlaswork 正式包清洁安装核 CE-01～07。**CE0/CE1 文档通过不等于执行能力通过**（SDD 原文）。
+**契约卡流（双签合流形）**：本稿（countersign 讹）→ F4 出轻量契约卡 → Atlas-reveiw 审 → CE2 落码（CE0 缺席能力 1/2/3 为 CE2 范围；4/6/7 零改承诺）→ 定向单测 + 真实 CLI + 仓规门禁 → @atlaswork 正式包清洁安装核 CE-01～07。**CE0/CE1 文档通过不等于执行能力通过**（SDD 原文）。
+**分界认领**：照 CE0 §四 + CE1 §三逐字，含 Web 侧补行「W-0142 写面≠执行绑定承诺」。
