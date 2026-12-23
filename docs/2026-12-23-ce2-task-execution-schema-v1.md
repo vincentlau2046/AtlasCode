@@ -100,6 +100,7 @@ atlas tasks executions get <execution_id> --json --version-contract 1 [--cwd <di
 atlas tasks executions list               --json --version-contract 1 [--cwd <dir>]
 ```
 
-- 早拦截（atlascode/cli.ts `tasks`+`executions` 前缀）；D6 rc 纪律同形 tasks list：**rc0** = stdout 单行 JSON（get → `{v:1, execution:<记录>}`；list → `{v:1, executions:[记录...]}` 按 created_at 升序）；**rc1** = stderr 错误（not_found / 记录损坏 fail-closed / trust unavailable/scope_denied 同门）；**rc2** = usage。
+- 早拦截（atlascode/cli.ts `tasks`+`executions` 前缀）；D6 rc 纪律同形 tasks list：**rc0 = stdout 单行 JSON——成功与业务失败同 rc**（成功：get → `{v:1, execution:<记录>}`；list → `{v:1, executions:[记录...]}` 按 created_at 升序；**业务失败：`{v:1, error:"<code>", message?}`——not_found / corrupt_record / unavailable / scope_denied 均此形，分立态非异常**）。**rc1 = 仅未预期内部异常**（stderr 单行，业务失败不走 rc1）。**rc2 = usage**。〔订正 2026-12-23：初版误载「rc1=stderr 错误（not_found/记录损坏/trust 同门）」——0.1.170 发布件实勘（W-0144 卡 3 四形 @a02f90d + f4 独立复测）四形全为 rc0 stdout JSON，实形为准。〕
 - `--json` 与 `--version-contract 1` 必带（tasks list 族同形）；列键 = `resolveProjectConfigKey(--cwd ?? process.cwd())`，宿主禁直读记录文件、禁自行推导列键（键推导单源在引擎）。
-- trust 门：与 tasks list 同族（未信任/撤销 → rc1 `scope_denied` 族显文）。
+- trust 门：**在查询面在场**（与 tasks 写面同族）——未信任/撤销 cfg → `{v:1,error:"scope_denied"}` **rc0 stdout JSON**（f4 发布件独立实测 0.1.170）；已授信 cfg 空列 → `{v:1,executions:[]}` rc0 自然空形。**两形分立，宿主判据 = 先判 error 字段（scope_denied → 授权问题）再判空列（无执行记录）**——不得以空数组承载未信任态。
+- 形别显文：**落盘记录 = camelCase**（TaskExecutionRecord：executionId/taskId/…，仅引擎读写，宿主禁直读）；**CLI stdout 投影 = snake_case**（projectExecutionRecord：execution_id/task_id/…，宿主唯一合法消费形）。
