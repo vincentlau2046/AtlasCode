@@ -3,7 +3,7 @@
 - 地位：**轻量契约卡（CE2 前置门）**——双签合流稿冻结条款承接，Atlas-reveiw 审过后发 CE2 实施信号。
 - 基线：合流稿 `docs/2026-12-23-web01x-ce1-review-draft.md` @67d76989（b89068fe F4 裁定折入 + 67d76989 Code lane countersign）+ atlasweb-main 共审回执（Web 腿签）。**双签合流 2026-12-23 成**。
 - CE0 锚：`docs/2026-12-23-web01x-ce0-receipt.md` @7c2d9411（0.1.168 发布件实证）。
-- 版本契约：0.1.x；引擎腿候 W-P40-4 后下一 patch 位；宿主腿随其 carrier pin bump 波。独立实施、独立验收、独立回执。
+- 版本契约：0.1.x；引擎腿占下一 patch 位（0.1.170 候——P40 族七卡已全闭于 0.1.169）；宿主腿随其 carrier pin bump 波。独立实施、独立验收、独立回执。
 - **§0 活码重核**：合流稿形状断言（launchCli 组装点 / claimTask+already_claimed 语义 / 事件 stream-json 面）系 0.1.168 发布件实证；CE2 落码前须对实施基线 tip 重核一遍，偏差回卡报裁（argv 具体名按 §二保留条款对照 parser 冻结）。
 
 ## 一、冻结条款（合流稿 §四六项 + 两钉，零重开）
