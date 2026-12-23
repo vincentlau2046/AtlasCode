@@ -231,6 +231,8 @@ import { getPlansDirectory, peekPlanSlug } from '../engine/tools/plan'
 import { StreamJsonAskChannel, StreamJsonLineHub } from './askChannel'
 import { routeAskUserQuestion } from './askRouting'
 import { routePlanApproval } from './planRouting'
+import { parseTaskExecutionLaunchFlags } from './handlers/taskExecutionLaunch'
+import { resolveProjectConfigKey } from '../kernel/utils/configWriteCore.js'
 import {
   assembleRuleOffer,
   handleDecideAndSave,
@@ -362,6 +364,16 @@ export interface HeadlessOptions {
   // headless 启用。仅 stream-json 输出合法；版本 ≠1 / 缺 stream-json /
   // 不安全域（共享/团队列）= 启动期 exit 2（fail before task）。
   taskSnapshotVersion?: number
+  // W-CE2-1（契约卡 v1.1 @bc493cb9 §〇 argv 冻结）：--task-execution-* 五旗标
+  // ——launch 请求物理载体（每 turn spawn = 一次请求）。配对/uuid/版本/流形
+  // 校验在 runHeadless 启动期（parseTaskExecutionLaunchFlags 单源）；绑定即
+  // 认领 owner=execution_id；launch 失败 = stderr 单行 + exit 1（钉 b 非异常
+  // 路径显文）。
+  taskExecutionVersion?: number
+  taskExecutionId?: string
+  taskExecutionTaskId?: string
+  taskExecutionExpectedRevision?: number
+  taskExecutionTurnId?: string
 }
 
 // 本地窄型（result wire 消息读面；writer 支类型自明，避免与 sdkTypes 循环）
@@ -1430,6 +1442,38 @@ export async function runHeadless(
     setTaskSnapshotEventsEnabled(true)
     ensureTaskSnapshotEventSubscription()
   }
+  // W-CE2-1（契约卡 v1.1 @bc493cb9 §〇 argv 冻结）：--task-execution-* 启动
+  // 期校验 + 绑定即认领。五旗标配对/uuid 形（案 A 钉）/版本/stream-json =
+  // parseTaskExecutionLaunchFlags 单源（fail-closed exit 2，stderr 单行，
+  // stdout 零字节——W-TASKSNAPSHOT-1 校验段同形）；绑定经 claimTask CAS
+  //（expectedRevision，409 钉 b 同源）；launch 失败 = stderr 单行
+  // `task execution launch failed: <reason>` + exit 1（非异常路径显文，流上
+  // 零事件——绑定败于首 drain 前）；成功 = 执行记录落盘 + running 事件入队
+  //（drain 站点 flush）。
+  {
+    const launch = parseTaskExecutionLaunchFlags(options)
+    if (launch.ok === false) {
+      process.stderr.write(`Error: ${launch.reason}\n`)
+      process.exit(2)
+    }
+    if (launch.req !== undefined) {
+      const { bindTaskExecution, emitTaskExecutionEvent, setTaskExecutionEventsEnabled } =
+        await import('../engine')
+      const cwdRealpath = await import('node:fs/promises').then(fs =>
+        fs.realpath(process.cwd()),
+      )
+      const bind = await bindTaskExecution(resolveProjectConfigKey(cwdRealpath), {
+        ...launch.req,
+        cwdRealpath,
+      })
+      if (bind.ok === false) {
+        process.stderr.write(`task execution launch failed: ${bind.reason}\n`)
+        process.exit(1)
+      }
+      setTaskExecutionEventsEnabled(true)
+      await emitTaskExecutionEvent('running', launch.req.turnId)
+    }
+  }
   if (options.resumeSessionAt && !options.resume) {
     process.stderr.write(`Error: --resume-session-at requires --resume\n`)
     process.exit(1)
@@ -2389,6 +2433,13 @@ export async function runHeadless(
     // 也发；读取失败发显式 error 事件禁旧表/空表冒充——落钉 j）。
     const { emitTaskSnapshotEvent } = await import('../engine')
     await emitTaskSnapshotEvent(true)
+    // W-CE2-1：execution 终态回执（审计登记 a——final_status=执行终态非任务
+    // 状态，零 task store 写；revision_after=观测值；defer 挂起路径零终态，
+    // 执行记录停留 running 由重绑续跑）。旗标缺席/未绑定 = no-op。
+    {
+      const { finalizeTaskExecution } = await import('../engine')
+      await finalizeTaskExecution(loopResult.terminated ? 'completed' : 'failed')
+    }
     // drain 站点 ①：result 消息前 flush（SDK 事件先于 result 上流）
     await drainToOutput()
     await writeMessage(resultMessage)
@@ -2763,6 +2814,17 @@ export async function runHeadless(
     logForDebugging(headlessErrorLine(error), { level: 'error' })
     // 旧仓错误 result 消息逐字面（error_during_execution + is_error +
     // 零值 usage 面；getInMemoryErrors 族裁登记——新仓 errorUtils 域缺席）
+    // W-CE2-1：错误 result 写出前终态化 + flush 排队事件（绑定 running +
+    // 终态 task_execution 族——错误支也保事件上流，禁队列死掉）。
+    {
+      const { finalizeTaskExecution } = await import('../engine')
+      await finalizeTaskExecution('failed')
+    }
+    try {
+      await drainToOutput()
+    } catch {
+      // 事件 flush 失败不掩盖错误 result 本体
+    }
     try {
       await structuredIO.write({
         type: 'result',

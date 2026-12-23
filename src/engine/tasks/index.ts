@@ -63,4 +63,11 @@ export {
   isTaskSnapshotEventsEnabled,
   setTaskSnapshotEventsEnabled,
 } from './snapshotState'
+// W-CE2-1：task_execution 引擎腿（绑定即认领 + 执行记录 + 事件族）
+export {
+  bindTaskExecution,
+  emitTaskExecutionEvent,
+  finalizeTaskExecution,
+  setTaskExecutionEventsEnabled,
+} from './execution.js'
 export type { TodoStatus, TodoItem, TodoList } from './todoTypes'

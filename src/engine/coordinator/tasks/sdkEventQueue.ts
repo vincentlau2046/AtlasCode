@@ -120,12 +120,38 @@ type TaskSnapshotEvent = {
   error?: { code: string; message: string }
 }
 
+// W-CE2-1：task_execution 事件族（回合事件 + 终态回执；schema v1
+// docs/2026-12-23-ce2-task-execution-schema-v1.md §3——wire 形冻结，
+// 字段增删/枚举改语义 = 新协商版本）。
+type TaskExecutionEvent = {
+  type: 'system'
+  subtype: 'task_execution'
+  v: 1
+  execution_id: string
+  turn_id: string
+  sequence: number
+  status: 'running' | 'completed' | 'failed'
+  ts: string
+}
+
+type TaskExecutionResultEvent = {
+  type: 'system'
+  subtype: 'task_execution_result'
+  v: 1
+  execution_id: string
+  task_id: string
+  final_status: 'completed' | 'failed'
+  revision_after: number
+}
+
 export type SdkEvent =
   | TaskStartedEvent
   | TaskProgressEvent
   | TaskNotificationSdkEvent
   | SessionStateChangedEvent
   | TaskSnapshotEvent
+  | TaskExecutionEvent
+  | TaskExecutionResultEvent
 
 const MAX_QUEUE_SIZE = 1000
 const queue: SdkEvent[] = []

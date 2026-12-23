@@ -162,6 +162,17 @@ async function binMain(): Promise<void> {
     await dispatchTasksList(argv.slice(1))
     return
   }
+  // W-CE2-1（契约卡 v1.1 @bc493cb9 形制钉 (a)）：`tasks executions get|list`
+  // 执行记录查询动词族早拦截（tasks list 同形 D6 rc 退出表；形制 (a)=引擎
+  // CLI 查询面宿主代调消费，禁直读记录文件/禁重推导列键——契约见
+  // handlers/tasksExecutionsCore 头注 + docs/2026-12-23-ce2-task-execution-schema-v1.md §5）。
+  if (argv[0] === 'tasks' && argv[1] === 'executions') {
+    const { dispatchTasksExecutions } = await import(
+      '../cli/handlers/tasksExecutionsCli.js'
+    )
+    await dispatchTasksExecutions(argv.slice(1))
+    return
+  }
   // W-APPROVALRULES-1（0.1.156 候）：`permissions capabilities` 早拦截
   //（tasks snapshot 同形：先于 TUI 前向与 getCoreDependencies——契约红线
   //「查询只读：零会话创建/零规则库/零 MCP/hooks/推理/网络探测/零配置写入；
