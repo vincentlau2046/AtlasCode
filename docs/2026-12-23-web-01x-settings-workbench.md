@@ -30,6 +30,8 @@ bun test --isolate tests/unit/providerSettingsCli.test.ts tests/unit/providerSet
 
 ## CB1 · 工作台的事实来源
 
+任务执行关联由独立的 [CE0–CE4](2026-12-23-web-01x-task-execution.md) 负责，CB1 不再用可选 `task_refs` 含糊代过。W45 必须消费权威 `execution_id` 关联，缺关联时分开显示。
+
 分别核验目标、会话、回合、Task、后台作业、工具调用、用户提问、审批、文件证据的真实 ID 和可恢复期。用临时任务跑出原始顺序，在测试程序内匹配，不持久化正文。输出三列「当前进程可得 / 进程退出后可查 / 无公开支持」。没有显式关联时禁止按时间或同名合并。
 
 | ID | 探针 | 验收 |
