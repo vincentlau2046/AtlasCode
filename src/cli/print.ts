@@ -230,6 +230,7 @@ import { getPlansDirectory, peekPlanSlug } from '../engine/tools/plan'
 // 仅存通道实例装配，问题载荷路由/EOF/显式模式 deny 面全部域内）。
 import { StreamJsonAskChannel, StreamJsonLineHub } from './askChannel'
 import { routeAskUserQuestion } from './askRouting'
+import { routePlanApproval } from './planRouting'
 import {
   assembleRuleOffer,
   handleDecideAndSave,
@@ -1832,58 +1833,12 @@ export async function runHeadless(
     if (askRouting.route === 'deny') {
       return { allowed: false, reason: askRouting.reason }
     }
-    if (verdict.ask && autoDecide) {
-      const toolName = (tool as { name: string }).name
-      // 安全审查 finding-1 修：会话上下文投影（近 12 消息文本块，6KB 有界
-      // 尾截——用户意图 + 先前动作对分类器可见；resumed/multi-turn 均生效，
-      // conversation 为 run 级 let 闭包活读）。
-      const transcriptContext = buildTranscriptProjection(conversation)
-      const classifierVerdict = await classifyForHeadlessAuto({
-        toolName,
-        toolInput:
-          input !== null && typeof input === 'object' && !Array.isArray(input)
-            ? (input as Record<string, unknown>)
-            : {},
-        signal: abortController.signal,
-        transcriptContext,
-      })
-      // A03 记录实际分类次数（run 级计数器；debug 行 = 证据面）
-      logForDebugging(
-        `[auto-mode] classifier verdict: ${classifierVerdict.outcome} (${classifierVerdict.reason}); total calls=${getHeadlessClassifierCallCount()}`,
-      )
-      // 仅明确 allow 可通过；deny/超时/异常/不可解析 → 拒绝（gate 站点在
-      // 工具执行前——deny 即目标工具零执行，结构性保证）。
-      if (classifierVerdict.outcome === 'allow') {
-        return { allowed: true }
-      }
-      return {
-        allowed: false,
-        reason: `auto classifier: ${classifierVerdict.reason}`,
-      }
-    }
-    // W4（0.1.156 候）：持久规则匹配前置腿（契约 §3——default 模式普通可
-    // 记忆 ask；命中窄规则 = 逐字参数自动放行；五值显式模式/分类器车道不触）。
-    if (verdict.ask && !autoDecide && options.permissionMode === undefined) {
-      const toolName = (tool as { name: string }).name
-      const matchedRule = await matchSavedRuleForCall({
-        toolName,
-        toolInput:
-          input !== null && typeof input === 'object' && !Array.isArray(input)
-            ? (input as Record<string, unknown>)
-            : {},
-        sessionId: getSessionEnv().getSessionId(),
-      })
-      if (matchedRule !== undefined) {
-        logForDebugging(
-          `[approval-rules] pre-leg match: ${matchedRule.rule_id} (${matchedRule.scope})`,
-        )
-        return { allowed: true }
-      }
-    }
-    // W-P40-5：原 :1847 ask 通道分支已前置提升至 auto 分类器分支之前
-    // （askRouting 单源——askRouting.ts 承原分支体逐字 + 显式模式 deny
-    // 形；本位零残留，approval 分支 :1896 与规则前置腿零触）。
-    if (verdict.ask && approvalChannel && !autoDecide) {
+    // W-P40-7：approval 分支体原位提取（零变重构——臂构造/决策映射单源，
+    // default 路行为保真；前置支 settle 与既有分支共用同一结算函数，预注③
+    // 禁第二套臂构造）。闭包捕获本裁决调用的 tool/input/verdict。
+    const settleApprovalViaChannel = async (): Promise<
+      { allowed: true } | { allowed: false; reason: string }
+    > => {
       // 0.1.129 C1-b（呈批书 §1）：审批通道分支先于 SDK prompt 路由（C1-g
       // 补注册分支优先序——flag 显式 opt-in 优先）。决策映射：approved→allow
       // / denied→deny / expired→deny(reason=expired) / EOF(closed)→deny
@@ -1956,6 +1911,87 @@ export async function runHeadless(
         }
         throw error
       }
+    }
+    // W-P40-7：ExitPlanMode 计划审批前置单支（工单 v1.0 @57f323c5 §2/§6；
+    // planRouting 路由核单源 + settleApprovalViaChannel 结算单源）。触发
+    // 判据 = classifyApprovalKind==='plan'（EXIT_PLAN_MODE 族单源）×
+    // approvalChannel 对象在场（预注②——旗标在场不构成充分条件）× 显式
+    // 模式（预注①——default 落穿既有序零变）。CP0-F1/F2 销项：显式模式
+    // 下分类器/bypass 直通结构性不再到达 ExitPlanMode——通道在场 = 宿主
+    // 计划回路（approval_request kind=plan + 臂全形），通道缺席 = deny
+    // plan_review_unavailable（独立常量不入 ApprovalDigestReason；本
+    // return 于 emission 站点后 = 结构性零 approval_denied 事件）。
+    const planRouting = routePlanApproval({
+      toolName: (tool as { name: string }).name,
+      approvalChannelPresent: approvalChannel !== undefined,
+      mode:
+        effectiveMode === 'auto'
+          ? 'auto'
+          : effectiveMode === 'bypassPermissions'
+            ? 'bypass'
+            : 'default',
+      hardDenied: verdict.allowed === false && !verdict.ask,
+    })
+    if (planRouting.route === 'deny') {
+      return { allowed: false, reason: planRouting.reason }
+    }
+    if (planRouting.route === 'settle') {
+      return await settleApprovalViaChannel()
+    }
+    if (verdict.ask && autoDecide) {
+      const toolName = (tool as { name: string }).name
+      // 安全审查 finding-1 修：会话上下文投影（近 12 消息文本块，6KB 有界
+      // 尾截——用户意图 + 先前动作对分类器可见；resumed/multi-turn 均生效，
+      // conversation 为 run 级 let 闭包活读）。
+      const transcriptContext = buildTranscriptProjection(conversation)
+      const classifierVerdict = await classifyForHeadlessAuto({
+        toolName,
+        toolInput:
+          input !== null && typeof input === 'object' && !Array.isArray(input)
+            ? (input as Record<string, unknown>)
+            : {},
+        signal: abortController.signal,
+        transcriptContext,
+      })
+      // A03 记录实际分类次数（run 级计数器；debug 行 = 证据面）
+      logForDebugging(
+        `[auto-mode] classifier verdict: ${classifierVerdict.outcome} (${classifierVerdict.reason}); total calls=${getHeadlessClassifierCallCount()}`,
+      )
+      // 仅明确 allow 可通过；deny/超时/异常/不可解析 → 拒绝（gate 站点在
+      // 工具执行前——deny 即目标工具零执行，结构性保证）。
+      if (classifierVerdict.outcome === 'allow') {
+        return { allowed: true }
+      }
+      return {
+        allowed: false,
+        reason: `auto classifier: ${classifierVerdict.reason}`,
+      }
+    }
+    // W4（0.1.156 候）：持久规则匹配前置腿（契约 §3——default 模式普通可
+    // 记忆 ask；命中窄规则 = 逐字参数自动放行；五值显式模式/分类器车道不触）。
+    if (verdict.ask && !autoDecide && options.permissionMode === undefined) {
+      const toolName = (tool as { name: string }).name
+      const matchedRule = await matchSavedRuleForCall({
+        toolName,
+        toolInput:
+          input !== null && typeof input === 'object' && !Array.isArray(input)
+            ? (input as Record<string, unknown>)
+            : {},
+        sessionId: getSessionEnv().getSessionId(),
+      })
+      if (matchedRule !== undefined) {
+        logForDebugging(
+          `[approval-rules] pre-leg match: ${matchedRule.rule_id} (${matchedRule.scope})`,
+        )
+        return { allowed: true }
+      }
+    }
+    // W-P40-5：原 :1847 ask 通道分支已前置提升至 auto 分类器分支之前
+    // （askRouting 单源）；W-P40-7：approval 通道分支体已原位提取至
+    // settleApprovalViaChannel（前置支 settle 与本分支共用单源结算——
+    // default 守卫零变，行为保真）。
+    if (verdict.ask && approvalChannel && !autoDecide) {
+      return await settleApprovalViaChannel()
     }
     if (verdict.ask && hasPromptRoute && !autoDecide) {
       // SDK prompt 路由：ask 决断 → structuredIO can_use_tool control_request
