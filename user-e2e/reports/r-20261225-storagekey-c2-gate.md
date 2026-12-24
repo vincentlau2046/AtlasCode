@@ -53,3 +53,9 @@ f4 抽验在役件时抓获（独立证据矩阵，全部隔离 HOME 实证）�
 - 预先存在界：≥0.1.179 实证（更早未测——0.1.152 proper-lockfile era 候溯）；**直验三层形公开面腿从未覆盖 tasks 写面=仪器清单缺口**（仪器册候选：storage-touching release 公开面腿须含 tasks create）。
 - severity 候判 HIGH（发布 CLI tasks 写面坏→Web carrier 任务写消费疑断；AtlasWeb 侧联合验证历代多用 dev build 未触——候溯证）。root-cause 派 Main（实现 lane）：bundle 内 tasks 写路径实证（storage_error 内因显文化）。
 - 段 L 0.1.180 决策随附：卡 2 本体零回归（缺陷预先存在），release 不因本发现被阻；**P1 rider 候卡**与段 L 并行呈 F4。
+
+## 九、§八 改判 · root-cause 定谳（Main 回执采认，2026-12-25）
+
+**根因=bun 打包对动态 require 不内联；破窗非版本区间而是探针布局条件**：messaging 惰性访问器 `createRequire(import.meta.url)('proper-lockfile')`（7ea9aa38 引入）bun 无法静态解析→原样保留于 bundle→**裸解包布局**（tar -x 无 node_modules）运行时 MODULE_NOT_FOUND→engine/tasks 列锁抛→D6 封闭吞成 bare storage_error；kernel 访问器静态可析已内联（trust 写✓解释）。f4 (c) 探针正系裸解包布局（tar -x 直跑）=**踩仪器册 0.5 既有条目自纠**——(a)(b) npm install 布局全版本健康。
+
+**改判三件**：①severity P1/HIGH → **低-卫生级**（npm install=文档消费布局全版本健康，carrier 零影响；裸解包非消费形）——P1 rider 框架消解，修形 A（messaging 访问器改静态 import 与 kernel 归一，实增量≈0）+B（ATLAS_DEBUG_STORAGE stderr 显文化）转卫生卡候 F4 改裁排期；②判定单 §八 HIGH 候判撤；③仪器册 0.5 定谳链接+0.8 注记修正（写面腿仍采，布局条件为主因）。
