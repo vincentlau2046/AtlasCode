@@ -1,0 +1,33 @@
+# Gate 判定单 · 存储键+CT2 卡 2（realpath 入键+getAutoMemBase canonical+迁移面②③+三代读链）——f4 复核线
+
+- 判定：**有条件采认——必改 1 件（窗锚统一）修形后放行段 L（0.1.180 候）**——2026-12-25 atlas-mainline-f4 gate 复核线
+- 对象：worktree `worktrees/storagekey-c2`（分支 worktree-storagekey-c2，基 13497ec9=0.1.179 在役 tip）；单提交 60d8c571（8 文件 +438/−52：kernel/engine git 双副本、memory/paths engine+TUI、tasksListCore、eslint 边、tests×2）
+- 工单：docs/2026-12-25-storagekey-ct2-ticket.md v1.0 @cbb5d653；勘察基座 @86e36a56
+
+## 一、全 diff 复核（对卡逐条）
+
+**CT2 本体修（双副本同改）**：findCanonicalGitRoot 双实现实勘（kernel/utils/git.ts 工厂形 LRU+engine/worktree/git.ts 函数形）——两副本同加 realpath 终结果解析（resolveCanonicalReal=memoize(realpathSync(resolveCanonicalRoot))，词法回落=不可解析保 0.1.180 前行为；**SECURITY backlink 双校验逐字保留**）；`findCanonicalGitRootLexical` 新导出（0.1.180 前词法形逐字节复现=gen2 读源，禁新消费）。**getAutoMemBase canonical 履行**（engine TODO :192 销项=「TODO: git 域迁移后恢复 canonical root」原文；TUI 侧本已 canonical 经 kernel CT2 形同源收敛）——memory/tasks 键同源化（同仓 worktree/别名入站共享目录，anthropics/claude-code#24382 同病同治）。**memory 三代读链（双副本同构）**：gen1 [canonical+单射]=当前写键→gen2 [字面+单射]（卡 1 era projectKeyDirName(root)）→gen3 [字面+lossy]（sanitizePath(root)=0.1.179 前形）——newest-first 有界禁递归、写恒当前键、只读判定副作用零。**tasks ③**：resolveTaskListReadKey 两代读键选择（realpath 键→词法 canonical 键逐字节复现；窗 30 天锚 2026-12-27T00:00Z=卡 2 发布锚；判据腿独立）接线 tasksListCore list 读面；listRead 零 kernel import 红线保持（seam 落 cli handler 层）。**getTaskPath/快照读侧 UUID 族零变**（0.1.154 落钉承接）。
+
+## 二、候裁三项（Main 随报，f4 裁定）
+
+(a) **eslint 边两条采认**：memory/paths→engine/worktree/git（B 波 git 依赖断开的 scoped override=本卡冻结面明令）+tasksListCore→engine/tasks/tasks（taskSnapshot 先例同型）。(b) **卡 1 腿「恒等键直名零变」改形采认**：卡 2 canonical 后该语义仅非 git projectRoot 成立（git 仓成员键同源化到仓根=预期键变 gen2 兜底）——测试腿改形+注记随档。(c) **project-config 店面（getProjectConfig 键）=另案登记采认**：CT2 后仅 symlink 用户键变（正常路径 realpath≡词法零变）；trust 侧 0.1.161 realpath 等价命中兜底；config 内容=lastSessionId/costs 低值自愈数据——不入卡 2 补腿，候办池登记低优先级候选（存储键家族附注）。
+
+## 三、四件套
+
+1. tsc rc0。2. lint 3 红=基线精确。3. 定向 57/57（卡 2 新套 12+memory-paths 45——RED 先行=导出面缺席）；回归 153 GREEN（卡 1 判据族+wp40w6/wpce2 tasks+projectReadonlyCommands W48 F2 T 系）。4. 全量 unit --isolate **6287 pass / 2 fail=G-1+G-3 基线签名精确**——零卡 2 引入。
+
+## 四、独立活体（gate 自跑，worktree 现建件 dist/cli.js 隔离 HOME）
+
+| 腿 | 实测 |
+|---|---|
+| **CT0 发现 1 销项（双向）** | realpath ws（git 仓）create→**别名 symlink 入站 list 见同列**（1 task 'CT2 probe2'）；反向 alias create→realpath list 见同列（2 tasks）——键推导双 cwd 同源直证（resolveProjectConfigKey/findCanonicalGitRoot 双 alias≡realpath bun -e 逐字） |
+| 键推导同源 | alias/realpath 双入站 resolveProjectConfigKey 均=`/tmp/w48c2svc/realws`（trust 身份=列键身份收敛） |
+| 探针注记 | tasks create 需 `--expected-revision`；list 面 trust 同门（W47 L1 既证）——grant 经 `permissions trust grant --workspace-id + --expected-revision + --operation-id`（status 面取 id） |
+
+## 五、必改（1 件，修形后 f4 复验放行段 L）
+
+**memory 链级窗锚统一刷至卡 2 发布锚**：现值 `AUTO_MEM_MIGRATION_ANCHOR_MS=2026-12-26T00:00Z`（卡 1 值承接，双副本）vs tasks ③ `TASKS_MIGRATION_ANCHOR_MS=2026-12-27T00:00Z`（卡 2 发布锚）——**登记 1 终裁「每卡发布刷新全链回退有效期」的字面履行要求卡 2 发布刷新 memory 链锚**；现形注记已称「最新卡锚语义」而值未随（字形-实码 gap）。修形=双副本锚值→`2026-12-27T00:00Z`（与 tasks ③ 一致）+注记对齐；窗组合腿随验（卡 2 窗内 gen3 lossy 末链在场）。
+
+## 六、结论
+
+有条件采认：必改 1（§五，双副本单行×2+窗组合腿随验）修形→f4 复验→放行段 L 0.1.180 候（合入面=修形后 tip，段 L 前 fetch 核对 tip SHA；更锚约定有效）；锁配对行随记→**候办池清**（三卡全闭：colorize-d4/存储键卡 1/卡 2）；worktree storagekey-c2 保留候段 L 后清理授权；project-config 另案登记随候办池附注。
