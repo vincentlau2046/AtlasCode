@@ -4,6 +4,16 @@
 启动时抓取本文件缓存展示，见 `src/tui/utils/releaseNotes.ts`）。
 版本纪律：`0.1.x` 内自主递增，跨 `0.2`/`1.0` 需产品裁定。
 
+## v0.1.172（2026-12-24）
+
+**W45-CB：CB0 执行记录 session_id 补齐 + D6 勘误落节**（工单 v1.0 双签（预审放行零必改）+ gate 采认 @c6c97fac 放行段 L；0.1.172 候→现版）。
+
+- **CB0-2 执行记录 session_id 最小 diff 补齐**：`TaskExecutionRecord` + `BindTaskExecutionRequest` additive optional `session_id`（落盘时补形）；print.ts bind 站点捕获；投影携带 session_id——**投影时注入否决**（查询异进程不得以注入值归属=误归属防线）；跨进程 session_id MATCH-event 活体直证。
+- **§8 D6 勘误节**：CE2 schema §5 rc 形订正引用（e4512ba6——四形全 rc0 stdout JSON 分立态/trust 两形分立）+ 消费判据钉形；**冻结段零改写**。
+- **§9 additive 登记**：schema 增补面记录（v1 additive 契约测试 CB0-T01~T07 新正典号防漂移）。
+
+**破坏性变化**：无——additive optional 全零影响旧消费者。
+
 ## v0.1.171（2026-12-24）
 
 **W44-CS：独立设置中心 AtlasCode 配套**（工单 v1.1 @612043ea 双签（F4 对树仲裁销预审必改 1）+ gate 采认 @2ac3a241（必改两族修形复验闭：三锁七键 canonical + 探针新名对表）放行段 L；0.1.171 候→现版）。
