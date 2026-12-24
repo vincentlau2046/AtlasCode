@@ -27,6 +27,8 @@
 import type { UUID } from 'crypto'
 import { randomUUID } from 'crypto'
 import { getIsNonInteractiveSession, getSessionId } from '../../../bootstrap'
+import { emitRunEventTransition } from './runEvents'
+import type { RunEvent } from './runEvents'
 
 // 旧仓 types/tools.ts `export type SdkWorkflowProgress = any` 退化型 →
 // 本地最小面（delta 登记：any 语义保真去 lint 禁 any；producer 域裁后无消费）
@@ -152,6 +154,9 @@ export type SdkEvent =
   | TaskSnapshotEvent
   | TaskExecutionEvent
   | TaskExecutionResultEvent
+  // W46-CR CR0：run_event 事件（--run-events-version 1 opt-in；构造面 =
+  // runEvents.emitRunEventTransition，信封层 session_id/uuid 附加同族）
+  | RunEvent
 
 const MAX_QUEUE_SIZE = 1000
 const queue: SdkEvent[] = []
@@ -213,6 +218,13 @@ export function emitTaskTerminatedSdk(
     summary: opts?.summary ?? '',
     usage: opts?.usage,
   })
+  // W46-CR CR0（--run-events-version 1 opt-in）：run_event 终态迁移沿——
+  // registerTask running 沿的对称 bookend（5 终态站点同收口于此单点）。门在
+  // runEvents 模块（disabled 零构造）；映射缺席 = 无 running 观测 = 禁发射
+  //（诚实边界——禁伪造 started_at/kind）。output_file 永不入 run_event
+  //（CR0 脱敏面——路径出现即 fail）。
+  const runEvent = emitRunEventTransition({ taskId, status })
+  if (runEvent !== undefined) enqueueSdkEvent(runEvent)
 }
 
 /** 测试面：清空模块级队列（单进程连跑泄漏守卫；对称复位先例同型）。 */

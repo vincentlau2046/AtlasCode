@@ -1241,6 +1241,11 @@ export {
   setTaskExecutionEventsEnabled,
 } from './tasks'
 
+// W46-CR CR0：run_event 发射门门面（--run-events-version 1 opt-in；
+// print.ts headless 启动期消费——SDD §CR0 锚 96eb0cad。runEvents 本体在
+// coordinator/tasks 域，经 coordinator 门面出）
+export { setRunEventsEnabled } from './coordinator'
+
 // §8.56 S-D2：agent teams / swarms 总开关（messaging 域内文件，经域门面出）
 export { isAgentSwarmsEnabled } from './messaging'
 

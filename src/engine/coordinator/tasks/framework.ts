@@ -39,6 +39,7 @@ import {
 } from '../../../task'
 import { enqueueTaskNotification } from './notification'
 import { enqueueSdkEvent } from './sdkEventQueue'
+import { emitRunEventTransition } from './runEvents'
 import type { LocalAgentTaskState } from './localAgentTask'
 import type { TaskState } from './types'
 import {
@@ -148,6 +149,18 @@ export function registerTask(task: TaskState, setAppState: SetAppState): void {
         : undefined,
     prompt: 'prompt' in task ? (task.prompt as string) : undefined,
   })
+
+  // W46-CR CR0（--run-events-version 1 opt-in）：run_event running 迁移沿。
+  // 门在 runEvents 模块（disabled 零构造零副作用——TUI 面零改动）；kind 由
+  // 内部 task.type 显式映射（local_bash→shell，其余→agent；workflow 保留枚举
+  // 位无生产端——SDD 封闭枚举）。终态沿挂 emitTaskTerminatedSdk（对称 bookend）。
+  const runEvent = emitRunEventTransition({
+    taskId: task.id,
+    status: 'running',
+    kind: task.type === 'local_bash' ? 'shell' : 'agent',
+    description: task.description,
+  })
+  if (runEvent !== undefined) enqueueSdkEvent(runEvent)
 }
 
 /**
