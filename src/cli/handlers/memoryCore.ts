@@ -303,6 +303,15 @@ export async function runMemory(
     return { ok: true, receipt: { v: 1, items } }
   }
 
+  // trust-gate（四轮 F1：授权先于一切目标态探测——validateMemoryRelPath 的
+  // realpath/lstat 对未信任调用方=路径形状 oracle；与 pre-fast-path/锁内
+  // 复核三重 belt&suspenders，读面廉价。变更族限定——list/get 读面不设门
+  // 同 tasksWriteCore 先例）
+  if (args.scope === 'project' && args.verb !== 'get') {
+    const gate = checkTrustGate(args.cwd ?? process.cwd(), deps)
+    if (gate !== null) return { ok: false, code: gate }
+  }
+
   const rel = args.path ?? ''
   const invalid = validateMemoryRelPath(rel, root)
   if (invalid !== null) return { ok: false, code: invalid }

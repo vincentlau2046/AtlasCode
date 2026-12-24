@@ -65,10 +65,17 @@ function sanitizePreview(command: string): string {
     '$1$2$3[redacted]',
   )
   s = s.replace(/\b(bearer\s+)(\S+)/gi, '$1[redacted]') // 无 Authorization: 前缀的裸 Bearer
-  s = s.replace(/(authorization\s*[=:]\s*)("[^"]*"|'[^']*'|\S+)/gi, '$1[redacted]') // 残余 opaque 值（引号形整体吞）
-  // 凭证旗标（含 X-Api-Key 头形；单双引号值整体吞）
+  // 残余 opaque 值（引号形含转义整体吞）
+  s = s.replace(/(authorization\s*[=:]\s*)("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\S+)/gi, '$1[redacted]')
+  // 凭证旗标（含 X-Api-Key 头形；单双引号值含转义整体吞）
   s = s.replace(
-    /((?:--?|\b)(?:x-)?api[-_]?key|token|password|passwd|secret|credentials?)((?:\s*[=:]\s*)|\s+)("[^"]*"|'[^']*'|\S+)/gi,
+    /((?:--?|\b)(?:x-)?api[-_]?key|token|password|passwd|secret|credentials?)((?:\s*[=:]\s*)|\s+)("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\S+)/gi,
+    '$1$2[redacted]',
+  )
+  // fail-closed（四轮 F2 parser-differential）：未闭合引号的凭证值 → 自旗标起
+  // 截尾全吞（残余正文不外泄）
+  s = s.replace(
+    /((?:--?|\b)(?:x-)?api[-_]?key|token|password|passwd|secret|credentials?|authorization)((?:\s*[=:]\s*)|\s+)("[^"]*|'[^']*)$/gi,
     '$1$2[redacted]',
   )
   if (s.length > PREVIEW_MAX_CHARS) s = s.slice(0, PREVIEW_MAX_CHARS)

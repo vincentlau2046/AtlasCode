@@ -375,6 +375,22 @@ describe('CX0d memory', () => {
     if (!o.ok) expect(o.code).toBe('scope_denied') // 非 revision_conflict——不泄存在性
     expect(readFileSync(join(root, 'e.md'), 'utf8')).toBe('exists\n') // 零触碰
   })
+  test('CX0-T45 安全四轮 F1：未信任 create 覆逃逸 symlink 路径 → scope_denied（授权先于路径形状探测）', async () => {
+    const { ws, cfg } = makeMemFixture()
+    const root = join(makeDir('pmem-t45'), 'memory')
+    mkdirSync(root, { recursive: true })
+    const outside = makeDir('outside-t45')
+    writeFileSync(join(outside, 'evil.md'), 'x\n')
+    symlinkSync(join(outside, 'evil.md'), join(root, 'esc.md'))
+    const trustFile = join(makeDir('trust-mem-t45'), 'config.json')
+    writeFileSync(trustFile, '{}')
+    const o = await runMemory(
+      { verb: 'create', scope: 'project', path: 'esc.md', cwd: ws },
+      { configHome: cfg, readStdin: async () => JSON.stringify({ content: FM_MEM, expected_revision: null, confirmed: true }), file: trustFile, memoryRootOverride: root },
+    )
+    expect(o.ok).toBe(false)
+    if (!o.ok) expect(o.code).toBe('scope_denied') // 非 path_escape——路径形状不泄
+  })
   test('CX0-T33 安全修形 F2：project create 信任腿 → 成功写盘回读（trust fixture 注入 file）', async () => {
     const { ws, cfg } = makeMemFixture()
     const root = join(makeDir('pmem-t33'), 'memory')
@@ -578,6 +594,21 @@ describe('CX0e hooks 投影（settings 合并 + 纯谓词）', () => {
       const pv = o.receipt.items[0]!.command_preview
       expect(pv).not.toContain('quoted secret')
       expect(pv).not.toContain('sq key')
+    }
+  })
+  test('CX0-T40c 安全四轮 F2：转义引号值吞 + 未闭合引号 fail-closed 截尾零残留', async () => {
+    const cfg = makeDir('cfg-hook-redact4')
+    const ws = makeDir('ws-hook-redact4')
+    writeFileSync(join(cfg, 'settings.json'), JSON.stringify({
+      hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: "curl --token 'a\\'b x' --header \"Authorization: Basic a\\'b\" upload --token 'unclosed" }] }] },
+    }))
+    const o = await runHooks({ cwd: ws }, { configHome: cfg })
+    expect(o.ok).toBe(true)
+    if (o.ok) {
+      const pv = o.receipt.items[0]!.command_preview
+      expect(pv).not.toContain("a\\'b")
+      expect(pv).not.toContain('unclosed')
+      expect(pv).toContain('[redacted]')
     }
   })
   test('CX0-T42 安全二轮 F2：skills 扫描根本身 symlink → 拒扫（fail-closed 零入册）', async () => {
