@@ -4,6 +4,18 @@
 启动时抓取本文件缓存展示，见 `src/tui/utils/releaseNotes.ts`）。
 版本纪律：`0.1.x` 内自主递增，跨 `0.2`/`1.0` 需产品裁定。
 
+## v0.1.175（2026-12-24）
+
+**W47-CD 安全二轮修形收口版**（gate 判定单 §七 @96d26bf6 增量采认；v0.1.174 发布面漂移——合入后安全修形 22f17f4c 未及入版，本版即安全收口，0.1.174 随即 deprecate）。
+
+- **checkpoint restore 规范包含双查**：词法+realpath（symlink 穿出工作区拒；rm/write 走 canon 关 verify/use 缝）。
+- **capture/record 有界读**：stat 门+cap+1 读，'oversize' 哨兵零超限字节保留。
+- **turn 句柄制**：嵌套/交叠批次 fail-closed 拒绝，end 仅收口匹配句柄。
+- **changes list**：`-c core.fsmonitor=false`（仓配置代码零执行）。
+- 新腿 CD1b-T13~T17 + CD2-T08（定向 34/34；全量 fail 集=基线 5 精确吻合）。
+
+**破坏性变化**：无——纯安全加固面。
+
 ## v0.1.174（2026-12-24）
 
 **W47-CD：文件预览臂决策期绑定 + 检查点子系统 + changes list**（工单 v1.0 @1dcffe04 双签（预审放行零必改+登记 2）+ gate 采认 @0f016206（LA/LB 独立活体——LB 决策期重哈希 fail-closed 两域逐字节直证）放行段 L；0.1.174 候→现版）。
