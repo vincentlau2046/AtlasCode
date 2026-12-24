@@ -50,9 +50,9 @@ function makeWs(): string {
   return mkdtempSync(join(workRoot, 'ws-'))
 }
 
-/** 每 turn 生命周期守卫：test 结束强制收口防跨测试泄漏。 */
-function withTurn<T>(fn: () => T): T {
-  beginCheckpointTurn({ turnId: `t-${Math.random()}`, sessionId: 's-test' })
+/** 每 turn 生命周期守卫：ws 注入（path_rel 基准 = 工作区 realpath）+ 收口防泄漏。 */
+function withTurn<T>(ws: string, fn: () => T): T {
+  beginCheckpointTurn({ turnId: `t-${Math.random()}`, sessionId: 's-test', cwd: ws, rootDir: workRoot })
   try {
     return fn()
   } finally {
@@ -65,11 +65,11 @@ describe('CD1b 检查点写入面（manifest + preimage + 权限位）', () => {
     const ws = makeWs()
     const f = join(ws, 'app.ts')
     writeFileSync(f, 'v0\n')
-    withTurn(() => {
+    withTurn(ws, () => {
       const pre = captureCheckpointPreimage(f)
       expect(pre.preSha256).toBe(shaBytes('v0\n'))
       writeFileSync(f, 'v1\n')
-      recordCheckpointWrite(f)
+      recordCheckpointWrite(f, pre)
     })
     const manifests = listCheckpointManifests(ws, workRoot)
     expect(manifests).toHaveLength(1)
@@ -95,11 +95,11 @@ describe('CD1b 检查点写入面（manifest + preimage + 权限位）', () => {
   test('CD1b-T02 新建文件（pre absent）记录 + 目录 0700 / 文件 0600', () => {
     const ws = makeWs()
     const f = join(ws, 'created.ts')
-    withTurn(() => {
+    withTurn(ws, () => {
       const pre = captureCheckpointPreimage(f)
       expect(pre.preSha256).toBe('absent')
       writeFileSync(f, 'created bytes\n')
-      recordCheckpointWrite(f)
+      recordCheckpointWrite(f, pre)
     })
     const cpDir = getCheckpointDirForCwd(ws, workRoot)
     // 目录 0700
@@ -112,7 +112,9 @@ describe('CD1b 检查点写入面（manifest + preimage + 权限位）', () => {
       if (statSync(p).isFile()) files.push(p)
       else for (const inner of readdirSync(p)) files.push(join(p, inner))
     }
-    expect(files.length).toBeGreaterThanOrEqual(2)
+    // pre absent（新建文件）→ 本 turn 仅 manifest 一个文件（preimage 面由
+    // T01 覆盖 0600）；manifest 自身 0600
+    expect(files.length).toBe(1)
     for (const fp of files) {
       expect(statSync(fp).mode & 0o777).toBe(0o600)
     }
@@ -123,11 +125,11 @@ describe('CD1b 检查点写入面（manifest + preimage + 权限位）', () => {
   test('CD1b-T03 单文件超 1MiB → item skipped + checkpoint_cap_exceeded + complete:false', () => {
     const ws = makeWs()
     const f = join(ws, 'big.bin')
-    withTurn(() => {
-      captureCheckpointPreimage(f) // absent
+    withTurn(ws, () => {
+      const pre = captureCheckpointPreimage(f) // absent
       const big = Buffer.alloc(CHECKPOINT_FILE_MAX_BYTES + 1, 0x61)
       writeFileSync(f, big)
-      recordCheckpointWrite(f)
+      recordCheckpointWrite(f, pre)
     })
     const m = listCheckpointManifests(ws, workRoot)[0]!
     expect(m.complete).toBe(false)
@@ -139,12 +141,12 @@ describe('CD1b 检查点写入面（manifest + preimage + 权限位）', () => {
 
   test('CD1b-T04 超 200 文件/turn → 溢出项 skipped（写入继续不崩）', () => {
     const ws = makeWs()
-    withTurn(() => {
+    withTurn(ws, () => {
       for (let i = 0; i < CHECKPOINT_FILES_PER_TURN + 3; i++) {
         const f = join(ws, `f${i}.txt`)
-        captureCheckpointPreimage(f)
+        const pre = captureCheckpointPreimage(f)
         writeFileSync(f, `c${i}\n`)
-        recordCheckpointWrite(f)
+        recordCheckpointWrite(f, pre)
       }
     })
     const m = listCheckpointManifests(ws, workRoot)[0]!
@@ -160,15 +162,15 @@ describe('CD1b 检查点写入面（manifest + preimage + 权限位）', () => {
   test('CD1b-T05 manifest 逐 turn：两 turn 两 manifest（不合并）', () => {
     const ws = makeWs()
     const f = join(ws, 'x.ts')
-    withTurn(() => {
-      captureCheckpointPreimage(f)
+    withTurn(ws, () => {
+      const pre = captureCheckpointPreimage(f)
       writeFileSync(f, 'a\n')
-      recordCheckpointWrite(f)
+      recordCheckpointWrite(f, pre)
     })
-    withTurn(() => {
-      captureCheckpointPreimage(f)
+    withTurn(ws, () => {
+      const pre = captureCheckpointPreimage(f)
       writeFileSync(f, 'b\n')
-      recordCheckpointWrite(f)
+      recordCheckpointWrite(f, pre)
     })
     const manifests = listCheckpointManifests(ws, workRoot)
     expect(manifests).toHaveLength(2)
@@ -183,12 +185,12 @@ describe('CD1b 恢复面（preview + restore）', () => {
     const fConflict = join(ws, 'conflict.ts')
     const fMissing = join(ws, 'missing.ts')
     let checkpointId = ''
-    withTurn(() => {
+    withTurn(ws, () => {
       for (const f of [fClean, fConflict, fMissing]) {
         writeFileSync(f, 'seed\n')
-        captureCheckpointPreimage(f)
+        const pre = captureCheckpointPreimage(f)
         writeFileSync(f, 'tool wrote this\n')
-        recordCheckpointWrite(f)
+        recordCheckpointWrite(f, pre)
       }
       checkpointId = listCheckpointManifests(ws, workRoot)[0]!.checkpoint_id
     })
@@ -219,12 +221,12 @@ describe('CD1b 恢复面（preview + restore）', () => {
     const f1 = join(ws, 'a.ts')
     const f2 = join(ws, 'b.ts')
     let checkpointId = ''
-    withTurn(() => {
+    withTurn(ws, () => {
       for (const f of [f1, f2]) {
         writeFileSync(f, 'seed\n')
-        captureCheckpointPreimage(f)
+        const pre = captureCheckpointPreimage(f)
         writeFileSync(f, 'tool v1\n')
-        recordCheckpointWrite(f)
+        recordCheckpointWrite(f, pre)
       }
       checkpointId = listCheckpointManifests(ws, workRoot)[0]!.checkpoint_id
     })
@@ -258,10 +260,10 @@ describe('CD1b 恢复面（preview + restore）', () => {
     const ws = makeWs()
     const f = join(ws, 'created.ts')
     let checkpointId = ''
-    withTurn(() => {
-      captureCheckpointPreimage(f) // absent
+    withTurn(ws, () => {
+      const pre = captureCheckpointPreimage(f) // absent
       writeFileSync(f, 'created by tool\n')
-      recordCheckpointWrite(f)
+      recordCheckpointWrite(f, pre)
       checkpointId = listCheckpointManifests(ws, workRoot)[0]!.checkpoint_id
     })
     // ① 未确认（confirmed:false）→ skipped 零写
@@ -297,10 +299,10 @@ describe('CD1b 恢复面（preview + restore）', () => {
     const ws = makeWs()
     const f = join(ws, 'created2.ts')
     let checkpointId = ''
-    withTurn(() => {
-      captureCheckpointPreimage(f)
+    withTurn(ws, () => {
+      const pre = captureCheckpointPreimage(f)
       writeFileSync(f, 'tool bytes\n')
-      recordCheckpointWrite(f)
+      recordCheckpointWrite(f, pre)
       checkpointId = listCheckpointManifests(ws, workRoot)[0]!.checkpoint_id
     })
     writeFileSync(f, 'user touched it\n')
@@ -318,11 +320,11 @@ describe('CD1b 恢复面（preview + restore）', () => {
   test('CD1b-T10 路径逃逸拒绝：path_rel 越界（../）→ failed/path_escape，零触碰', () => {
     const ws = makeWs()
     let checkpointId = ''
-    withTurn(() => {
+    withTurn(ws, () => {
       const f = join(ws, 'inside.ts')
-      captureCheckpointPreimage(f)
+      const pre = captureCheckpointPreimage(f)
       writeFileSync(f, 'x\n')
-      recordCheckpointWrite(f)
+      recordCheckpointWrite(f, pre)
       checkpointId = listCheckpointManifests(ws, workRoot)[0]!.checkpoint_id
     })
     // 手工注入逃逸 item（伪造 manifest——恢复面必须结构性拒绝）
@@ -360,7 +362,7 @@ describe('CD1b 恢复面（preview + restore）', () => {
   test('CD1b-T11 恢复信任门：未信任工作区 → scope_denied（CLI 核同门）', async () => {
     const { runFilesCheckpoints } = await import('../../src/cli/handlers/filesCheckpointsCore')
     const ws = makeWs()
-    const outcome = await runFilesCheckpoints(['checkpoints', 'restore', '--checkpoint-id', '00000000-0000-4000-8000-000000000000'], {
+    const outcome = await runFilesCheckpoints(['checkpoints', 'restore', '--checkpoint-id', '00000000-0000-4000-8000-000000000000', '--json', '--version-contract', '1'], {
       cwd: ws,
       rootDir: workRoot,
       // trust deps 缺省 = 真实读——临时 ws 无信任记录 → scope_denied

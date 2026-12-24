@@ -183,6 +183,26 @@ async function binMain(): Promise<void> {
     await dispatchRunsCapabilities(argv.slice(1))
     return
   }
+  // W47-CD CD1b（工单 v1.0 @1dcffe04 §1；SDD §CD1b 三命令表）：`files
+  // checkpoints list|preview|restore` 早拦截（runs capabilities 同形——
+  // trust 同门 + engine 核单源；恢复永不 git 破坏性命令，grep 守卫锁定）。
+  if (argv[0] === 'files' && argv[1] === 'checkpoints') {
+    const { dispatchFilesCheckpoints } = await import(
+      '../cli/handlers/filesCheckpointsCli.js'
+    )
+    await dispatchFilesCheckpoints(argv.slice(1))
+    return
+  }
+  // W47-CD CD2（工单 §1；SDD §CD2）：`changes list` 早拦截（同形——只读
+  // git status --porcelain=v2 -z + GIT_OPTIONAL_LOCKS=0 零副作用；非 Git →
+  // D6 not_git_repo；source 封闭双值分立）。
+  if (argv[0] === 'changes' && argv[1] === 'list') {
+    const { dispatchChangesList } = await import(
+      '../cli/handlers/changesListCli.js'
+    )
+    await dispatchChangesList(argv.slice(1))
+    return
+  }
   // W-APPROVALRULES-1（0.1.156 候）：`permissions capabilities` 早拦截
   //（tasks snapshot 同形：先于 TUI 前向与 getCoreDependencies——契约红线
   //「查询只读：零会话创建/零规则库/零 MCP/hooks/推理/网络探测/零配置写入；
