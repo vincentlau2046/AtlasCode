@@ -4,6 +4,17 @@
 启动时抓取本文件缓存展示，见 `src/tui/utils/releaseNotes.ts`）。
 版本纪律：`0.1.x` 内自主递增，跨 `0.2`/`1.0` 需产品裁定。
 
+## v0.1.178（2026-12-24）
+
+**W48-CX 五/六轮加固 rider**（gate §十一/§十二 @9f1cf73d/@d53d4505 采认；折入面 9 件 tip 662f68b8 核对一致；0.1.178 候→现版）。
+
+- **读面设门**（重裁四理据：家族成例同门/内容通道 fail-closed/project 全门 user 全开无事故缝/Web trust 先行）——未信任 project list/get/create 全 scope_denied（活体）+user 双腿开放；T40d 不动点全尾零残。
+- **F1 不动点无界化**：T40e 五重引号全尾零残活体；T40 族闭合宣告（六轮迭代结构收敛）。
+- **F2 存在性 oracle 堵**：未信任 existing-path create → scope_denied 逐字。
+- 四件套 6251/5 基线精确（T21 fixture 减载生效）。
+
+**破坏性变化**：无——读面设门为安全收紧（未信任态拒绝面扩齐至家族成例）。
+
 ## v0.1.177（2026-12-24）
 
 **W48-CX §11 三轮加固 rider**（gate §十一 @ffb94cc5 采认；0.1.176 带三 minor 缺口——本版恢复「在役面=全采认面」不变量，0.1.176 随 deprecate）。
