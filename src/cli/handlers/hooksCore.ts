@@ -64,7 +64,10 @@ function sanitizePreview(command: string): string {
   // 未闭合引号逐重吞并，同形闭引号互扰消解）
   const failClosedRe =
     /((?:--?|\b)(?:x-)?api[-_]?key|token|password|passwd|secret|credentials?|authorization)((?:\s*[=:]\s*)|\s+)("[^"]*|'[^']*)$/gi
-  for (let i = 0; i < 4; i++) {
+  // 循环至不动点（六轮 F1：每次成功匹配吞并一个未闭合引号凭证值——被替换
+  // 面 [redacted] 不含引号/旗标 token，可匹配旗标集严格收缩必终止；无人工
+  // 次数界——>4 重未闭合引号同样全吞）
+  for (;;) {
     const before = s
     s = s.replace(failClosedRe, '$1$2[redacted]')
     if (s === before) break

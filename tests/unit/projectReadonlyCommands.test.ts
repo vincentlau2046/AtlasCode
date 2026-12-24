@@ -645,6 +645,21 @@ describe('CX0e hooks 投影（settings 合并 + 纯谓词）', () => {
       expect(pv).not.toContain('trailing')
     }
   })
+  test('CX0-T40e 安全六轮 F1：五重未闭合引号凭证值不动点全吞尾文零残留', async () => {
+    const cfg = makeDir('cfg-hook-redact6')
+    const ws = makeDir('ws-hook-redact6')
+    writeFileSync(join(cfg, 'settings.json'), JSON.stringify({
+      hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: "cmd --token 'u1 a1 --token 'u2 a2 --api-key 'u3 a3 --password 'u4 a4 --secret 'u5 a5 tail" }] }] },
+    }))
+    const o = await runHooks({ cwd: ws }, { configHome: cfg })
+    expect(o.ok).toBe(true)
+    if (o.ok) {
+      const pv = o.receipt.items[0]!.command_preview
+      for (const frag of ['u1', 'u2', 'u3', 'u4', 'u5', 'a1', 'a2', 'a3', 'a4', 'a5', 'tail']) {
+        expect(pv).not.toContain(frag)
+      }
+    }
+  })
   test('CX0-T42 安全二轮 F2：skills 扫描根本身 symlink → 拒扫（fail-closed 零入册）', async () => {
     const cfg = makeDir('cfg-skill-rootsym')
     const ws = makeDir('ws-skill-rootsym')
