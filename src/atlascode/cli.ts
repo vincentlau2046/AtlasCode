@@ -173,6 +173,16 @@ async function binMain(): Promise<void> {
     await dispatchTasksExecutions(argv.slice(1))
     return
   }
+  // W46-CR CR1（工单 v1.0 @b2114fb0 §1；SDD §CR1 锚 96eb0cad）：`runs
+  // capabilities` 早拦截（tasks executions 同形：先于 TUI 前向与组合根——
+  // 纯只读常量应答零副作用；七旗标 false 族=通过条件，诚实边界宪法⑥）。
+  if (argv[0] === 'runs' && argv[1] === 'capabilities') {
+    const { dispatchRunsCapabilities } = await import(
+      '../cli/handlers/runsCapabilitiesCli.js'
+    )
+    await dispatchRunsCapabilities(argv.slice(1))
+    return
+  }
   // W-APPROVALRULES-1（0.1.156 候）：`permissions capabilities` 早拦截
   //（tasks snapshot 同形：先于 TUI 前向与 getCoreDependencies——契约红线
   //「查询只读：零会话创建/零规则库/零 MCP/hooks/推理/网络探测/零配置写入；

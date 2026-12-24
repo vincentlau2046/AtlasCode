@@ -374,6 +374,12 @@ export interface HeadlessOptions {
   taskExecutionTaskId?: string
   taskExecutionExpectedRevision?: number
   taskExecutionTurnId?: string
+  // W46-CR CR0（工单 v1.0 @b2114fb0 §1；SDD §CR0 锚 96eb0cad）：
+  // --run-events-version 1 opt-in——run_event 事件发射门（要求 stream-json；
+  // 默认关闭 = 旧消费者流上零新行，CR-08 兼容面）。版本 ≠1 / 缺 stream-json =
+  // 启动期 exit 2（task-snapshot 同形 fail-fast）。flag 缺席 = undefined =
+  // 零行为变更。
+  runEventsVersion?: number
 }
 
 // 本地窄型（result wire 消息读面；writer 支类型自明，避免与 sdkTypes 循环）
@@ -865,7 +871,7 @@ export function getCanUseToolFn(
 
 // ── 控制请求分派（S-C4 handlers/* 前向接缝 + initialize 最小支）────
 
-function handleControlRequestLocal(
+export function handleControlRequestLocal(
   request: SDKControlRequest,
   structuredIO: StructuredIO,
   sessionId: string,
@@ -914,6 +920,19 @@ function handleControlRequestLocal(
           request.request.subtype,
         )}`,
       )
+      // W46-CR CR2（工单 v1.0 @b2114fb0 §1；SDD §CR2 锚 96eb0cad）：未知
+      // 子类型显式 error control_response（原 request_id 回带，mcp_set_servers
+      // 分支同形）——原 default 只 log 不响应 = 宿主挂死风险销项。流内响应
+      // 非进程退出（§5-③）；interrupt/回合停止语义不变（宿主停止 = abort/
+      // reapRider 进程组终止，非 control_request 车道）；stdin 行分发零改。
+      void structuredIO.write({
+        type: 'control_response',
+        response: {
+          subtype: 'error',
+          request_id: request.request_id,
+          error: 'unsupported_control_subtype',
+        },
+      })
   }
 }
 
@@ -1441,6 +1460,25 @@ export async function runHeadless(
       await import('../engine')
     setTaskSnapshotEventsEnabled(true)
     ensureTaskSnapshotEventSubscription()
+  }
+  // W46-CR CR0：--run-events-version 启动期校验（未知版本 / 缺 stream-json =
+  // 推理前 fail-fast exit 2；stderr 单行，stdout 零字节——task-snapshot 同形）。
+  // 开启 = runEvents 门置位（新 turn 语义：映射/序列复位，CR-07 独立序列）。
+  if (options.runEventsVersion !== undefined) {
+    if (options.runEventsVersion !== 1) {
+      process.stderr.write(
+        `Error: unsupported --run-events-version '${options.runEventsVersion}' (supported: 1)\n`,
+      )
+      process.exit(2)
+    }
+    if (options.outputFormat !== 'stream-json') {
+      process.stderr.write(
+        `Error: --run-events-version requires --output-format stream-json\n`,
+      )
+      process.exit(2)
+    }
+    const { setRunEventsEnabled } = await import('../engine')
+    setRunEventsEnabled(true)
   }
   // W-CE2-1（契约卡 v1.1 @bc493cb9 §〇 argv 冻结）：--task-execution-* 启动
   // 期校验 + 绑定即认领。五旗标配对/uuid 形（案 A 钉）/版本/stream-json =

@@ -308,6 +308,9 @@ export function buildHeadlessOptions(
     // runHeadless 启动期——taskExecutionLaunch 单源）
     taskExecutionVersion: options.taskExecutionVersion as
       HeadlessOptions['taskExecutionVersion'],
+    // W46-CR CR0：--run-events-version 透传（版本/流形校验在 runHeadless）
+    runEventsVersion: options.runEventsVersion as
+      HeadlessOptions['runEventsVersion'],
     taskExecutionId: options.taskExecutionId as
       HeadlessOptions['taskExecutionId'],
     taskExecutionTaskId: options.taskExecutionTaskId as
@@ -691,6 +694,14 @@ export function buildProgram(): CommanderCommand {
       Number,
     )
     .option('--task-execution-turn-id <uuid>', 'Turn id (uuid, host-generated, echoed verbatim)', String)
+    // W46-CR CR0（工单 v1.0 @b2114fb0 §1）：--run-events-version 1 opt-in
+    //（run_event 事件发射；要求 stream-json，默认关闭——旧消费者流上零新行，
+    // CR-08 兼容面。版本/stream-json 校验在 runHeadless 启动期 fail-fast）。
+    .option(
+      '--run-events-version <version>',
+      'Emit run_event lifecycle events for in-process background tasks (only works with --output-format=stream-json)',
+      Number,
+    )
     .addOption(
       new Option('--enable-auth-status', 'Enable auth status messages in SDK mode')
         .default(false)
