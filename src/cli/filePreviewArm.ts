@@ -24,7 +24,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
 import { basename, isAbsolute, relative, resolve, sep } from 'node:path'
 
-import { applyEditToFile, getPatchForEdit } from '../engine/tools/files/fileEditUtils'
+import { computeEditReplacement } from '../engine/tools/files/fileEditUtils'
 
 /** 文件 ≤256 KiB 才可为 complete（SDD §CD0a 冻结值）。 */
 export const FILE_PREVIEW_MAX_BYTES = 256 * 1024
@@ -33,12 +33,18 @@ export const FILE_PREVIEW_MAX_BYTES = 256 * 1024
  * = 批准未见全文，禁；哈希在即 complete，可见性降级不影响绑定面）。 */
 export const FILE_PREVIEW_DIFF_MAX_BYTES = 128 * 1024
 
+/** 安全审查 finding-3 修形：pre-image 读上限（stat 前置门——超限不整读，
+ * content_state='unavailable' fail-closed；CAS 绑定对超大现存文件亦无意义
+ * ——决策期重哈希同样会读它）。 */
+export const FILE_PREVIEW_PREIMAGE_MAX_BYTES = 8 * 1024 * 1024
+
 export type FilePreviewArm = {
   v: 1
   operation: 'write' | 'edit'
   /** 工作区相对 POSIX 路径（无前导 /、无 ..；逃逸 = 臂整弃）。 */
   path_display: string
-  /** 目标现存文件 sha256（64hex 小写）；不存在 = 'absent'（哨兵，非哈希值域）。 */
+  /** 目标现存文件 sha256（64hex 小写）；不存在 = 'absent'（哨兵，非哈希值域）；
+   * pre-image 超读限 = 'unavailable'（仅 unavailable 态——该态不产生绑定）。 */
   pre_sha256: string
   content_state: 'complete' | 'too_large' | 'sensitive' | 'unavailable'
   /** 仅 complete 态在：post 内容 UTF-8 投影哈希。 */
@@ -134,14 +140,34 @@ export function buildFilePreviewArm(
     }
   }
 
+  // 安全审查 finding-3 修形：pre-image stat 前置门（超限不整读——unavailable
+  // fail-closed，禁无界分配）
+  try {
+    const preStat = statSync(abs)
+    if (preStat.size > FILE_PREVIEW_PREIMAGE_MAX_BYTES) {
+      return {
+        v: 1,
+        operation: toolName === 'Write' ? 'write' : 'edit',
+        path_display: pathDisplay,
+        pre_sha256: 'unavailable',
+        content_state: 'unavailable',
+      }
+    }
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException)?.code !== 'ENOENT') return undefined
+  }
+
   let postContent: string
   if (toolName === 'Write') {
     const content = input?.['content']
     if (typeof content !== 'string') return undefined
     postContent = content
   } else {
-    // Edit：post 内容 = 引擎纯替换函数（与 fileEditTool 同一实现——停止
-    // 条件 2「第二套编辑逻辑」红线）。old_string 缺失/文件不可读 = 臂整弃。
+    // Edit：post 内容 = 引擎替换计算单源 computeEditReplacement（与
+    // fileEditTool.call 同一 findActualString → preserveQuoteStyle →
+    // getPatchForEdit 序——预览与执行 byte-for-byte 同一内容，停止条件 2
+    // 「第二套编辑逻辑」红线 + 安全审查 finding-2 修形）。替换不可达
+    //（findActualString 落空）= 臂整弃。
     const oldString = input?.['old_string']
     const newString = input?.['new_string']
     if (typeof oldString !== 'string' || typeof newString !== 'string') return undefined
@@ -152,7 +178,18 @@ export function buildFilePreviewArm(
       return undefined
     }
     const replaceAll = input?.['replace_all'] === true
-    postContent = applyEditToFile(original, oldString, newString, replaceAll)
+    try {
+      postContent = computeEditReplacement({
+        filePath: pathDisplay,
+        fileContents: original,
+        oldString,
+        newString,
+        replaceAll,
+      }).updatedFile
+    } catch {
+      // 无实际替换（'String not found' 等）→ 臂整弃（禁 no-op complete 臂）
+      return undefined
+    }
   }
 
   const postBytes = Buffer.from(postContent, 'utf8')
@@ -169,13 +206,15 @@ export function buildFilePreviewArm(
     return { ...base, content_state: 'too_large' }
   }
 
-  // diff（可选 ≤128KiB）：二进制省略；超限省略；生成失败不阻断臂
+  // diff（可选 ≤128KiB）：二进制省略；超限省略；**生成异常 → unavailable
+  //（安全审查 finding-1 修形——fail-open 缝禁：预览构造失败不得降级为无
+  // diff 的 complete 臂）**
   let diff: string | undefined
   if (!binary) {
     try {
       const oldText =
         base.pre_sha256 === 'absent' ? '' : readTextOrThrow(abs)
-      const patch = getPatchForEdit({
+      const patch = computeEditReplacement({
         filePath: pathDisplay,
         fileContents: oldText,
         oldString: oldText,
@@ -187,7 +226,11 @@ export function buildFilePreviewArm(
         diff = text
       }
     } catch {
-      diff = undefined
+      // 预览构造失败 = 可见性不可保证 → fail-closed（approved 经通用门映射 deny）
+      return {
+        ...base,
+        content_state: 'unavailable',
+      }
     }
   }
 
