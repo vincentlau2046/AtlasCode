@@ -15,6 +15,7 @@
  *   POSIX，Windows 路径归 engine 波）；expandPath 的 windows 分支保留判形不转换。
  * ③ sanitizePath 长路径哈希：Bun.hash 优先，Node 兜底 djb2（shared/hash.ts 单一事实源）。
  */
+import { createHash } from 'crypto'
 import { homedir } from 'os'
 import { isAbsolute, resolve } from 'path'
 import { djb2Hash } from './hash'
@@ -94,4 +95,26 @@ export function sanitizePath(name: string): string {
   const hash =
     typeof Bun !== 'undefined' ? Bun.hash(name).toString(36) : simpleHash(name)
   return `${sanitized.slice(0, MAX_SANITIZED_LENGTH)}-${hash}`
+}
+
+/**
+ * 项目键目录名双命名空间（taskListDirName 同构移植——存储键单射化卡 1，
+ * 工单 @cbb5d653）：sanitizePath 恒等 → 直名（存量恒等键零变）；非恒等 →
+ * `-h` + sha256(键)[:24]（与 tasks 先例 tasks.ts:366 逐构件同构，差仅
+ * sanitize 字符集）。
+ *
+ * 零交结构性保证：memory 直名 charset [^a-zA-Z0-9] 禁含 `-` → 直名永不以
+ * `-h` 起头，与哈希空间零交（强于 tasks 先例——其直名可含 -/_）。两空间
+ * 相互单射：碰撞对 /w/a-b 与 /w/a_b 异映销账（W48 §十二 F2）。
+ *
+ * 恒等判别含长度分支：>MAX_SANITIZED_LENGTH 的纯字母数字键 sanitize 截断
+ * ≠ 键 → 落哈希形（27 字符），故直名恒 ≤200 < 255 文件系界；旧超长哈希
+ * 后缀分支裁除（被双命名空间覆盖，F4 采认①）。
+ */
+export function projectKeyDirName(key: string): string {
+  const safe = sanitizePath(key)
+  if (safe === key) {
+    return safe
+  }
+  return `-h${createHash('sha256').update(key).digest('hex').slice(0, 24)}`
 }

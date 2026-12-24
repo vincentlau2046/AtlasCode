@@ -155,6 +155,7 @@ export {
   expandPath,
   containsPathTraversal,
   sanitizePath,
+  projectKeyDirName,
   MAX_SANITIZED_LENGTH,
 } from "./path"
 export { containsVulnerableUncPath } from "./unc"

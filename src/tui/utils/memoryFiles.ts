@@ -45,7 +45,7 @@ import picomatch from 'picomatch'
 import { getOriginalCwd } from 'src/bootstrap'
 import { getAdditionalDirectoriesForClaudeMd } from 'src/tui/bootstrapState.js'
 import { truncateEntrypointContent } from '../memdir/memdir.js'
-import { getAutoMemEntrypoint, isAutoMemoryEnabled } from '../memdir/paths.js'
+import { getAutoMemEntrypointReadPath, isAutoMemoryEnabled } from '../memdir/paths.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import {
   getCurrentProjectConfig,
@@ -966,9 +966,11 @@ export const getMemoryFiles = memoize(
     }
 
     // Memdir entrypoint (memory.md) - only if feature is on and file exists
+    // 迁移面①（@cbb5d653）：内容注入读径走过渡读回退（新键缺席+窗内旧键
+    // 在场→读得旧内容）；提示文本/写面 getAutoMemEntrypoint 恒新键不变。
     if (isAutoMemoryEnabled()) {
       const { info: memdirEntry } = await safelyReadMemoryFileAsync(
-        getAutoMemEntrypoint(),
+        getAutoMemEntrypointReadPath(),
         'AutoMem',
       )
       if (memdirEntry) {

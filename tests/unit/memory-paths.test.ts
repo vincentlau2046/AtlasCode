@@ -5,6 +5,10 @@
  * 无网络/无真实磁盘/无 PTY。
  */
 import { describe, test, expect, afterEach } from "bun:test"
+import { mkdtempSync, mkdirSync, rmSync, readdirSync, writeFileSync, readFileSync } from "fs"
+import { tmpdir } from "os"
+import { join } from "path"
+import { createHash } from "crypto"
 import {
   isAutoMemoryEnabled,
   isExtractModeActive,
@@ -15,6 +19,12 @@ import {
   getAutoMemPath,
   getAutoMemEntrypoint,
   isAutoMemPath,
+  projectKeyDirName,
+  getAutoMemLegacyDirName,
+  resolveAutoMemReadDir,
+  getAutoMemEntrypointReadPath,
+  AUTO_MEM_MIGRATION_WINDOW_MS,
+  AUTO_MEM_MIGRATION_ANCHOR_MS,
 } from "../../src/memory"
 
 const ENV_KEYS = [
@@ -208,5 +218,171 @@ describe("isAutoMemPath", () => {
     process.env.ATLAS_COWORK_MEMORY_PATH_OVERRIDE = "/cowork/mem"
     // /cowork/mem/../etc 应归一化后不在 /cowork/mem/ 内
     expect(isAutoMemPath("/cowork/mem/../etc/passwd", "/any")).toBe(false)
+  })
+})
+
+// ===========================================================================
+// 存储键单射化卡 1（工单 @cbb5d653）：双命名空间 + 迁移面①过渡读回退
+// ===========================================================================
+
+describe("projectKeyDirName 双命名空间（taskListDirName 同构）", () => {
+  test("恒等键直名零变：纯字母数字键 → 直名（0.1.179 前 sanitizePath 同值）", () => {
+    expect(projectKeyDirName("myproject")).toBe("myproject")
+    expect(projectKeyDirName("MyProject2")).toBe("MyProject2")
+    expect(projectKeyDirName("a".repeat(200))).toBe("a".repeat(200))
+  })
+
+  test("碰撞对异映：/w/a-b 与 /w/a_b 异映（lossy 非单射销账）", () => {
+    const a = projectKeyDirName("/w/a-b")
+    const b = projectKeyDirName("/w/a_b")
+    expect(a).not.toBe(b)
+    expect(a).not.toBe(b)
+    expect(a.startsWith("-h")).toBe(true)
+    expect(b.startsWith("-h")).toBe(true)
+  })
+
+  test("哈希形构件同构：-h + sha256(键)[:24]", () => {
+    for (const key of ["/w/a-b", "/home/user/my project", "/tmp/x.y/z"]) {
+      const expectHash = createHash("sha256").update(key).digest("hex").slice(0, 24)
+      expect(projectKeyDirName(key)).toBe(`-h${expectHash}`)
+    }
+  })
+
+  test("零交结构性保证：直名纯字母数字，永不以 -h 起头（memory charset 强于 tasks 先例）", () => {
+    for (const k of ["abc", "ABC123", "a".repeat(200), "9"]) {
+      const d = projectKeyDirName(k)
+      expect(d.startsWith("-h")).toBe(false)
+      expect(/^[a-zA-Z0-9]+$/.test(d)).toBe(true)
+    }
+    // 直名与哈希名空间零交：任意直名 ≠ 任意 -h 形（前缀判别足够）
+    expect(projectKeyDirName("h")).not.toMatch(/^-h/)
+  })
+
+  test("255 边界：恒等直名 ≤200 < 255；>200 纯字母数字键截断非恒等 → 哈希形 27 字符", () => {
+    const k200 = "a".repeat(200)
+    expect(projectKeyDirName(k200).length).toBeLessThanOrEqual(255)
+    const k201 = "a".repeat(201)
+    const d201 = projectKeyDirName(k201)
+    expect(d201).not.toBe(k201)
+    // `-h`（2）+ sha256 前 24 hex = 26 字符
+    expect(d201.length).toBe(26)
+    expect(d201.startsWith("-h")).toBe(true)
+  })
+
+  test("255 边界实测腿：200 字符直名真实建目录成功（文件系界内）", () => {
+    const tmp = mkdtempSync(join(tmpdir(), "atlas-memkey-"))
+    try {
+      const longName = projectKeyDirName("a".repeat(200))
+      mkdirSync(join(tmp, longName))
+      expect(readdirSync(tmp)).toContain(longName)
+    } finally {
+      rmSync(tmp, { recursive: true, force: true })
+    }
+  })
+})
+
+describe("getAutoMemPath 换装（新键面）", () => {
+  test("碰撞对 getAutoMemPath 异映（目录名层面）", () => {
+    process.env.ATLAS_CONFIG_DIR = "/tmp/atlas-test-dualns"
+    const a = getAutoMemPath("/w/a-b")
+    const b = getAutoMemPath("/w/a_b")
+    expect(a).not.toBe(b)
+    expect(a).toContain(projectKeyDirName("/w/a-b"))
+    expect(b).toContain(projectKeyDirName("/w/a_b"))
+  })
+
+  test("恒等键 getAutoMemPath 目录名零变（存量恒等键 0.1.154 读侧落钉同形）", () => {
+    process.env.ATLAS_CONFIG_DIR = "/tmp/atlas-test-dualns"
+    // 恒等键=纯字母数字单分量（含 `/` 分隔符的路径恒非恒等→哈希形=迁移面①回退读覆盖）
+    expect(getAutoMemPath("myproject")).toContain("/projects/myproject/memory/")
+  })
+})
+
+describe("迁移面① 过渡读回退（resolveAutoMemReadDir）", () => {
+  const KEY = "/w/collide-x"
+
+  function setupLegacy(content: string): string {
+    const cfg = mkdtempSync(join(tmpdir(), "atlas-memmig-"))
+    process.env.ATLAS_CONFIG_DIR = cfg
+    const legacyDir = join(cfg, "projects", getAutoMemLegacyDirName(KEY), "memory")
+    mkdirSync(legacyDir, { recursive: true })
+    writeFileSync(join(legacyDir, "MEMORY.md"), content)
+    return cfg
+  }
+
+  test("窗内回退在场：新键缺席+旧键在场 → 读得旧内容", () => {
+    const cfg = setupLegacy("legacy-content")
+    try {
+      const rd = resolveAutoMemReadDir(KEY, AUTO_MEM_MIGRATION_ANCHOR_MS + 1000)
+      expect(rd).toContain(getAutoMemLegacyDirName(KEY))
+      expect(readFileSync(rd + "MEMORY.md", "utf-8")).toBe("legacy-content")
+      // entrypoint 读径同源
+      expect(getAutoMemEntrypointReadPath(KEY, AUTO_MEM_MIGRATION_ANCHOR_MS + 1000)).toBe(
+        rd + "MEMORY.md",
+      )
+    } finally {
+      rmSync(cfg, { recursive: true, force: true })
+    }
+  })
+
+  test("窗内新键在场优先：新键目录在场 → 新键（不回退）", () => {
+    const cfg = setupLegacy("legacy-content")
+    try {
+      const newDir = join(cfg, "projects", projectKeyDirName(KEY), "memory")
+      mkdirSync(newDir, { recursive: true })
+      const rd = resolveAutoMemReadDir(KEY, AUTO_MEM_MIGRATION_ANCHOR_MS + 1000)
+      expect(rd).toContain(projectKeyDirName(KEY))
+      expect(rd).not.toContain(getAutoMemLegacyDirName(KEY))
+    } finally {
+      rmSync(cfg, { recursive: true, force: true })
+    }
+  })
+
+  test("窗外消失：now 超窗 → 恒新键（旧键在场也不回退）——时钟注入隔离", () => {
+    const cfg = setupLegacy("legacy-content")
+    try {
+      const beyond = AUTO_MEM_MIGRATION_ANCHOR_MS + AUTO_MEM_MIGRATION_WINDOW_MS + 1000
+      const rd = resolveAutoMemReadDir(KEY, beyond)
+      expect(rd).toContain(projectKeyDirName(KEY))
+      expect(rd).not.toContain(getAutoMemLegacyDirName(KEY))
+      // 边界恰在窗末 → 已关（< 严格）
+      const atEdge = resolveAutoMemReadDir(
+        KEY,
+        AUTO_MEM_MIGRATION_ANCHOR_MS + AUTO_MEM_MIGRATION_WINDOW_MS,
+      )
+      expect(atEdge).toContain(projectKeyDirName(KEY))
+    } finally {
+      rmSync(cfg, { recursive: true, force: true })
+    }
+  })
+
+  test("副作用零：调用不建目录（projects 下目录集不变）", () => {
+    const cfg = setupLegacy("legacy-content")
+    try {
+      const projectsDir = join(cfg, "projects")
+      const before = readdirSync(projectsDir).sort()
+      resolveAutoMemReadDir(KEY, AUTO_MEM_MIGRATION_ANCHOR_MS + 1000)
+      expect(readdirSync(projectsDir).sort()).toEqual(before)
+    } finally {
+      rmSync(cfg, { recursive: true, force: true })
+    }
+  })
+
+  test("无 legacy 目录：回退落新键（新键自建=惰性重键写面）", () => {
+    const cfg = mkdtempSync(join(tmpdir(), "atlas-memmig2-"))
+    process.env.ATLAS_CONFIG_DIR = cfg
+    try {
+      const rd = resolveAutoMemReadDir(KEY, AUTO_MEM_MIGRATION_ANCHOR_MS + 1000)
+      expect(rd).toContain(projectKeyDirName(KEY))
+      expect(rd.endsWith("/")).toBe(true)
+    } finally {
+      rmSync(cfg, { recursive: true, force: true })
+    }
+  })
+
+  test("Cowork 覆盖优先：override 在场 → 直接返回（无回退判定）", () => {
+    process.env.ATLAS_COWORK_MEMORY_PATH_OVERRIDE = "/cowork/mem"
+    expect(resolveAutoMemReadDir(KEY, AUTO_MEM_MIGRATION_ANCHOR_MS + 1000)).toBe("/cowork/mem/")
+    delete process.env.ATLAS_COWORK_MEMORY_PATH_OVERRIDE
   })
 })

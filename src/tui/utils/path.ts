@@ -136,6 +136,8 @@ export function containsPathTraversal(path: string): boolean {
 
 // Re-export from the shared zero-dep source.
 export { sanitizePath } from './sessionStoragePortable.js'
+// 存储键单射化卡 1（@cbb5d653）：双命名空间键目录名单一事实源（shared/path）。
+export { projectKeyDirName } from '../../shared/path.js'
 
 /**
  * Normalizes a path for use as a JSON config key.
