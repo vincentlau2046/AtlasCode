@@ -76,12 +76,13 @@ export async function runToolBatch(
   // W47-CD CD1b（SDD §CD1b）：检查点 turn 生命周期绑定批次层（每回合一个
   // manifest——turn_id = assistantMsg.id 在则带）。写工具经 capture/record
   // 挂 item；非写工具零记录（attribution:'tool_only'——shell/bash 变更明确
-  // 排除，诚实显文）。终收口落 manifest；空 turn 不落盘。
-  beginCheckpointTurn({ turnId: assistantMsg.id })
+  // 排除，诚实显文）。终收口落 manifest；空 turn 不落盘。句柄制（fail-closed）：
+  // 嵌套/交叠批次 begin 返回 null → 该批次零捕获，finally 不误收口外层。
+  const checkpointTurn = beginCheckpointTurn({ turnId: assistantMsg.id })
   try {
     return await runToolBatchInner(toolUses, assistantMsg, deps)
   } finally {
-    endCheckpointTurn()
+    endCheckpointTurn(checkpointTurn)
   }
 }
 

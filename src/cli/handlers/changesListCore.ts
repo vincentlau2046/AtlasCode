@@ -4,8 +4,9 @@
  * SDD §CD2，锚 = PR head 96eb0cad）。tasksListCore 同族 D6 形。
  *
  * 契约（SDD §CD2 冻结面）：
- * - 只读 `git status --porcelain=v2 -z`（execFile argv，GIT_OPTIONAL_LOCKS=0，
- *   禁 shell 拼接——零 stage/clean/commit/checkout 面，CD2-T05 守卫腿）。
+ * - 只读 `git status --porcelain=v2 -z`（execFile argv，GIT_OPTIONAL_LOCKS=0
+ *   + `-c core.fsmonitor=false`，禁 shell 拼接——零 stage/clean/commit/checkout
+ *   面，CD2-T05 守卫腿；仓配置代码零执行面，CD2-T08 守卫腿）。
  * - 非 Git 目录 → D6 {"v":1,"error":"not_git_repo"}。
  * - item 封闭 source 双值 'tool_checkpoint' | 'git_worktree'——两类分立禁合并
  *  （裁定⑤：D1 双义分立同形理据）。
@@ -88,10 +89,11 @@ export function parseChangesListArgs(argv: string[]): ParsedChangesListArgs {
 function gitStatusPorcelainV2(cwd: string): Promise<string> {
   return new Promise((resolve, reject) => {
     // execFile argv 形（禁 shell 拼接——SDD §CD2 红线）；GIT_OPTIONAL_LOCKS=0
-    // = 只读零副作用（不触 index 锁）。
+    // = 只读零副作用（不触 index 锁）；-c core.fsmonitor=false = 仓配置不可
+    // 经 fsmonitor 钩子拉起可执行（只读查询不执行仓内配置代码——fail-closed）。
     execFile(
       'git',
-      ['status', '--porcelain=v2', '-z'],
+      ['-c', 'core.fsmonitor=false', 'status', '--porcelain=v2', '-z'],
       {
         cwd,
         env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
