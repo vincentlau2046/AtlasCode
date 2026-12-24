@@ -24,17 +24,21 @@
 import { createHash, randomUUID } from 'node:crypto'
 import {
   chmodSync,
+  closeSync,
   existsSync,
+  lstatSync,
   mkdirSync,
+  openSync,
   readFileSync,
   readdirSync,
+  readSync,
   realpathSync,
   renameSync,
   rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs'
-import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 
 import { getAtlasConfigHomeDir } from '../../../kernel/utils/envUtils'
 
@@ -61,8 +65,9 @@ export function getCheckpointDirForCwd(cwd: string, rootDir?: string): string {
 
 export type CheckpointItem = {
   path_rel: string
-  /** 64hex 小写 | 'absent'（哨兵——工具新建文件面）。 */
+  /** 64hex 小写 | 'absent'（哨兵——工具新建文件面）| 'oversize'（哨兵——超 1MiB 有界读拒读面）。 */
   pre_sha256: string
+  /** 64hex 小写 | 'oversize'（哨兵——仅超限 skipped 项；有界读不保留超限字节）。 */
   post_sha256: string
   size: number
   /** preimage 字节文件名（<checkpoint_id>/ 目录内）；skipped/absent 项缺席。 */
@@ -98,10 +103,20 @@ export type CheckpointManifest = {
 export type CheckpointPreimage = {
   path_rel: string
   preSha256: string
-  bytes: Buffer | null // null = 文件当时不存在（'absent' 面）
+  bytes: Buffer | null // null = 文件当时不存在（'absent' 面）或超限拒读（'oversize' 面）
 }
 
-// ── open turn 状态（进程内单开——runToolBatch 每回合 begin/end）──────────
+// ── open turn 状态（进程内单开 + 句柄制收口）─────────────────────────────
+//
+// 句柄纪律（fail-closed，交叠批次隔离）：begin 已有开 turn 时**拒绝**返回
+// null（嵌套/交叠批次零捕获——capture/record 无开 turn 即 no-op），外层
+// turn 不被串扰、条目不串 manifest；end 仅收口与句柄匹配的当前 turn，
+// 陌生/过期句柄 no-op。runToolBatch 批次层串行 await 下正常路径恒取到
+// 句柄；null 支 = 并发/嵌套防御面（诚实：无捕获不宣称可恢复）。
+
+export type CheckpointTurnHandle = {
+  readonly checkpointId: string
+}
 
 let openTurn: {
   manifest: CheckpointManifest
@@ -114,7 +129,7 @@ let openTurn: {
 
 /**
  * 开启新检查点 turn（runToolBatch 批次层调用——每回合一个 manifest）。
- * 已开 turn 未收口时先收口（防御性——避免条目串 turn）。
+ * 已有开 turn 未收口 → 返回 null（fail-closed 拒绝嵌套，**不**静默收口外层）。
  */
 export function beginCheckpointTurn(opts: {
   turnId?: string
@@ -123,15 +138,15 @@ export function beginCheckpointTurn(opts: {
   rootDir?: string
   /** 工作区根（缺省 process.cwd()——目录哈希基准 cwd_realpath）。 */
   cwd?: string
-} = {}): void {
-  if (openTurn !== null) endCheckpointTurn()
+} = {}): CheckpointTurnHandle | null {
+  if (openTurn !== null) return null
   const cwd = opts.cwd ?? process.cwd()
   let dir: string
   try {
     dir = getCheckpointDirForCwd(cwd, opts.rootDir)
   } catch {
     // cwd 不可 realpath（已被删等）——检查点静默禁用（写入主链不受影响）
-    return
+    return null
   }
   openTurn = {
     manifest: {
@@ -149,11 +164,16 @@ export function beginCheckpointTurn(opts: {
     workspaceReal: realpathSync(cwd),
     recordedCount: 0,
   }
+  return { checkpointId: openTurn.manifest.checkpoint_id }
 }
 
-/** 收口当前 turn（manifest 终态落盘；无开 turn = no-op）。 */
-export function endCheckpointTurn(): void {
-  if (openTurn === null) return
+/**
+ * 收口当前 turn（manifest 终态落盘；仅句柄匹配的当前 turn 生效——陌生/
+ * 过期/null 句柄 no-op，防嵌套批次 finally 误收口外层）。
+ */
+export function endCheckpointTurn(handle: CheckpointTurnHandle | null): void {
+  if (openTurn === null || handle === null) return
+  if (handle.checkpointId !== openTurn.manifest.checkpoint_id) return
   const t = openTurn
   openTurn = null
   if (t.manifest.items.length === 0) return // 空 turn 不落盘
@@ -172,27 +192,26 @@ export function currentCheckpointTurnComplete(): boolean | undefined {
 
 /**
  * 写前捕获 preimage（CAS 校验后、变更前——两文件工具调用）。无开 turn =
- * no-op 句柄（record 同 no-op）。>1MiB 文件捕获仍返回（record 侧判超限记
- * skipped——bytes 落盘与否由 record 决定）。
+ * no-op 句柄（record 同 no-op）。stat 门 + 有界读双保险：>1MiB 文件**不读**
+ *（'oversize' 哨兵——无界读拒收；stat 通过后文件涨大由有界读兜底），record
+ * 侧记 skipped/checkpoint_cap_exceeded。
  */
 export function captureCheckpointPreimage(absPath: string): CheckpointPreimage {
   if (openTurn === null) {
     return { path_rel: '', preSha256: 'absent', bytes: null }
   }
-  // 工作区外写入（绝对路径越界等）：检查点静默禁用（诚实——不记录越界面；
-  // 写入主链不受影响）
+  // 工作区外写入（绝对路径越界或 symlink 穿出工作区 realpath）：检查点静默
+  // 禁用（诚实——不记录越界面；写入主链不受影响）
   let pathRel: string
   try {
     pathRel = toRelPath(absPath)
   } catch {
     return { path_rel: '', preSha256: 'absent', bytes: null }
   }
+  // stat 前置门：超限文件零读（有界读兜底 size-changing 竞态）
   try {
-    const bytes = readFileSync(absPath)
-    return {
-      path_rel: pathRel,
-      preSha256: createHash('sha256').update(bytes).digest('hex'),
-      bytes,
+    if (statSync(absPath).size > CHECKPOINT_FILE_MAX_BYTES) {
+      return { path_rel: pathRel, preSha256: 'oversize', bytes: null }
     }
   } catch (e) {
     if ((e as NodeJS.ErrnoException)?.code === 'ENOENT') {
@@ -200,11 +219,22 @@ export function captureCheckpointPreimage(absPath: string): CheckpointPreimage {
     }
     throw e
   }
+  const bytes = readBounded(absPath, CHECKPOINT_FILE_MAX_BYTES)
+  if (bytes === null) {
+    // stat 通过后文件涨大（size-changing）——有界读兜底判超限
+    return { path_rel: pathRel, preSha256: 'oversize', bytes: null }
+  }
+  return {
+    path_rel: pathRel,
+    preSha256: createHash('sha256').update(bytes).digest('hex'),
+    bytes,
+  }
 }
 
 /**
  * 写后记录（writeTextContent 成功后调用——preimage 句柄 + 当前字节算
- * post_sha256）。item 立即持久化（tmp+rename 原子）。
+ * post_sha256）。item 立即持久化（tmp+rename 原子）。post 侧同有界读：
+ * 超限/涨大 → 'oversize' 哨兵 item（skipped，不保留超限字节）。
  */
 export function recordCheckpointWrite(
   absPath: string,
@@ -218,21 +248,34 @@ export function recordCheckpointWrite(
   } catch {
     return // 越界路径：不记录（capture 同语义——检查点静默禁用）
   }
-  let postBytes: Buffer
+  let postBytes: Buffer | null
+  let postSha: string
+  let postSize: number
   try {
-    postBytes = readFileSync(absPath)
+    postBytes = readBounded(absPath, CHECKPOINT_FILE_MAX_BYTES)
   } catch {
     return // 写后读失败——不记录（诚实：无 post 证据不入册）
   }
-  const postSha = createHash('sha256').update(postBytes).digest('hex')
+  if (postBytes === null) {
+    // 有界读判超限（stat 门后被涨大同样兜底）——'oversize' 哨兵
+    postSha = 'oversize'
+    try {
+      postSize = statSync(absPath).size
+    } catch {
+      postSize = -1
+    }
+  } else {
+    postSha = createHash('sha256').update(postBytes).digest('hex')
+    postSize = postBytes.length
+  }
 
   // 上限族（SDD 冻结值）——超限 skipped + 写入继续 + complete:false
-  if (postBytes.length > CHECKPOINT_FILE_MAX_BYTES || (pre.bytes?.length ?? 0) > CHECKPOINT_FILE_MAX_BYTES) {
+  if (postSha === 'oversize' || (pre.bytes?.length ?? 0) > CHECKPOINT_FILE_MAX_BYTES) {
     t.manifest.items.push({
       path_rel: pathRel,
       pre_sha256: pre.preSha256,
       post_sha256: postSha,
-      size: postBytes.length,
+      size: postSize,
       skipped: true,
       reason: 'checkpoint_cap_exceeded',
     })
@@ -245,7 +288,7 @@ export function recordCheckpointWrite(
       path_rel: pathRel,
       pre_sha256: pre.preSha256,
       post_sha256: postSha,
-      size: postBytes.length,
+      size: postSize,
       skipped: true,
       reason: 'checkpoint_cap_exceeded',
     })
@@ -271,7 +314,7 @@ export function recordCheckpointWrite(
     path_rel: pathRel,
     pre_sha256: pre.preSha256,
     post_sha256: postSha,
-    size: postBytes.length,
+    size: postSize,
     ...(preimageFile !== undefined ? { preimage_file: preimageFile } : {}),
   })
   persistManifest(t.dir, t.manifest)
@@ -390,14 +433,17 @@ export function restoreCheckpoint(
       })
       continue
     }
-    // 路径逃逸拒绝（结构性——restore 永不触碰工作区 realpath 之外）
+    // 路径逃逸拒绝（双查——restore 永不触碰工作区 realpath 之外）：
+    // ① 词法（../ 越界）② 规范 realpath（工作区内 symlink 穿出工作区——
+    // 逐文件 canonical containment，symlink 化祖先/末组件一并拒绝）
     const abs = resolve(cwd, item.path_rel)
     const rel = relative(workspaceReal, abs)
     if (
       rel.length === 0 ||
       rel.startsWith('..') ||
       isAbsolute(rel) ||
-      rel.split(sep).includes('..')
+      rel.split(sep).includes('..') ||
+      !canonicalInsideWorkspace(abs, workspaceReal)
     ) {
       items.push({ path_rel: item.path_rel, state: 'failed', reason: 'path_escape' })
       continue
@@ -407,10 +453,22 @@ export function restoreCheckpoint(
       items.push({ path_rel: item.path_rel, state: 'skipped', reason: 'not_confirmed' })
       continue
     }
+    // 操作路径 = 规范路径（containment 已验——rm/write 走 canon 关闭
+    // verify/use 缝；abs 为工作区内 symlink 时 canon = 真实目标）
+    let canon: string
+    try {
+      canon = realpathSync(abs)
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+        items.push({ path_rel: item.path_rel, state: 'failed', reason: 'io_error' })
+        continue
+      }
+      canon = abs // 缺席目标（父目录 realpath 已验在工作区内）
+    }
     // 当前态哈希
     let currentSha: string
     try {
-      currentSha = createHash('sha256').update(readFileSync(abs)).digest('hex')
+      currentSha = createHash('sha256').update(readFileSync(canon)).digest('hex')
     } catch (e) {
       if ((e as NodeJS.ErrnoException)?.code !== 'ENOENT') {
         items.push({ path_rel: item.path_rel, state: 'failed', reason: 'io_error' })
@@ -436,7 +494,9 @@ export function restoreCheckpoint(
         continue
       }
       try {
-        rmSync(abs)
+        // abs 若为工作区内 symlink：删 link 本身（lstat 判别）；否则删 canon
+        if (lstatSync(abs).isSymbolicLink()) rmSync(abs)
+        else rmSync(canon)
         items.push({ path_rel: item.path_rel, state: 'restored' })
       } catch {
         items.push({ path_rel: item.path_rel, state: 'failed', reason: 'io_error' })
@@ -458,7 +518,7 @@ export function restoreCheckpoint(
       continue
     }
     try {
-      writeFileAtomic0600(abs, preBytes, statSync(abs).mode)
+      writeFileAtomic0600(canon, preBytes, statSync(canon).mode)
       items.push({ path_rel: item.path_rel, state: 'restored' })
     } catch {
       items.push({ path_rel: item.path_rel, state: 'failed', reason: 'io_error' })
@@ -476,7 +536,56 @@ function toRelPath(absPath: string): string {
   if (rel.startsWith('..') || isAbsolute(rel)) {
     throw new Error(`checkpoint path escapes workspace: ${absPath}`)
   }
+  // 规范包含查：工作区内 symlink 穿出工作区 realpath → 拒（不读/不存越界
+  // 内容——检查点存储面永不携带工作区外字节）
+  if (!canonicalInsideWorkspace(absPath, openTurn.workspaceReal)) {
+    throw new Error(`checkpoint path escapes workspace (canonical): ${absPath}`)
+  }
   return rel.split(sep).join('/')
+}
+
+/** 规范包含查：目标（存在 = realpath；缺席 = 最近存在祖先 realpath）须在工作区内。 */
+function canonicalInsideWorkspace(absPath: string, workspaceReal: string): boolean {
+  const canon = nearestExistingReal(absPath)
+  if (canon === null) return false
+  const rel = relative(workspaceReal, canon)
+  return rel.length > 0 && !rel.startsWith('..') && !isAbsolute(rel)
+}
+
+/** 最近存在祖先的 realpath（目标缺席时向上找——新建深层路径不误拒）。 */
+function nearestExistingReal(p: string): string | null {
+  let cur = p
+  for (let i = 0; i < 64; i++) {
+    try {
+      return realpathSync(cur)
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException)?.code !== 'ENOENT') return null
+      const parent = dirname(cur)
+      if (parent === cur) return null
+      cur = parent
+    }
+  }
+  return null
+}
+
+/** 有界读（≤cap 字节；超出返回 null——size-changing 文件无法绕过 stat 门）。 */
+function readBounded(p: string, cap: number): Buffer | null {
+  const fd = openSync(p, 'r')
+  try {
+    const chunks: Buffer[] = []
+    let total = 0
+    const buf = Buffer.alloc(256 * 1024)
+    for (;;) {
+      const n = readSync(fd, buf, 0, buf.length, null)
+      if (n === 0) break
+      total += n
+      if (total > cap) return null
+      chunks.push(Buffer.from(buf.subarray(0, n)))
+    }
+    return Buffer.concat(chunks)
+  } finally {
+    closeSync(fd)
+  }
 }
 
 function loadManifest(

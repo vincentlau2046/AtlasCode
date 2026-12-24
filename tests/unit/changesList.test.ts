@@ -89,14 +89,14 @@ describe('CD2 changes list 核（runChangesList）', () => {
     const { beginCheckpointTurn, captureCheckpointPreimage, recordCheckpointWrite, endCheckpointTurn } =
       await import('../../src/engine/files/checkpoints/checkpoints')
     const rootDir = join(workRoot, 'cp-' + Math.random())
-    beginCheckpointTurn({ turnId: 't1', sessionId: 's1', rootDir, cwd: ws })
+    const turn = beginCheckpointTurn({ turnId: 't1', sessionId: 's1', rootDir, cwd: ws })
     try {
       const f = join(ws, 'tracked.txt')
       const pre = captureCheckpointPreimage(f)
       writeFileSync(f, 'v3\n')
       recordCheckpointWrite(f, pre)
     } finally {
-      endCheckpointTurn()
+      endCheckpointTurn(turn)
     }
     const outcome = await runChangesList({ cwd: ws }, { rootDir })
     expect(outcome.ok).toBe(true)
@@ -116,6 +116,18 @@ describe('CD2 changes list 核（runChangesList）', () => {
     }
   })
 
+  test('CD2-T08 仓配置 core.fsmonitor 指向标记脚本 → 零执行（只读查询不执行仓配置代码）', async () => {
+    const ws = makeGitWs()
+    const script = join(workRoot, `fsmon-${Math.random()}.sh`)
+    const marker = join(workRoot, `fsmon-fired-${Math.random()}`)
+    writeFileSync(script, `#!/bin/sh\ntouch '${marker}'\nexit 0\n`, { mode: 0o755 })
+    git(ws, ['config', 'core.fsmonitor', script])
+    const outcome = await runChangesList({ cwd: ws }, { rootDir: join(workRoot, 'no-cp-' + Math.random()) })
+    expect(outcome.ok).toBe(true)
+    // `-c core.fsmonitor=false` 压制仓配置——标记文件零产生
+    expect(existsSync(marker)).toBe(false)
+  })
+
   test('CD2-T05 source 代码级守卫：core 零 stage/clean 面（永不改变工作区）', async () => {
     const src = await import('node:fs').then(fs =>
       fs.readFileSync(
@@ -128,8 +140,9 @@ describe('CD2 changes list 核（runChangesList）', () => {
     expect(src).not.toMatch(/\bgit\s+commit\b/)
     expect(src).not.toMatch(/\bgit\s+checkout\b/)
     expect(src).not.toMatch(/\bgit\s+reset\b/)
-    // execFile argv 形（禁 shell 拼接）
+    // execFile argv 形（禁 shell 拼接）+ fsmonitor 压制（仓配置代码零执行面）
     expect(src).toMatch(/execFile\(\s*['"]git['"]/)
+    expect(src).toContain("'-c', 'core.fsmonitor=false'")
   })
 })
 

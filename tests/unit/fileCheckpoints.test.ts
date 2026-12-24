@@ -16,6 +16,7 @@ import {
   statSync,
   mkdirSync,
   readdirSync,
+  symlinkSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -52,11 +53,11 @@ function makeWs(): string {
 
 /** 每 turn 生命周期守卫：ws 注入（path_rel 基准 = 工作区 realpath）+ 收口防泄漏。 */
 function withTurn<T>(ws: string, fn: () => T): T {
-  beginCheckpointTurn({ turnId: `t-${Math.random()}`, sessionId: 's-test', cwd: ws, rootDir: workRoot })
+  const turn = beginCheckpointTurn({ turnId: `t-${Math.random()}`, sessionId: 's-test', cwd: ws, rootDir: workRoot })
   try {
     return fn()
   } finally {
-    endCheckpointTurn()
+    endCheckpointTurn(turn)
   }
 }
 
@@ -400,3 +401,159 @@ describe('CD1b 代码级 grep 守卫（永不 git reset/checkout --/clean）', (
 
 // mkdirSync 引用保持（T10 外部文件构造已用 writeFileSync 直写；mkdir 由 makeWs 递归保证）
 void mkdirSync
+
+describe('CD1b 第二轮安全审查修形（symlink 规范包含 + 有界读 + 嵌套 turn fail-closed）', () => {
+  test('CD1b-T13 restore overwrite：工作区内 symlink 穿出工作区 → path_escape，外文件零触碰', () => {
+    const ws = makeWs()
+    const outsideDir = mkdtempSync(join(workRoot, 'outside-'))
+    const outsideFile = join(outsideDir, 'secret.txt')
+    writeFileSync(outsideFile, 'outside secret\n')
+    const link = join(ws, 'link.ts')
+    symlinkSync(outsideFile, link)
+    let checkpointId = ''
+    withTurn(ws, () => {
+      // seed item（保 manifest 落盘）——link.ts item 走恢复面手工注入
+      const seed = join(ws, 'seed.ts')
+      writeFileSync(seed, 's0\n')
+      const pre = captureCheckpointPreimage(seed)
+      writeFileSync(seed, 's1\n')
+      recordCheckpointWrite(seed, pre)
+      checkpointId = listCheckpointManifests(ws, workRoot)[0]!.checkpoint_id
+    })
+    // 手工注入 item（词法面通过、realpath 面穿出——规范包含查必须拒）
+    const cpDir = getCheckpointDirForCwd(ws, workRoot)
+    const manifestPath = join(cpDir, `${checkpointId}.json`)
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
+      items: Array<Record<string, unknown>>
+    }
+    manifest.items.push({
+      path_rel: 'link.ts',
+      pre_sha256: shaBytes('seed\n'),
+      post_sha256: shaFile(outsideFile),
+      size: 15,
+    })
+    writeFileSync(manifestPath, JSON.stringify(manifest), { mode: 0o600 })
+    const r = restoreCheckpoint(
+      checkpointId,
+      ws,
+      {
+        expectedCurrentSha256: { 'link.ts': shaFile(outsideFile), 'seed.ts': shaBytes('s1\n') },
+        confirmed: true,
+        removeCreated: false,
+      },
+      workRoot,
+    )
+    const byPath = new Map(r.items.map(i => [i.path_rel, i]))
+    expect(byPath.get('link.ts')!.state).toBe('failed')
+    expect(byPath.get('link.ts')!.reason).toBe('path_escape')
+    expect(byPath.get('seed.ts')!.state).toBe('restored')
+    expect(readFileSync(outsideFile, 'utf8')).toBe('outside secret\n')
+  })
+
+  test('CD1b-T14 restore remove_created：symlink 穿出 → path_escape，外文件零删除', () => {
+    const ws = makeWs()
+    const outsideDir = mkdtempSync(join(workRoot, 'outside-'))
+    const outsideFile = join(outsideDir, 'victim.txt')
+    writeFileSync(outsideFile, 'do not delete\n')
+    const link = join(ws, 'created-link.ts')
+    symlinkSync(outsideFile, link)
+    let checkpointId = ''
+    withTurn(ws, () => {
+      const seed = join(ws, 'seed.ts')
+      writeFileSync(seed, 's0\n')
+      const pre = captureCheckpointPreimage(seed)
+      writeFileSync(seed, 's1\n')
+      recordCheckpointWrite(seed, pre)
+      checkpointId = listCheckpointManifests(ws, workRoot)[0]!.checkpoint_id
+    })
+    const cpDir = getCheckpointDirForCwd(ws, workRoot)
+    const manifestPath = join(cpDir, `${checkpointId}.json`)
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
+      items: Array<Record<string, unknown>>
+    }
+    manifest.items.push({
+      path_rel: 'created-link.ts',
+      pre_sha256: 'absent',
+      post_sha256: shaFile(outsideFile),
+      size: 14,
+    })
+    writeFileSync(manifestPath, JSON.stringify(manifest), { mode: 0o600 })
+    const r = restoreCheckpoint(
+      checkpointId,
+      ws,
+      {
+        expectedCurrentSha256: { 'created-link.ts': shaFile(outsideFile), 'seed.ts': shaBytes('s1\n') },
+        confirmed: true,
+        removeCreated: true,
+      },
+      workRoot,
+    )
+    const byPath = new Map(r.items.map(i => [i.path_rel, i]))
+    expect(byPath.get('created-link.ts')!.state).toBe('failed')
+    expect(byPath.get('created-link.ts')!.reason).toBe('path_escape')
+    expect(byPath.get('seed.ts')!.state).toBe('restored')
+    expect(existsSync(outsideFile)).toBe(true)
+  })
+
+  test('CD1b-T15 capture 侧 symlink 穿出 → 静默禁用（检查点存储面零工作区外字节）', () => {
+    const ws = makeWs()
+    const outsideDir = mkdtempSync(join(workRoot, 'outside-'))
+    const outsideFile = join(outsideDir, 'leak.txt')
+    writeFileSync(outsideFile, 'must not be stored\n')
+    const link = join(ws, 'leak-link.ts')
+    symlinkSync(outsideFile, link)
+    const manifestsBefore = listCheckpointManifests(ws, workRoot).length
+    withTurn(ws, () => {
+      const pre = captureCheckpointPreimage(link)
+      // 规范包含查拒 → no-op 句柄（不读外文件内容）
+      expect(pre.path_rel).toBe('')
+      expect(pre.bytes).toBeNull()
+    })
+    expect(listCheckpointManifests(ws, workRoot)).toHaveLength(manifestsBefore)
+  })
+
+  test('CD1b-T16 嵌套/交叠 turn fail-closed：begin 返回 null，外层 manifest 只含自身写入', () => {
+    const ws = makeWs()
+    const f = join(ws, 'outer.ts')
+    withTurn(ws, () => {
+      const pre = captureCheckpointPreimage(f)
+      writeFileSync(f, 'outer write\n')
+      recordCheckpointWrite(f, pre)
+      // 嵌套 begin → null（不静默收口外层）
+      const nested = beginCheckpointTurn({ turnId: 'nested', cwd: ws, rootDir: workRoot })
+      expect(nested).toBeNull()
+      // 嵌套批次内的 capture/record = no-op（无开 turn 挂靠）
+      const pre2 = captureCheckpointPreimage(join(ws, 'nested.ts'))
+      expect(pre2.preSha256).toBe('absent')
+      recordCheckpointWrite(join(ws, 'nested.ts'), pre2)
+      // null 句柄 end = no-op（不误收口外层）
+      endCheckpointTurn(null)
+    })
+    const m = listCheckpointManifests(ws, workRoot)[0]!
+    expect(m.items).toHaveLength(1)
+    expect(m.items[0]!.path_rel).toBe('outer.ts')
+    expect(m.complete).toBe(true)
+  })
+
+  test('CD1b-T17 有界读哨兵：超限 capture → oversize 零字节保留；record post → oversize 哨兵项', () => {
+    const ws = makeWs()
+    const f = join(ws, 'grown.bin')
+    writeFileSync(f, 'small\n')
+    withTurn(ws, () => {
+      const pre = captureCheckpointPreimage(f)
+      expect(pre.preSha256).toBe(shaBytes('small\n'))
+      // 涨大超限（stat 门后被涨大 → 有界读兜底）
+      writeFileSync(f, Buffer.alloc(CHECKPOINT_FILE_MAX_BYTES + 1, 0x62))
+      recordCheckpointWrite(f, pre)
+      expect(captureCheckpointPreimage(f).preSha256).toBe('oversize')
+      expect(captureCheckpointPreimage(f).bytes).toBeNull()
+    })
+    const m = listCheckpointManifests(ws, workRoot)[0]!
+    expect(m.complete).toBe(false)
+    const item = m.items[0]!
+    expect(item.skipped).toBe(true)
+    expect(item.reason).toBe('checkpoint_cap_exceeded')
+    expect(item.post_sha256).toBe('oversize')
+    expect(item.size).toBe(CHECKPOINT_FILE_MAX_BYTES + 1)
+  })
+})
