@@ -133,4 +133,12 @@ export interface FilesToolUseContext {
   fileReadingLimits?: FileReadingLimits
   /** nested memory attachment 触发面（旧调用点 ?. 可选链，零崩溃面）。 */
   nestedMemoryAttachmentTriggers?: Set<string>
+  /**
+   * W47-CD CD1a（0.1.174 候，SDD §CD1a）：写入 CAS 绑定（gate 放行附带的
+   * expectedPreSha256——toolExecution 在 callInput 合入点并入 context；
+   * Write/Edit 消费 → writeTextContent → writeFileSyncAndFlush_DEPRECATED
+   * 写入期校验，失配抛 FileWriteConflictError 零写入）。缺省 = 无绑定
+   *（非审批车道/旧 verdict 形零行为变更）。
+   */
+  writeBinding?: { expectedPreSha256: string }
 }

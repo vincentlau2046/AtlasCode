@@ -195,6 +195,14 @@ export type GateVerdict = {
    *  未附（工具面 1c 等）= undefined。加性字段：既有 GateVerdict 构造点零改动。 */
   decisionReason?: PermissionDecisionReason
   /**
+   * W47-CD CD1a（0.1.174 候，SDD §CD1a）：写入 CAS 绑定（headless 审批通道
+   * settleApprovalViaChannel 在 approved 文件决策附带；print.ts checkPermission
+   * wrapper 逐字透传 → executeToolUse 在 callInput 合入点并入 toolCallContext
+   * → FilesToolUseContext.writeBinding → Write/Edit 写入期校验）。加性字段：
+   * 既有 GateVerdict 构造点零改动。
+   */
+  writeBinding?: { expectedPreSha256: string }
+  /**
    * AD-45 0.1.52：挂起判定（hook 'defer' 裁定无条件胜门——挂起 = 现在不裁决，
    * 稍后 --resume 重评再跑 hook+门；reason 携带挂起理由文案）。
    */
@@ -591,6 +599,13 @@ export async function executeToolUse(
   // 系未登记 delta；门 updatedInput 当前惰性（零非-passthrough 工具面实现），休眠期
   // 零行为差，工具本体波回填时与旧仓语义自动一致）。
   const callInput = verdict.updatedInput ?? effectiveInput
+  // W47-CD CD1a（SDD §CD1a）：gate 放行附带的写入 CAS 绑定在 callInput 合入
+  // 点并入 toolCallContext（FilesToolUseContext.writeBinding 消费——Write/Edit
+  // 写入期校验）。加性注入：verdict 缺 writeBinding = 零行为变更。
+  if (verdict.writeBinding !== undefined) {
+    ;(toolCallContext as { writeBinding?: { expectedPreSha256: string } }).writeBinding =
+      verdict.writeBinding
+  }
   // 0.1.104 切片 2（lock-face 必答 2）：per-tool timeoutMs 声明预算 wrapper。
   // 钉(a) arm 时点 = 此处（权限门后实际执行开始——浅校验/validateInput/pre-hook/
   // gate/defer/ask 早退支全部已过，预执行等待零预算）。钉(c) 组合 signal

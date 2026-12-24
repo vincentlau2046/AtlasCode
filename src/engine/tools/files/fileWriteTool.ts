@@ -92,11 +92,18 @@ import { FILE_WRITE_TOOL_NAME } from '../toolNames'
 import { countLinesChanged, getPatchForDisplay } from './diffUtils'
 import { FILE_UNEXPECTEDLY_MODIFIED_ERROR } from './fileEditConstants'
 import {
+  FileWriteConflictError,
   getDisplayPath,
   getFileModificationTime,
   withSingleBomPrefix,
   writeTextContent,
 } from './fileUtils'
+// W47-CD CD1b：检查点捕获/记录（attribution:'tool_only'——Write/Edit 面挂账）
+import {
+  captureCheckpointPreimage,
+  currentCheckpointTurnComplete,
+  recordCheckpointWrite,
+} from '../../files/checkpoints/checkpoints'
 import { readFileSyncWithMetadata } from './fileRead'
 import type {
   FilesToolUseContext,
@@ -123,11 +130,17 @@ export const WRITE_TOOL_INPUT_SCHEMA: ToolInputJSONSchema = {
 
 /** 旧 zod outputSchema 形（delta ②/⑫：gitDiff 字段裁）。 */
 export interface WriteOutput {
-  type: 'create' | 'update'
+  type: 'create' | 'update' | 'conflict'
   filePath: string
   content: string
   structuredPatch: StructuredPatchHunk[]
   originalFile: string | null
+  /** 以下为 conflict 态专用（CD1a 结构化错误——code 冻结值；零写入语义）。 */
+  code?: string
+  expectedPreSha256?: string
+  actualPreSha256?: string
+  /** 检查点证据面（诚实边界——false = 本回合有 skipped 项，不宣称可恢复）。 */
+  checkpoint_complete?: boolean
 }
 
 // Tool 契约非参数化（Input 泛参位 = JSON schema 对象型，S-B5/S-C4/S-C5
@@ -367,7 +380,35 @@ export const WriteTool: WriteToolFace = {
     // the old file's line endings (or sampled the repo via ripgrep for new
     // files), which silently corrupted e.g. bash scripts with \r on Linux when
     // overwriting a CRLF file or when binaries in cwd poisoned the repo sample.
-    writeTextContent(fullFilePath, content, enc, 'LF', bom)
+    // W47-CD CD1a：写入 CAS（gate 放行的 writeBinding——写前校验零写入）+
+    // CD1b 检查点（变更前捕获 preimage；写入后记录 post）。
+    const cas =
+      ctx.writeBinding !== undefined
+        ? { expectedPreSha256: ctx.writeBinding.expectedPreSha256 }
+        : undefined
+    const checkpointPre = captureCheckpointPreimage(fullFilePath)
+    try {
+      writeTextContent(fullFilePath, content, enc, 'LF', bom, cas)
+    } catch (e) {
+      if (e instanceof FileWriteConflictError) {
+        // 结构化工具错误（含 code 与 checkpoint 结果——SDD §CD1a「catch →
+        // 结构化工具错误，不抛未捕获崩溃」；零写入语义由 CAS 位保证）
+        const data: WriteOutput = {
+          type: 'conflict',
+          filePath: file_path,
+          content: '',
+          structuredPatch: [],
+          originalFile: oldContent,
+          code: e.code,
+          expectedPreSha256: e.expectedPreSha256,
+          actualPreSha256: e.actualPreSha256,
+          checkpoint_complete: currentCheckpointTurnComplete(),
+        }
+        return { data }
+      }
+      throw e
+    }
+    recordCheckpointWrite(fullFilePath, checkpointPre)
 
     // Update read timestamp, to invalidate stale writes. K5-4：state 存归一
     // 后内容（bom=true 含单 BOM 头）——下次 Write 的 stale 内容比对按
@@ -424,9 +465,22 @@ export const WriteTool: WriteToolFace = {
     }
   },
   mapToolResultToToolResultBlockParam(
-    { filePath, type }: WriteOutput,
+    { filePath, type, code }: WriteOutput,
     toolUseID: string,
   ): ToolResultBlockParam {
+    // W47-CD CD1a：conflict = 结构化错误块（code 在场——机器可读路由面）
+    if (type === 'conflict') {
+      return {
+        tool_use_id: toolUseID,
+        type: 'tool_result',
+        content: JSON.stringify({
+          error: 'file_write_conflict',
+          code: code ?? 'file_changed_since_approval',
+          filePath,
+        }),
+        is_error: true,
+      }
+    }
     switch (type) {
       case 'create':
         return {

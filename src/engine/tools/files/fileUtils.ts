@@ -30,7 +30,8 @@
  *  - 旧仓 SCC 注（file.ts 经 log.ts 入 settings SCC）为旧仓结构，新仓
  *    域化后不成立，不随迁。
  */
-import { chmodSync, writeFileSync as fsWriteFileSync } from 'fs'
+import { chmodSync, readFileSync, writeFileSync as fsWriteFileSync } from 'fs'
+import { createHash } from 'crypto'
 import { realpath, stat } from 'fs/promises'
 import { homedir } from 'os'
 import {
@@ -140,6 +141,8 @@ export function writeTextContent(
   encoding: BufferEncoding,
   endings: LineEndingType,
   bom?: boolean,
+  /** W47-CD CD1a：CAS 选项透传（两文件工具统一消费面）。 */
+  cas?: { expectedPreSha256: string },
 ): void {
   let toWrite = content
   if (endings === 'CRLF') {
@@ -153,7 +156,10 @@ export function writeTextContent(
     toWrite = withSingleBomPrefix(toWrite, true)
   }
 
-  writeFileSyncAndFlush_DEPRECATED(filePath, toWrite, { encoding })
+  writeFileSyncAndFlush_DEPRECATED(filePath, toWrite, {
+    encoding,
+    ...(cas !== undefined ? { expectedPreSha256: cas.expectedPreSha256 } : {}),
+  })
 }
 
 export function detectFileEncoding(filePath: string): BufferEncoding {
@@ -413,6 +419,44 @@ export function readFileSyncCached(filePath: string): string {
 }
 
 /**
+ * W47-CD CD1a（工单 v1.0 @1dcffe04 §1；SDD §CD1a）：写入 CAS 冲突类型化
+ * 错误。writeFileSyncAndFlush_DEPRECATED 在 expectedPreSha256 校验失配时抛
+ * 出——零写入（temp 写/rename 前比对）；两文件工具 catch 后映射结构化工具
+ * 错误（不抛未捕获崩溃）。
+ *
+ * code 'file_changed_since_approval' = 冻结错误码（SDD §CD1a 逐字）；
+ * expected/actual 为 sha256 hex 或 'absent' 哨兵（新文件对称面）。
+ */
+export class FileWriteConflictError extends Error {
+  readonly code = 'file_changed_since_approval'
+  readonly expectedPreSha256: string
+  readonly actualPreSha256: string
+
+  constructor(expected: string, actual: string) {
+    super(
+      `file changed since approval: expected pre-sha256 ${expected}, actual ${actual} (write rejected, zero bytes changed)`,
+    )
+    this.name = 'FileWriteConflictError'
+    this.expectedPreSha256 = expected
+    this.actualPreSha256 = actual
+  }
+}
+
+/**
+ * symlink-resolved 实际字节哈希（或 'absent' 哨兵）——CAS 校验与 checkpoint
+ * preimage 捕获共用单源（SDD §CD1a「symlink-resolved 实际字节（或 absent）
+ * 重哈希」）。
+ */
+export function sha256TargetOrAbsent(targetPath: string): string {
+  try {
+    return createHash('sha256').update(readFileSync(targetPath)).digest('hex')
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException)?.code === 'ENOENT') return 'absent'
+    throw e
+  }
+}
+
+/**
  * Writes to a file and flushes the file to disk
  * @param filePath The path to the file to write to
  * @param content The content to write to the file
@@ -423,7 +467,12 @@ export function readFileSyncCached(filePath: string): string {
 export function writeFileSyncAndFlush_DEPRECATED(
   filePath: string,
   content: string,
-  options: { encoding: BufferEncoding; mode?: number } = { encoding: 'utf-8' },
+  options: {
+    encoding: BufferEncoding
+    mode?: number
+    /** W47-CD CD1a：写入 CAS——失配抛 FileWriteConflictError（零写入）。 */
+    expectedPreSha256?: string
+  } = { encoding: 'utf-8' },
 ): void {
   const fs = getFsImplementation()
 
@@ -441,6 +490,20 @@ export function writeFileSyncAndFlush_DEPRECATED(
     logForDebugging(`Writing through symlink: ${filePath} -> ${targetPath}`)
   } catch {
     // ENOENT (doesn't exist) or EINVAL (not a symlink) — keep targetPath = filePath
+  }
+
+  // W47-CD CD1a：写入 CAS（SDD §CD1a——temp 写/rename 前对 symlink-resolved
+  // 实际字节（或 absent）重哈希；不匹配抛 FileWriteConflictError 零写入）。
+  // 校验位在 symlink 解析后 = 校验实际写入目标，链接路径同样命中。
+  if (options.expectedPreSha256 !== undefined) {
+    const actual = sha256TargetOrAbsent(targetPath)
+    if (actual !== options.expectedPreSha256) {
+      logForDebugging(
+        `[write-cas] conflict on ${targetPath}: expected ${options.expectedPreSha256}, actual ${actual}`,
+        { level: 'warn' },
+      )
+      throw new FileWriteConflictError(options.expectedPreSha256, actual)
+    }
   }
 
   // Try atomic write first

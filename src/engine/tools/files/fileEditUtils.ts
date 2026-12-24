@@ -293,6 +293,39 @@ export function getPatchForEdit({
 }
 
 /**
+ * W47-CD CD0（安全审查 finding-2 修形）：Edit 替换计算单源——fileEditTool.call
+ * 与 file_preview 臂构造共用同一 findActualString → preserveQuoteStyle →
+ * getPatchForEdit 序（预览与执行 byte-for-byte 同一 post 内容；禁第二套编辑
+ * 逻辑 = 停止条件 2 的结构性执法）。无实际替换（findActualString 落空且原
+ * 串不命中）→ getPatchForEdits 抛 'String not found'（臂侧映射 unavailable，
+ * 执行侧既有错误路径不变）。
+ */
+export function computeEditReplacement({
+  filePath,
+  fileContents,
+  oldString,
+  newString,
+  replaceAll = false,
+}: {
+  filePath: string
+  fileContents: string
+  oldString: string
+  newString: string
+  replaceAll?: boolean
+}): { patch: StructuredPatchHunk[]; updatedFile: string } {
+  // 引号归一（与 fileEditTool.call 同序——预览差分面消解）
+  const actualOldString = findActualString(fileContents, oldString) || oldString
+  const actualNewString = preserveQuoteStyle(oldString, actualOldString, newString)
+  return getPatchForEdit({
+    filePath,
+    fileContents,
+    oldString: actualOldString,
+    newString: actualNewString,
+    replaceAll,
+  })
+}
+
+/**
  * Applies a list of edits to a file and returns the patch and updated file.
  * Does not write the file to disk.
  *

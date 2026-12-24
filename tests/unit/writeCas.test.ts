@@ -25,8 +25,8 @@ import {
 } from '../../src/engine/tools/files/fileUtils'
 import { executeToolUse, type PipelineDeps } from '../../src/engine/pipeline/toolExecution'
 import type { Tool, ToolUseBlock } from '../../src/kernel/types/tools'
-import { fileWriteTool } from '../../src/engine/tools/files/fileWriteTool'
-import { fileEditTool } from '../../src/engine/tools/files/fileEditTool'
+import { WriteTool as fileWriteTool } from '../../src/engine/tools/files/fileWriteTool'
+import { EditTool as fileEditTool } from '../../src/engine/tools/files/fileEditTool'
 
 const sha = (s: string) => createHash('sha256').update(s, 'utf8').digest('hex')
 
