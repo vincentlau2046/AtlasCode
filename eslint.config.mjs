@@ -637,6 +637,18 @@ export default tseslint.config(
       "custom-rules/no-sync-fs": "off",
     },
   },
+  // W48-CX 必改①（f4 gate r-20261224-w48cx-gate）：hooksCore enabled 面消费
+  // engine/config/hooksConfig.ts 执法侧双纯谓词单源（shouldAllowManagedHooksOnly/
+  // shouldDisableAllHooksIncludingManaged——SDD 冻结行点名文件；读路径八零安全
+  // f4 已勘）。deep 路径 = 双谓词非 engine 门面导出面。
+  {
+    files: ["src/cli/handlers/hooksCore.ts"],
+    rules: {
+      "boundaries/entry-point": scopedEntryPoint([
+        { target: "engine", allow: ["config/hooksConfig.ts"] },
+      ]),
+    },
+  },
 
   // W-P40-3 AC-05（plan 臂）：headless 驱动 import engine/tools/plan 子门面
   //（peekPlanSlug 只读窥视身份面〔禁铸造〕+ getPlansDirectory 供 plan_file

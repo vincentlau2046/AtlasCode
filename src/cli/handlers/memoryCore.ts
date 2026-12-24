@@ -12,15 +12,23 @@
  *   expected_revision（'sha256:'+文件字节哈希，CE2/CD1a 同族字节域）+
  *   confirmed:true；create 仅 null 双向判定（裁定④）；冲突不覆盖零写入；
  *   响应 {v:1,path,revision,scope}。
+ * - 安全修形（W48-CX 安全审查 F1/F2）：project 变更族 trust-gate（tasksWriteCore
+ *   checkTrustGate 同形——未信任 scope_denied/基础设施故障 storage_error）；
+ *   create = linkSync 原子 create-if-absent（竞态败者 EEXIST→conflict，无
+ *   check-then-act 窗）；update/delete = scope 根写锁（mkdir 独占 + 锁内 CAS
+ *   复核 + 崩溃残留锁 mtime 孤儿收割）——TUI 跨进程写方无共享锁，残余竞态
+ *   收敛到单进程窗口（诚实登记非全消）。
  */
 import {
   existsSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   readFileSync,
   readdirSync,
   realpathSync,
   renameSync,
+  rmdirSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -29,6 +37,7 @@ import { createHash } from 'node:crypto'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 
 import { getMemoryBaseDir, getAutoMemPath, validateMemoryFrontmatter } from '../../memory/index.js'
+import { queryTrustStatus, type TrustCoreDeps } from '../permissionsTrustCore.js'
 
 export const MEMORY_VERSION = '1'
 export const MEMORY_STDIN_MAX_BYTES = 256 * 1024
@@ -43,6 +52,8 @@ export type MemoryErrorCode =
   | 'revision_conflict'
   | 'invalid_body'
   | 'unavailable'
+  | 'scope_denied'
+  | 'storage_error'
 
 export type MemoryItem = { path: string; revision: string }
 
@@ -114,12 +125,68 @@ export function parseMemoryArgs(argv: string[]): ParsedMemoryArgs {
 }
 
 export type MemoryDeps = {
-  /** 测试注入（user 根 = <configHome>/memory；缺省 getMemoryBaseDir()）。 */
+  /** 测试注入（user 根 = configHome 直下——生产根形 getMemoryBaseDir() 同形，f4 必改 shim 保真订正）。 */
   configHome?: string
   /** 测试注入（project 根覆盖——缺省 getAutoMemPath(cwd)）。 */
   memoryRootOverride?: string
   /** 测试注入 stdin（缺省进程 stdin 5s EOF——CLI 出口接线）。 */
   readStdin?: () => Promise<string>
+  /** 测试注入（trust fixture——缺省 kernel getGlobalClaudeFile 单源；tasksWriteCore 同形）。 */
+  file?: string
+  /** 测试注入（严格读：ENOENT → null；其他读错 throw——queryTrustStatus 同形）。 */
+  readFileText?: (path: string) => string | null
+}
+
+/** trust-gate（tasksWriteCore checkTrustGate 同形：未信任 scope_denied / 基础设施故障 storage_error）。 */
+function checkTrustGate(cwd: string, deps: MemoryDeps): 'scope_denied' | 'storage_error' | null {
+  const trustDeps: TrustCoreDeps = {}
+  if (deps.file !== undefined) trustDeps.file = deps.file
+  if (deps.readFileText !== undefined) trustDeps.readFileText = deps.readFileText
+  const trust = queryTrustStatus(cwd, trustDeps)
+  if (trust.ok === false) return 'storage_error'
+  return trust.status.effective === true ? null : 'scope_denied'
+}
+
+const WRITE_LOCK_DIR = '.memory-write.lock'
+const WRITE_LOCK_STALE_MS = 10_000
+
+/** 同步微睡（Atomics.wait；受限环境退化为立即重试）。 */
+function sleepSync(ms: number): void {
+  try {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+  } catch {
+    /* 主线程受限——跳过等待 */
+  }
+}
+
+/** scope 根写锁（mkdir 独占；崩溃残留锁 mtime >10s 视孤儿收割重试）。 */
+function acquireScopeLock(root: string): boolean {
+  const lockDir = join(root, WRITE_LOCK_DIR)
+  for (let attempt = 0; attempt < 8; attempt++) {
+    try {
+      mkdirSync(lockDir, { mode: 0o700 })
+      return true
+    } catch {
+      try {
+        if (Date.now() - statSync(lockDir).mtimeMs > WRITE_LOCK_STALE_MS) {
+          rmSync(lockDir, { recursive: true, force: true })
+          continue
+        }
+      } catch {
+        /* 锁已消失 → 重试 */
+      }
+      sleepSync(25)
+    }
+  }
+  return false
+}
+
+function releaseScopeLock(root: string): void {
+  try {
+    rmdirSync(join(root, WRITE_LOCK_DIR))
+  } catch {
+    /* 竞争释放——孤儿收割兜底 */
+  }
 }
 
 /** scope 根（裁定②组合形：user=getMemoryBaseDir；project=getAutoMemPath）。 */
@@ -128,7 +195,7 @@ function resolveScopeRoot(scope: MemoryScope, cwd: string | undefined, deps: Mem
     if (deps.memoryRootOverride !== undefined) return deps.memoryRootOverride
     return getAutoMemPath(cwd ?? process.cwd())
   }
-  if (deps.configHome !== undefined) return join(deps.configHome, 'memory')
+  if (deps.configHome !== undefined) return deps.configHome
   return getMemoryBaseDir()
 }
 
@@ -212,6 +279,7 @@ export async function runMemory(
     const walk = (dir: string, rel: string) => {
       if (!existsSync(dir)) return
       for (const e of readdirSync(dir).sort()) {
+        if (e.startsWith('.')) continue // 写锁目录/系统点文件不入册
         const fp = join(dir, e)
         const r = rel === '' ? e : rel + '/' + e
         let st: import('node:fs').Stats
@@ -249,6 +317,13 @@ export async function runMemory(
     }
   }
 
+  // 变更族：project scope trust-gate（安全修形 F2——tasksWriteCore 同形，
+  // user scope = 用户自身主目录数据不设门）
+  if (args.scope === 'project') {
+    const gate = checkTrustGate(args.cwd ?? process.cwd(), deps)
+    if (gate !== null) return { ok: false, code: gate }
+  }
+
   // 变更族：stdin 严格 JSON
   let bodyText: string
   try {
@@ -272,46 +347,83 @@ export async function runMemory(
     return { ok: false, code: 'invalid_request', message: 'expected_revision must be string or null' }
   }
 
-  const exists = existsSync(abs)
-
   if (args.verb === 'create') {
-    // 裁定④双向判定：null∧文件在=冲突；非 null∧文件缺=冲突
-    if (exists || body.expected_revision !== null) {
+    // 裁定④双向判定（fast path）；竞态终判由 linkSync 原子执行（安全修形 F1）
+    if (body.expected_revision !== null || existsSync(abs)) {
       return { ok: false, code: 'revision_conflict' }
     }
-  } else {
-    if (!exists) return { ok: false, code: 'not_found' }
+  }
+
+  // create/update：content 必为 string + frontmatter 校验（validateMemoryFrontmatter⑨，锁外纯函数）
+  if (args.verb !== 'delete') {
+    if (typeof body.content !== 'string') {
+      return { ok: false, code: 'invalid_body', message: 'content must be string' }
+    }
+    const fmErr = validateMemoryFrontmatter(body.content, abs)
+    if (fmErr !== null) {
+      return { ok: false, code: 'invalid_body', message: fmErr }
+    }
+  }
+
+  if (args.verb === 'create') {
+    // linkSync 原子 create-if-absent——no-overwrite，竞态败者 EEXIST→conflict
+    try {
+      mkdirSync(dirname(abs), { recursive: true, mode: 0o700 })
+      const tmp = `${abs}.tmp.${process.pid}.${Date.now()}`
+      try {
+        writeFileSync(tmp, body.content as string, { mode: 0o600 })
+        try {
+          linkSync(tmp, abs)
+        } catch (e) {
+          if ((e as { code?: string }).code === 'EEXIST') {
+            return { ok: false, code: 'revision_conflict' }
+          }
+          throw e
+        }
+        return { ok: true, receipt: { v: 1, path: rel, revision: fileSha(abs), scope: args.scope } }
+      } finally {
+        try {
+          rmSync(tmp, { force: true })
+        } catch {
+          /* tmp 清理尽力而为 */
+        }
+      }
+    } catch (e) {
+      return { ok: false, code: 'unavailable', message: (e as Error).message }
+    }
+  }
+
+  // update/delete：scope 根写锁内 CAS 复核（安全修形 F1——关小 check-then-act 窗）
+  if (!acquireScopeLock(root)) {
+    return { ok: false, code: 'unavailable', message: 'concurrent memory write in progress' }
+  }
+  try {
+    if (!existsSync(abs)) return { ok: false, code: 'not_found' }
     const current = fileSha(abs)
     if (body.expected_revision !== current) {
       return { ok: false, code: 'revision_conflict' }
     }
-  }
-
-  if (args.verb === 'delete') {
-    try {
+    if (args.verb === 'delete') {
       rmSync(abs)
-    } catch (e) {
-      return { ok: false, code: 'unavailable', message: (e as Error).message }
+      return { ok: true, receipt: { v: 1, path: rel, revision: 'sha256:' + '0'.repeat(64), scope: args.scope } }
     }
-    return { ok: true, receipt: { v: 1, path: rel, revision: 'sha256:' + '0'.repeat(64), scope: args.scope } }
-  }
-
-  // create/update：content 必为 string + frontmatter 校验（validateMemoryFrontmatter⑨）
-  if (typeof body.content !== 'string') {
-    return { ok: false, code: 'invalid_body', message: 'content must be string' }
-  }
-  const fmErr = validateMemoryFrontmatter(body.content, abs)
-  if (fmErr !== null) {
-    return { ok: false, code: 'invalid_body', message: fmErr }
-  }
-  try {
     mkdirSync(dirname(abs), { recursive: true, mode: 0o700 })
     const tmp = `${abs}.tmp.${process.pid}.${Date.now()}`
-    writeFileSync(tmp, body.content, { mode: 0o600 })
-    renameSync(tmp, abs) // 原子写（冲突不覆盖——CAS 已在写前判定）
+    try {
+      writeFileSync(tmp, body.content as string, { mode: 0o600 })
+      renameSync(tmp, abs) // 原子覆盖（CAS 已锁内复核）
+    } finally {
+      try {
+        rmSync(tmp, { force: true })
+      } catch {
+        /* tmp 清理尽力而为 */
+      }
+    }
     return { ok: true, receipt: { v: 1, path: rel, revision: fileSha(abs), scope: args.scope } }
   } catch (e) {
     return { ok: false, code: 'unavailable', message: (e as Error).message }
+  } finally {
+    releaseScopeLock(root)
   }
 }
 
@@ -360,5 +472,3 @@ export function reportMemoryOutcome(
   io.stdout(JSON.stringify({ v: 1, error: outcome.code, ...(outcome.message !== undefined ? { message: outcome.message } : {}) }))
   return 0
 }
-
-void statSync

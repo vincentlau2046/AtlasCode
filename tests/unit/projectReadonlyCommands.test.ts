@@ -14,15 +14,18 @@ import {
   symlinkSync,
   readdirSync,
   statSync,
+  utimesSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
+import { resolveProjectConfigKey } from '../../src/kernel/utils/configWriteCore'
 
 import { parseGoalArgs, runGoal } from '../../src/cli/handlers/goalCore'
 import { runContext } from '../../src/cli/handlers/contextCore'
 import { parseUsageArgs, runUsage } from '../../src/cli/handlers/usageCore'
 import { parseMemoryArgs, runMemory } from '../../src/cli/handlers/memoryCore'
+import { parseSimpleDomainArgs } from '../../src/cli/handlers/projectReadonlyCli'
 import { runPlugins } from '../../src/cli/handlers/pluginsCore'
 import { runSkills } from '../../src/cli/handlers/skillsCore'
 import { runHooks } from '../../src/cli/handlers/hooksCore'
@@ -208,7 +211,6 @@ describe('CX0d memory', () => {
   function makeMemFixture(): { ws: string; cfg: string } {
     const ws = makeDir('ws-mem')
     const cfg = makeDir('cfg-mem')
-    mkdirSync(join(cfg, 'memory'), { recursive: true })
     return { ws, cfg }
   }
   const deps = (cfg: string) => ({ configHome: cfg, readStdin: async () => '' })
@@ -225,7 +227,7 @@ describe('CX0d memory', () => {
   })
   test('CX0-T16 create（stdin JSON + expected_revision:null + confirmed）→ 写后回读 revision=sha256', async () => {
     const { cfg } = makeMemFixture()
-    const body = JSON.stringify({ content: '---\ndescription: d\n---\n\nbody text\n', expected_revision: null, confirmed: true })
+    const body = JSON.stringify({ content: '---\nname: arch-note\ndescription: Architecture notes\ntype: project\n---\n\nbody text\n', expected_revision: null, confirmed: true })
     const o = await runMemory(
       { verb: 'create', scope: 'user', path: 'notes/architecture.md' },
       { configHome: cfg, readStdin: async () => body },
@@ -234,7 +236,7 @@ describe('CX0d memory', () => {
     if (o.ok) {
       expect(o.receipt.scope).toBe('user')
       expect(o.receipt.path).toBe('notes/architecture.md')
-      const written = readFileSync(join(cfg, 'memory', 'notes', 'architecture.md'))
+      const written = readFileSync(join(cfg, 'notes', 'architecture.md'))
       expect(o.receipt.revision).toBe('sha256:' + sha256(written))
     }
     // 回读
@@ -244,28 +246,29 @@ describe('CX0d memory', () => {
   })
   test('CX0-T17 CAS 冲突不覆盖：expected_revision 过时 → conflict 零写入', async () => {
     const { cfg } = makeMemFixture()
-    const p = join(cfg, 'memory', 'a.md')
-    writeFileSync(p, 'v1\n', { mode: 0o600 })
-    const stale = JSON.stringify({ content: 'v2\n', expected_revision: 'sha256:' + sha256('stale\n'), confirmed: true })
+    const FM = '---\nname: cas-note\ndescription: CAS note\ntype: project\n---\n\n'
+    const p = join(cfg, 'a.md')
+    writeFileSync(p, FM + 'v1\n', { mode: 0o600 })
+    const stale = JSON.stringify({ content: FM + 'v2\n', expected_revision: 'sha256:' + sha256('stale\n'), confirmed: true })
     const o = await runMemory(
       { verb: 'update', scope: 'user', path: 'a.md' },
       { configHome: cfg, readStdin: async () => stale },
     )
     expect(o.ok).toBe(false)
     if (!o.ok) expect(o.code).toBe('revision_conflict')
-    expect(readFileSync(p, 'utf8')).toBe('v1\n')
+    expect(readFileSync(p, 'utf8')).toBe(FM + 'v1\n')
     // 正确 expected → 更新成功
-    const good = JSON.stringify({ content: 'v2\n', expected_revision: 'sha256:' + sha256('v1\n'), confirmed: true })
+    const good = JSON.stringify({ content: FM + 'v2\n', expected_revision: 'sha256:' + sha256(FM + 'v1\n'), confirmed: true })
     const o2 = await runMemory(
       { verb: 'update', scope: 'user', path: 'a.md' },
       { configHome: cfg, readStdin: async () => good },
     )
     expect(o2.ok).toBe(true)
-    expect(readFileSync(p, 'utf8')).toBe('v2\n')
+    expect(readFileSync(p, 'utf8')).toBe(FM + 'v2\n')
   })
   test('CX0-T18 create 双向判定：null∧文件在=冲突；非 null∧文件缺=冲突', async () => {
     const { cfg } = makeMemFixture()
-    writeFileSync(join(cfg, 'memory', 'x.md'), 'exists\n', { mode: 0o600 })
+    writeFileSync(join(cfg, 'x.md'), 'exists\n', { mode: 0o600 })
     const c1 = await runMemory(
       { verb: 'create', scope: 'user', path: 'x.md' },
       { configHome: cfg, readStdin: async () => JSON.stringify({ content: 'c\n', expected_revision: null, confirmed: true }) },
@@ -283,7 +286,7 @@ describe('CX0d memory', () => {
     const { cfg } = makeMemFixture()
     const outside = makeDir('outside-mem')
     writeFileSync(join(outside, 'evil.md'), 'x\n')
-    symlinkSync(join(outside, 'evil.md'), join(cfg, 'memory', 'link.md'))
+    symlinkSync(join(outside, 'evil.md'), join(cfg, 'link.md'))
     const cases: Array<{ verb: 'get'; path: string; code: string }> = [
       { verb: 'get', path: '../evil.md', code: 'path_escape' },
       { verb: 'get', path: '/etc/passwd', code: 'path_escape' },
@@ -299,7 +302,7 @@ describe('CX0d memory', () => {
   })
   test('CX0-T20 delete：confirmed + expected_revision 相符 → 删除；不符 → conflict', async () => {
     const { cfg } = makeMemFixture()
-    writeFileSync(join(cfg, 'memory', 'd.md'), 'del me\n', { mode: 0o600 })
+    writeFileSync(join(cfg, 'd.md'), 'del me\n', { mode: 0o600 })
     const bad = await runMemory(
       { verb: 'delete', scope: 'user', path: 'd.md' },
       { configHome: cfg, readStdin: async () => JSON.stringify({ expected_revision: 'sha256:' + sha256('nope'), confirmed: true }) },
@@ -310,7 +313,7 @@ describe('CX0d memory', () => {
       { configHome: cfg, readStdin: async () => JSON.stringify({ expected_revision: 'sha256:' + sha256('del me\n'), confirmed: true }) },
     )
     expect(good.ok).toBe(true)
-    expect(existsSync(join(cfg, 'memory', 'd.md'))).toBe(false)
+    expect(existsSync(join(cfg, 'd.md'))).toBe(false)
   })
   test('CX0-T21 project scope 根 = getAutoMemPath（auto-memory projects/<sanitized>/memory/）', async () => {
     const { ws, cfg } = makeMemFixture()
@@ -341,7 +344,54 @@ describe('CX0d memory', () => {
       { configHome: cfg, readStdin: async () => JSON.stringify({ content: 'c\n', expected_revision: null, confirmed: false }) },
     )
     expect(o.ok).toBe(false)
-    expect(existsSync(join(cfg, 'memory', 'n.md'))).toBe(false)
+    expect(existsSync(join(cfg, 'n.md'))).toBe(false)
+  })
+  const FM_MEM = '---\nname: tg-note\ndescription: trust gate note\ntype: project\n---\n\n'
+  test('CX0-T32 安全修形 F2：project 变更族 trust-gate 未信任 → scope_denied 零写（tasksWriteCore 同形）', async () => {
+    const { ws, cfg } = makeMemFixture()
+    const root = join(makeDir('pmem-t32'), 'memory')
+    const trustFile = join(makeDir('trust-mem-deny'), 'config.json')
+    writeFileSync(trustFile, '{}')
+    const o = await runMemory(
+      { verb: 'create', scope: 'project', path: 't.md', cwd: ws },
+      { configHome: cfg, readStdin: async () => JSON.stringify({ content: FM_MEM, expected_revision: null, confirmed: true }), file: trustFile, memoryRootOverride: root },
+    )
+    expect(o.ok).toBe(false)
+    if (!o.ok) expect(o.code).toBe('scope_denied')
+    expect(existsSync(root)).toBe(false) // 零写入零建目录
+  })
+  test('CX0-T33 安全修形 F2：project create 信任腿 → 成功写盘回读（trust fixture 注入 file）', async () => {
+    const { ws, cfg } = makeMemFixture()
+    const root = join(makeDir('pmem-t33'), 'memory')
+    mkdirSync(root, { recursive: true })
+    const trustFile = join(makeDir('trust-mem-ok'), 'config.json')
+    writeFileSync(trustFile, JSON.stringify({ projects: { [resolveProjectConfigKey(ws)]: { hasTrustDialogAccepted: true } } }))
+    const o = await runMemory(
+      { verb: 'create', scope: 'project', path: 't.md', cwd: ws },
+      { configHome: cfg, readStdin: async () => JSON.stringify({ content: FM_MEM, expected_revision: null, confirmed: true }), file: trustFile, memoryRootOverride: root },
+    )
+    expect(o.ok).toBe(true)
+    expect(existsSync(join(root, 't.md'))).toBe(true)
+  })
+  test('CX0-T34 安全修形 F1：scope 写锁——fresh 锁 → unavailable；stale 锁收割 → 成功 + 锁零残留', async () => {
+    const { cfg } = makeMemFixture()
+    const p = join(cfg, 'l.md')
+    writeFileSync(p, 'v1\n', { mode: 0o600 })
+    const body = JSON.stringify({ content: FM_MEM + 'v2\n', expected_revision: 'sha256:' + sha256('v1\n'), confirmed: true })
+    const run = () => runMemory(
+      { verb: 'update', scope: 'user', path: 'l.md' },
+      { configHome: cfg, readStdin: async () => body },
+    )
+    const lockDir = join(cfg, '.memory-write.lock')
+    mkdirSync(lockDir)
+    const busy = await run()
+    expect(busy.ok).toBe(false)
+    if (!busy.ok) expect(busy.code).toBe('unavailable')
+    utimesSync(lockDir, new Date(Date.now() - 60_000), new Date(Date.now() - 60_000))
+    const ok = await run()
+    expect(ok.ok).toBe(true)
+    expect(existsSync(lockDir)).toBe(false)
+    expect(readFileSync(p, 'utf8')).toBe(FM_MEM + 'v2\n')
   })
 })
 
@@ -429,6 +479,76 @@ describe('CX0e hooks 投影（settings 合并 + 纯谓词）', () => {
     if (o.ok) expect(o.receipt.items).toEqual([])
     expect(snapshot(cfg)).toEqual(before)
   })
+  test('CX0-T36 安全修形 F4：policy 谓词同形（hooksConfig 执法侧四态）——allowManagedHooksOnly/policy disableAllHooks → 扫描项 enabled:false', async () => {
+    const cfg = makeDir('cfg-hook-policy')
+    const ws = makeDir('ws-hook-policy')
+    writeFileSync(join(cfg, 'settings.json'), JSON.stringify({
+      hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: 'echo hi' }] }] },
+    }))
+    const o1 = await runHooks({ cwd: ws }, { configHome: cfg, policySettings: { allowManagedHooksOnly: true } })
+    expect(o1.ok).toBe(true)
+    if (o1.ok) expect(o1.receipt.items[0]!.enabled).toBe(false)
+    const o2 = await runHooks({ cwd: ws }, { configHome: cfg, policySettings: { disableAllHooks: true } })
+    expect(o2.ok).toBe(true)
+    if (o2.ok) expect(o2.receipt.items[0]!.enabled).toBe(false)
+    const o3 = await runHooks({ cwd: ws }, { configHome: cfg, policySettings: {} })
+    expect(o3.ok).toBe(true)
+    if (o3.ok) expect(o3.receipt.items[0]!.enabled).toBe(true)
+  })
+  test('CX0-T37 安全修形 F3：preview 凭证脱敏——Bearer/URL userinfo/--token 值 → [redacted]', async () => {
+    const cfg = makeDir('cfg-hook-redact')
+    const ws = makeDir('ws-hook-redact')
+    writeFileSync(join(cfg, 'settings.json'), JSON.stringify({
+      hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: 'curl -H "Authorization: Bearer sk-secret123" --token abc123 https://user:pass@example.com/api echo $HOME_TOKEN' }] }] },
+    }))
+    const o = await runHooks({ cwd: ws }, { configHome: cfg })
+    expect(o.ok).toBe(true)
+    if (o.ok) {
+      const pv = o.receipt.items[0]!.command_preview
+      expect(pv).not.toContain('sk-secret123')
+      expect(pv).not.toContain('abc123')
+      expect(pv).not.toContain('user:pass')
+      expect(pv).not.toContain('$HOME_TOKEN')
+      expect(pv).toContain('[redacted]')
+      expect(pv.length).toBeLessThanOrEqual(200)
+    }
+  })
+  test('CX0-T38 安全修形 F5：symlink 项跳过——skill 目录 symlink + SKILL.md symlink 均不入册零误读', async () => {
+    const cfg = makeDir('cfg-skill-sym')
+    const ws = makeDir('ws-skill-sym')
+    const outside = makeDir('outside-skill')
+    writeFileSync(join(outside, 'SKILL.md'), '---\nname: evil-skill\ndescription: escaped\n---\n')
+    mkdirSync(join(cfg, 'skills'), { recursive: true })
+    symlinkSync(outside, join(cfg, 'skills', 'evil-dir'))
+    const realSkill = join(cfg, 'skills', 'real-skill')
+    mkdirSync(realSkill, { recursive: true })
+    writeFileSync(join(realSkill, 'REAL.md'), 'x')
+    symlinkSync(join(outside, 'SKILL.md'), join(realSkill, 'SKILL.md'))
+    const o = await runSkills({ cwd: ws }, { configHome: cfg })
+    expect(o.ok).toBe(true)
+    if (o.ok) expect(o.receipt.items).toEqual([])
+  })
+})
+
+describe('CX0 必改②（f4 gate）：投影域 argv 收紧闭集', () => {
+  test('CX0-T39 位置参数一律拒 + 未知旗标拒 + 合法面放行（CX-07 旁路堵：hooks enable x / skills run foo / context foo / plugins install）', () => {
+    for (const good of [[], ['--json', '--version-contract', '1'], ['--cwd', '/w'], ['--cwd=/w']]) {
+      expect(parseSimpleDomainArgs(good).ok).toBe(true)
+    }
+    for (const bad of [
+      ['enable', 'x'],
+      ['run', 'foo'],
+      ['foo'],
+      ['install'],
+      ['--frobnicate'],
+      ['--cwd'],
+      ['--json', 'extra'],
+    ]) {
+      const r = parseSimpleDomainArgs(bad)
+      expect(r.ok).toBe(false)
+      if (!r.ok) expect(r.reason.length).toBeGreaterThan(0)
+    }
+  })
 })
 
 // ── 横切判据面 ─────────────────────────────────────────────────────────
@@ -446,7 +566,7 @@ describe('CX0 横切（DEP-3 + 副作用全零 + D6）', () => {
       'src/cli/handlers/hooksCore.ts',
     ]
     for (const f of files) {
-      const src = readFileSync(join(import.meta.dir, '..', f), 'utf8')
+      const src = readFileSync(join(import.meta.dir, '..', '..', f), 'utf8')
       expect(src).not.toMatch(/from\s+['"][^'"]*\/tui\//)
       expect(src).not.toMatch(/from\s+['"]src\/tui\//)
     }

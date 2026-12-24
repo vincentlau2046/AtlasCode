@@ -3,16 +3,24 @@
  * （W48-CX CX0e hooks 投影，工单 @02e1ede5 §1；SDD @96eb0cad §CX0e）。
  *
  * 契约（SDD 冻结面）：settings 合并 hooks 配置（user settings.json +
- * project .atlas/settings.json）+ 纯策略谓词（disableAllHooks/
- * allowManagedHooksOnly——hooksConfig.ts:57 同族⑤），**永不 runHooks**。
+ * project <configDirName>/settings.json）+ 纯策略谓词（disableAllHooks/
+ * allowManagedHooksOnly——enabled 面消费 engine/config/hooksConfig.ts 执法侧
+ * 双谓词单源〔f4 gate 必改①：policy 设真时非 managed 项 enabled:false，
+ * hooksConfig getHooksFromAllowedSources :53-76 四态同形；本核只列非 managed
+ * 源 → managed-only 态即全禁〕），**永不 runHooks**。
  * 输出 {id,event,matcher|null,source,scope,enabled,command_kind:'shell',
- * command_preview}——有界脱敏 preview（≤200 字符，无 env 值）。
+ * command_preview}——有界脱敏 preview（≤200 字符，无 env 值；安全修形 F3
+ * 加性凭证脱敏：Bearer/URL userinfo/token 旗标值 → [redacted]）。
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { getAtlasConfigHomeDir } from '../../kernel/utils/envUtils.js'
 import { getConfigDirNameForProject } from '../../shared/index.js'
+import {
+  shouldAllowManagedHooksOnly,
+  shouldDisableAllHooksIncludingManaged,
+} from '../../engine/config/hooksConfig.js'
 
 export const HOOKS_VERSION = '1'
 
@@ -42,11 +50,21 @@ export type HooksOutcome =
 export type HooksDeps = {
   /** 测试注入（user settings 根 = <configHome>/settings.json）。 */
   configHome?: string
+  /** 测试注入（policy settings——缺省 hooksConfig.ts 执法侧双谓词单源）。 */
+  policySettings?: SettingsShape
 }
 
-/** 有界脱敏 preview：截断 + 剥 $VAR/`${...}` env 引用（禁 env 值面）。 */
+/** 有界脱敏 preview：剥 $VAR/`${...}` env 引用（禁 env 值面）+ 凭证脱敏 + 截断。 */
 function sanitizePreview(command: string): string {
   let s = command.replace(/\$\{[^}]*\}/g, '[env]').replace(/\$[A-Za-z_][A-Za-z0-9_]*/g, '[env]')
+  // 安全修形 F3（加性）：内联凭证高信号模式 → [redacted]
+  s = s.replace(/\b(https?:\/\/)[^\s/@]+:[^\s/@]+@/g, '$1[redacted]@') // URL userinfo
+  s = s.replace(/\b(bearer\s+)(\S+)/gi, '$1[redacted]') // Bearer 先行（防 authorization 规则吞词留值）
+  s = s.replace(/(authorization\s*[=:]\s*)(\S+)/gi, '$1[redacted]')
+  s = s.replace(
+    /(--?(?:api[-_]?key|token|password|passwd|secret|credentials?)(?:[=:\s]))([^\s]+)/gi,
+    '$1[redacted]',
+  )
   if (s.length > PREVIEW_MAX_CHARS) s = s.slice(0, PREVIEW_MAX_CHARS)
   return s
 }
@@ -81,9 +99,19 @@ export async function runHooks(
     ? readSettings(join(args.cwd, getConfigDirNameForProject(), 'settings.json')) ?? {}
     : {}
 
-  // 纯策略谓词（§0-⑤ 同族——本核自持同形判定，settings 合并后单源）
-  const disableAll =
+  // 纯策略谓词（f4 gate 必改①：消费 hooksConfig.ts 执法侧双谓词单源；
+  // deps 注入面仅供单测——生产路径零重实现）。本核只列非 managed 源：
+  // policy disableAllHooks / policy allowManagedHooksOnly / 非 managed
+  // disableAllHooks 三态下扫描项一律 enabled:false（managed-only 态即全禁）。
+  const policyDisableAll = deps.policySettings !== undefined
+    ? deps.policySettings.disableAllHooks === true
+    : shouldDisableAllHooksIncludingManaged()
+  const policyManagedOnly = deps.policySettings !== undefined
+    ? deps.policySettings.allowManagedHooksOnly === true
+    : shouldAllowManagedHooksOnly()
+  const nonManagedDisableAll =
     userSettings.disableAllHooks === true || projectSettings.disableAllHooks === true
+  const disableAll = policyDisableAll || policyManagedOnly || nonManagedDisableAll
 
   const sources: Array<{
     name: 'user' | 'project'

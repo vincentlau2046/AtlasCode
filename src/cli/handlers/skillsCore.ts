@@ -4,11 +4,13 @@
  *
  * 契约（SDD 冻结面）：SKILL.md frontmatter 扫描（parseFrontmatter
  * frontmatterParser.ts:125 纯助手④），**永不执行 `!` shell 块、不改系统提示**。
- * user 根 = <configHome>/skills；project 根 = <cwd>/.atlas/skills。
+ * user 根 = <configHome>/skills；project 根 = <cwd>/<configDirName>/skills
+ * （getConfigDirNameForProject 单源）。安全修形 F5：skill 目录/SKILL.md
+ * symlink 与非 regular 拒入册 + realpath 包含判定（读面防逃逸投影）。
  * 损坏 frontmatter → partial_errors:[{id,code:'corrupt_frontmatter'}]。
  */
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
+import { join, sep } from 'node:path'
 
 import { parseFrontmatter } from '../../memory/index.js'
 import { getAtlasConfigHomeDir } from '../../kernel/utils/envUtils.js'
@@ -48,9 +50,29 @@ function scanSkillDir(
   partial_errors: Array<{ id: string; code: string }>,
 ): void {
   if (!existsSync(root)) return
+  let rootReal: string
+  try {
+    rootReal = realpathSync(root)
+  } catch {
+    return
+  }
   for (const dir of readdirSync(root).sort()) {
+    // 安全修形 F5：skill 目录 symlink → 跳过（读面防逃逸投影，memoryCore list 同族）
+    try {
+      if (lstatSync(join(root, dir)).isSymbolicLink()) continue
+    } catch {
+      continue
+    }
     const skillMd = join(root, dir, 'SKILL.md')
-    if (!existsSync(skillMd)) continue
+    // SKILL.md 必须 = root 内常规文件（symlink/非 regular 拒 + realpath 包含判定）
+    try {
+      const st = lstatSync(skillMd)
+      if (st.isSymbolicLink() || !st.isFile()) continue
+      const realFile = realpathSync(skillMd)
+      if (realFile !== rootReal && !realFile.startsWith(rootReal + sep)) continue
+    } catch {
+      continue
+    }
     let content: string
     try {
       content = readFileSync(skillMd, 'utf8')

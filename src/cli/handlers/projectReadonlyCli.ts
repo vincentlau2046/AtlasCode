@@ -33,6 +33,37 @@ const io = {
   stderr: (line: string) => process.stderr.write(line + '\n'),
 }
 
+/**
+ * 投影域严格 argv 解析（f4 gate 必改②：位置参数缺席或闭集外 → 拒——
+ * `hooks enable x` / `skills run foo` / `context foo` / `plugins install`
+ * 一律 rc2 unsupported，堵 CX-07 旁路面；未知旗标拒；支持集 = --json /
+ * --version-contract / --cwd）。tests 消费（CX0-T39）。
+ */
+export type ParsedSimpleArgs =
+  | { ok: true; cwd?: string }
+  | { ok: false; reason: string }
+
+export function parseSimpleDomainArgs(rest: string[]): ParsedSimpleArgs {
+  let cwd: string | undefined
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i]!
+    if (a === '--json') continue
+    if (a === '--version-contract' || a.startsWith('--version-contract=')) {
+      if (a === '--version-contract') i++
+      continue
+    }
+    if (a === '--cwd' || a.startsWith('--cwd=')) {
+      const v = a === '--cwd' ? rest[++i] : a.slice('--cwd='.length)
+      if (v === undefined) return { ok: false, reason: 'missing --cwd value' }
+      cwd = v
+      continue
+    }
+    if (a.startsWith('--')) return { ok: false, reason: `unknown option ${a}` }
+    return { ok: false, reason: `unsupported argument ${a} (read-only projection domain takes no positional arguments)` }
+  }
+  return { ok: true, ...(cwd !== undefined ? { cwd } : {}) }
+}
+
 /** CX0 六域早拦截总入口（argv = 除去 bin 后全量，argv[0] = 域名词）。 */
 export async function dispatchProjectReadonly(argv: string[]): Promise<void> {
   const domain = argv[0]!
@@ -48,11 +79,12 @@ export async function dispatchProjectReadonly(argv: string[]): Promise<void> {
         process.exit(reportGoalOutcome(await runGoal(parsed), io))
       }
       case 'context': {
-        let cwd: string | undefined
-        for (let i = 0; i < rest.length; i++) {
-          if (rest[i] === '--cwd') cwd = rest[i + 1]
+        const parsed = parseSimpleDomainArgs(rest)
+        if (parsed.ok === false) {
+          io.stderr(`atlas context: ${parsed.reason}\nusage: atlas context --json --version-contract 1 [--cwd <dir>]`)
+          process.exit(2)
         }
-        process.exit(reportContextOutcome(await runContext({ cwd }), io))
+        process.exit(reportContextOutcome(await runContext(parsed), io))
       }
       case 'usage': {
         const parsed = parseUsageArgs(rest)
@@ -71,25 +103,28 @@ export async function dispatchProjectReadonly(argv: string[]): Promise<void> {
         process.exit(reportMemoryOutcome(await runMemory(parsed), io))
       }
       case 'plugins': {
-        let cwd: string | undefined
-        for (let i = 0; i < rest.length; i++) {
-          if (rest[i] === '--cwd') cwd = rest[i + 1]
+        const parsed = parseSimpleDomainArgs(rest)
+        if (parsed.ok === false) {
+          io.stderr(`atlas plugins: ${parsed.reason}\nusage: atlas plugins --json --version-contract 1 [--cwd <dir>]`)
+          process.exit(2)
         }
-        process.exit(reportPluginsOutcome(await runPlugins({ cwd }), io))
+        process.exit(reportPluginsOutcome(await runPlugins(parsed), io))
       }
       case 'skills': {
-        let cwd: string | undefined
-        for (let i = 0; i < rest.length; i++) {
-          if (rest[i] === '--cwd') cwd = rest[i + 1]
+        const parsed = parseSimpleDomainArgs(rest)
+        if (parsed.ok === false) {
+          io.stderr(`atlas skills: ${parsed.reason}\nusage: atlas skills --json --version-contract 1 [--cwd <dir>]`)
+          process.exit(2)
         }
-        process.exit(reportSkillsOutcome(await runSkills({ cwd }), io))
+        process.exit(reportSkillsOutcome(await runSkills(parsed), io))
       }
       case 'hooks': {
-        let cwd: string | undefined
-        for (let i = 0; i < rest.length; i++) {
-          if (rest[i] === '--cwd') cwd = rest[i + 1]
+        const parsed = parseSimpleDomainArgs(rest)
+        if (parsed.ok === false) {
+          io.stderr(`atlas hooks: ${parsed.reason}\nusage: atlas hooks --json --version-contract 1 [--cwd <dir>]`)
+          process.exit(2)
         }
-        process.exit(reportHooksOutcome(await runHooks({ cwd }), io))
+        process.exit(reportHooksOutcome(await runHooks(parsed), io))
       }
     }
   } catch (e) {
