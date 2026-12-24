@@ -4,6 +4,17 @@
 启动时抓取本文件缓存展示，见 `src/tui/utils/releaseNotes.ts`）。
 版本纪律：`0.1.x` 内自主递增，跨 `0.2`/`1.0` 需产品裁定。
 
+## v0.1.174（2026-12-24）
+
+**W47-CD：文件预览臂决策期绑定 + 检查点子系统 + changes list**（工单 v1.0 @1dcffe04 双签（预审放行零必改+登记 2）+ gate 采认 @0f016206（LA/LB 独立活体——LB 决策期重哈希 fail-closed 两域逐字节直证）放行段 L；0.1.174 候→现版）。
+
+- **CD0 file_preview 臂**：settleApprovalViaChannel 单源装配（禁第二套）；摘要标注摘录形（post_sha256/diff ≤128KiB/binary 三字段全形面）；Edit 预览收编 computeEditReplacement 单源 + pre-image stat 前置门 8MiB + diff 生成异常 → unavailable fail-closed。
+- **CD0b 决策期重哈希 fail-closed**：pre_sha256 = 审批时磁盘字节域 / post = 投影域（与 CP1-X3 同构**分域并行不混**——sha256 原语共享、钉逻辑分立）；决策前外部篡改 → approve → 重哈希失配 → **零写入**（LB 活体逐字节直证）。
+- **CD1 写入 CAS + CD1b 检查点子系统**：engine 自有 attribution:'tool_only'（shell/bash 不可恢复如实=诚实边界）+ manifest 逐 turn + 1MiB/200 上限 skipped 诚实边界 + 三命令 CLI（trust 同门）+ **永不 git 破坏性命令 grep 守卫腿族**。
+- **CD2 changes list**：只读 porcelain=v2 -z（execFile argv + GIT_OPTIONAL_LOCKS=0）+ 非 Git D6 闭集 + source 双值分立（D1 同形）。
+
+**破坏性变化**：无——additive 面（file_preview 臂为 opt-in 审批流新增能力；changes/checkpoint 新命令族）。
+
 ## v0.1.173（2026-12-24）
 
 **W46-CR：诚实边界运行事件流**（工单 v1.0 @b2114fb0 双签（预审有条件通过——必改 1 八行矩阵补齐折入）+ gate 采认 @1b3d6c25（L3 活体抓获必改→修形复验闭：registry 邻位挂沿主后台形覆盖 + T12 判别腿 13/13）放行段 L；0.1.173 候→现版）。
