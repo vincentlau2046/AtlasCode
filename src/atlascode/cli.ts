@@ -203,6 +203,17 @@ async function binMain(): Promise<void> {
     await dispatchChangesList(argv.slice(1))
     return
   }
+  // W48-CX CX0（工单 v1.0 @02e1ede5 §1；SDD §CX0 锚 96eb0cad）：六域只读
+  // 命令族（goal/context/usage/memory/plugins/skills/hooks）早拦截（runs
+  // capabilities 同形：先于 TUI 前向与组合根——八零硬边界 core 自持；
+  // unsupported 闭集 = goal 变更动词/插件安装（argv 层拒绝）。
+  if (['goal', 'context', 'usage', 'memory', 'plugins', 'skills', 'hooks'].includes(argv[0] ?? '')) {
+    const { dispatchProjectReadonly } = await import(
+      '../cli/handlers/projectReadonlyCli.js'
+    )
+    await dispatchProjectReadonly(argv)
+    return
+  }
   // W-APPROVALRULES-1（0.1.156 候）：`permissions capabilities` 早拦截
   //（tasks snapshot 同形：先于 TUI 前向与 getCoreDependencies——契约红线
   //「查询只读：零会话创建/零规则库/零 MCP/hooks/推理/网络探测/零配置写入；
