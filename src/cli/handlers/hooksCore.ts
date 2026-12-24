@@ -59,16 +59,30 @@ function sanitizePreview(command: string): string {
   let s = command.replace(/\$\{[^}]*\}/g, '[env]').replace(/\$[A-Za-z_][A-Za-z0-9_]*/g, '[env]')
   // 安全修形 F3（加性）：内联凭证高信号模式 → [redacted]
   s = s.replace(/\b(https?:\/\/)[^\s/@]+:[^\s/@]+@/g, '$1[redacted]@') // URL userinfo
+  // fail-closed（四轮 F2+五轮 F1）：未闭合引号的凭证值 → 自旗标起截尾全吞
+  // （须先于部分替换跑——否则 \S+ 吞首词留尾；循环收敛至不动点——多重
+  // 未闭合引号逐重吞并，同形闭引号互扰消解）
+  const failClosedRe =
+    /((?:--?|\b)(?:x-)?api[-_]?key|token|password|passwd|secret|credentials?|authorization)((?:\s*[=:]\s*)|\s+)("[^"]*|'[^']*)$/gi
+  // 循环至不动点（六轮 F1：每次成功匹配吞并一个未闭合引号凭证值——被替换
+  // 面 [redacted] 不含引号/旗标 token，可匹配旗标集严格收缩必终止；无人工
+  // 次数界——>4 重未闭合引号同样全吞）
+  for (;;) {
+    const before = s
+    s = s.replace(failClosedRe, '$1$2[redacted]')
+    if (s === before) break
+  }
   // scheme+credential 形（Basic/Bearer/token/digest——scheme 与值一并吞，防吞词留值）
   s = s.replace(
     /(authorization\s*[=:]\s*)(basic|bearer|token|digest)(\s+)(\S+)/gi,
     '$1$2$3[redacted]',
   )
   s = s.replace(/\b(bearer\s+)(\S+)/gi, '$1[redacted]') // 无 Authorization: 前缀的裸 Bearer
-  s = s.replace(/(authorization\s*[=:]\s*)("[^"]*"|'[^']*'|\S+)/gi, '$1[redacted]') // 残余 opaque 值（引号形整体吞）
-  // 凭证旗标（含 X-Api-Key 头形；单双引号值整体吞）
+  // 残余 opaque 值（引号形含转义整体吞）
+  s = s.replace(/(authorization\s*[=:]\s*)("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\S+)/gi, '$1[redacted]')
+  // 凭证旗标（含 X-Api-Key 头形；单双引号值含转义整体吞）
   s = s.replace(
-    /((?:--?|\b)(?:x-)?api[-_]?key|token|password|passwd|secret|credentials?)((?:\s*[=:]\s*)|\s+)("[^"]*"|'[^']*'|\S+)/gi,
+    /((?:--?|\b)(?:x-)?api[-_]?key|token|password|passwd|secret|credentials?)((?:\s*[=:]\s*)|\s+)("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\S+)/gi,
     '$1$2[redacted]',
   )
   if (s.length > PREVIEW_MAX_CHARS) s = s.slice(0, PREVIEW_MAX_CHARS)

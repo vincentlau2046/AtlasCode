@@ -6,7 +6,12 @@
  * frontmatterParser.ts:125 纯助手④），**永不执行 `!` shell 块、不改系统提示**。
  * user 根 = <configHome>/skills；project 根 = <cwd>/<configDirName>/skills
  * （getConfigDirNameForProject 单源）。安全修形 F5：skill 目录/SKILL.md
- * symlink 与非 regular 拒入册 + realpath 包含判定（读面防逃逸投影）。
+ * symlink 与非 regular 拒入册 + realpath 包含判定 + project scope 祖先链
+ * 检查（读面防逃逸投影）。保证边界（四轮 F3 登记）：lstat/realpath→read
+ * 链与实际 readFileSync 之间的并发置换（symlink TOCTOU race）在本核一次性
+ * 进程只读投影的威胁模型外——本核非权限边界，投影消费方以执法侧（SkillTool
+ * 加载）为准；node:fs 同步 API 无 openat(O_NOFOLLOW) 等价面，并发置换保证
+ * 显式不作承诺（fail-closed 静态检查已覆盖静态形态）。
  * 损坏 frontmatter → partial_errors:[{id,code:'corrupt_frontmatter'}]。
  */
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs'

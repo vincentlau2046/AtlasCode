@@ -274,6 +274,15 @@ export async function runMemory(
     return { ok: false, code: 'unavailable', message: (e as Error).message }
   }
 
+  // trust-gate（五轮 F2：project scope 全动词——list/get 读面一并 fail-closed，
+  // Web 消费面防未信任工作区记忆内容投影；user scope = 用户自身数据不设门。
+  // 变更族另有 pre-fast-path/锁内复核 belt&suspenders——stdin 挂起窗内撤销
+  // 仍 fail-closed）
+  if (args.scope === 'project') {
+    const gate = checkTrustGate(args.cwd ?? process.cwd(), deps)
+    if (gate !== null) return { ok: false, code: gate }
+  }
+
   if (args.verb === 'list') {
     const items: MemoryItem[] = []
     const walk = (dir: string, rel: string) => {
