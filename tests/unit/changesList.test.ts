@@ -92,9 +92,9 @@ describe('CD2 changes list 核（runChangesList）', () => {
     beginCheckpointTurn({ turnId: 't1', sessionId: 's1', rootDir, cwd: ws })
     try {
       const f = join(ws, 'tracked.txt')
-      captureCheckpointPreimage(f)
+      const pre = captureCheckpointPreimage(f)
       writeFileSync(f, 'v3\n')
-      recordCheckpointWrite(f)
+      recordCheckpointWrite(f, pre)
     } finally {
       endCheckpointTurn()
     }
