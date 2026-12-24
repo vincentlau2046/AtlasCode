@@ -183,6 +183,12 @@ export type GateVerdict = {
   reason?: string
   ask?: boolean
   updatedInput?: unknown
+  /** W44-CS CS2b（0.1.171 候）：Auto 分类器故障三分类（unparseable|timeout|
+   * service_error——分类器本体 allow/正常拒绝不附）。仅 headless autoDecide
+   * 分类器车道设置；permission_denials 记账面 additive auto_failure_kind
+   * 投影（B 形裁定 @56309e06 工单 §5-⑦：approval_denied 零发射守恒，
+   * mapDenyEvent classifier→null 防线零触碰）。加性字段：既有构造点零改动。 */
+  autoFailureKind?: 'unparseable' | 'timeout' | 'service_error'
   /** #278 A4 allow 面（0.1.26）：engine 门 allow 判定附带的 decisionReason（rule-allow /
    *  mode-bypass 等「为何自动放行」结构体），供 TUI 桥（loopPermissionBridge）在确定性
    *  allow 快路径置 setAllowVerdict → 成功卡渲可解释句。deny/ask 走 reason 字符串，

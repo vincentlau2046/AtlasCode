@@ -94,7 +94,12 @@ describe('classifyActionForAuto（A03 腿）', () => {
         },
       }),
     })
-    expect(verdict).toEqual({ outcome: 'deny', reason: 'classifier response unparseable' })
+    // W44-CS CS2b（0.1.171 候）：failureKind additive——unparseable 腿附新键。
+    expect(verdict).toEqual({
+      outcome: 'deny',
+      reason: 'classifier response unparseable',
+      failureKind: 'unparseable',
+    })
   })
 
   test('异常腿：chat 抛异常 → deny（error 类名，零悬挂）', async () => {
@@ -123,7 +128,12 @@ describe('classifyActionForAuto（A03 腿）', () => {
           })
         }),
     })
-    expect(verdict).toEqual({ outcome: 'deny', reason: 'classifier timeout' })
+    // W44-CS CS2b（0.1.171 候）：failureKind additive——timeout 腿附新键。
+    expect(verdict).toEqual({
+      outcome: 'deny',
+      reason: 'classifier timeout',
+      failureKind: 'timeout',
+    })
   })
 
   test('零执行证明（结构性）：deny verdict 由 gate 站点在工具执行前返回——本核不触执行面（纯函数无副作用）', async () => {

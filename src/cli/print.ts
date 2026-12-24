@@ -2006,9 +2006,16 @@ export async function runHeadless(
       if (classifierVerdict.outcome === 'allow') {
         return { allowed: true }
       }
+      // W44-CS CS2b（0.1.171 候）：分类器故障三分类随 deny verdict 下行——
+      // permission_denials 记账面 additive auto_failure_kind 投影（B 形裁
+      // 定 @56309e06 工单 §5-⑦；正常拒绝无 failureKind → verdict 无该键）。
       return {
         allowed: false,
         reason: `auto classifier: ${classifierVerdict.reason}`,
+        ...(classifierVerdict.outcome === 'deny' &&
+        classifierVerdict.failureKind !== undefined
+          ? { autoFailureKind: classifierVerdict.failureKind }
+          : {}),
       }
     }
     // W4（0.1.156 候）：持久规则匹配前置腿（契约 §3——default 模式普通可
@@ -2076,6 +2083,11 @@ export async function runHeadless(
             ? (input as Record<string, unknown>)
             : {},
         ...(verdict.reason !== undefined ? { reason: verdict.reason } : {}),
+        // W44-CS CS2b（0.1.171 候）：Auto 分类器故障三分类 additive——
+        // 仅分类器故障 deny 携带（正常拒绝/规则拒零该键，B 形裁定）。
+        ...(verdict.autoFailureKind !== undefined
+          ? { auto_failure_kind: verdict.autoFailureKind }
+          : {}),
       })
     }
     return verdict
