@@ -360,6 +360,21 @@ describe('CX0d memory', () => {
     if (!o.ok) expect(o.code).toBe('scope_denied')
     expect(existsSync(root)).toBe(false) // 零写入零建目录
   })
+  test('CX0-T44 安全三轮 F2：未信任 create 覆已存在路径 → scope_denied（存在性 oracle 堵——gate 先于 fast-path）', async () => {
+    const { ws, cfg } = makeMemFixture()
+    const root = join(makeDir('pmem-t44'), 'memory')
+    mkdirSync(root, { recursive: true })
+    writeFileSync(join(root, 'e.md'), 'exists\n', { mode: 0o600 })
+    const trustFile = join(makeDir('trust-mem-t44'), 'config.json')
+    writeFileSync(trustFile, '{}')
+    const o = await runMemory(
+      { verb: 'create', scope: 'project', path: 'e.md', cwd: ws },
+      { configHome: cfg, readStdin: async () => JSON.stringify({ content: FM_MEM, expected_revision: null, confirmed: true }), file: trustFile, memoryRootOverride: root },
+    )
+    expect(o.ok).toBe(false)
+    if (!o.ok) expect(o.code).toBe('scope_denied') // 非 revision_conflict——不泄存在性
+    expect(readFileSync(join(root, 'e.md'), 'utf8')).toBe('exists\n') // 零触碰
+  })
   test('CX0-T33 安全修形 F2：project create 信任腿 → 成功写盘回读（trust fixture 注入 file）', async () => {
     const { ws, cfg } = makeMemFixture()
     const root = join(makeDir('pmem-t33'), 'memory')
@@ -551,6 +566,20 @@ describe('CX0e hooks 投影（settings 合并 + 纯谓词）', () => {
       expect(pv).not.toContain('a:b@')
     }
   })
+  test('CX0-T40b 安全三轮 F1：单引号值 + =引号形零残留', async () => {
+    const cfg = makeDir('cfg-hook-redact3')
+    const ws = makeDir('ws-hook-redact3')
+    writeFileSync(join(cfg, 'settings.json'), JSON.stringify({
+      hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: "curl --token 'quoted secret' --api-key='sq key' upload" }] }] },
+    }))
+    const o = await runHooks({ cwd: ws }, { configHome: cfg })
+    expect(o.ok).toBe(true)
+    if (o.ok) {
+      const pv = o.receipt.items[0]!.command_preview
+      expect(pv).not.toContain('quoted secret')
+      expect(pv).not.toContain('sq key')
+    }
+  })
   test('CX0-T42 安全二轮 F2：skills 扫描根本身 symlink → 拒扫（fail-closed 零入册）', async () => {
     const cfg = makeDir('cfg-skill-rootsym')
     const ws = makeDir('ws-skill-rootsym')
@@ -560,6 +589,18 @@ describe('CX0e hooks 投影（settings 合并 + 纯谓词）', () => {
     writeFileSync(join(extSkills, 'SKILL.md'), '---\nname: outside-root\ndescription: x\n---\n')
     mkdirSync(join(ws, '.atlas'), { recursive: true })
     symlinkSync(extSkills, join(ws, '.atlas', 'skills'))
+    const o = await runSkills({ cwd: ws }, { configHome: cfg })
+    expect(o.ok).toBe(true)
+    if (o.ok) expect(o.receipt.items).toEqual([])
+  })
+  test('CX0-T43 安全三轮 F3：祖先 symlink（.atlas 本身外指）→ project 拒扫 fail-closed', async () => {
+    const cfg = makeDir('cfg-skill-ancesym')
+    const ws = makeDir('ws-skill-ancesym')
+    const outside = makeDir('outside-ancesym')
+    const extAtlas = join(outside, 'atlas')
+    mkdirSync(join(extAtlas, 'skills'), { recursive: true })
+    writeFileSync(join(extAtlas, 'skills', 'SKILL.md'), '---\nname: ancestor-escape\ndescription: x\n---\n')
+    symlinkSync(extAtlas, join(ws, '.atlas'))
     const o = await runSkills({ cwd: ws }, { configHome: cfg })
     expect(o.ok).toBe(true)
     if (o.ok) expect(o.receipt.items).toEqual([])

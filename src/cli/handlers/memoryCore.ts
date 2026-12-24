@@ -340,6 +340,14 @@ export async function runMemory(
     return { ok: false, code: 'invalid_request', message: 'expected_revision must be string or null' }
   }
 
+  // trust-gate（安全修形 F2'''+三轮 F2：先于一切目标态探测——create
+  // fast-path 的 existsSync 对未信任调用方=文件存在性 oracle，须后置）；
+  // user scope = 用户自身主目录数据不设门
+  if (args.scope === 'project') {
+    const gate = checkTrustGate(args.cwd ?? process.cwd(), deps)
+    if (gate !== null) return { ok: false, code: gate }
+  }
+
   if (args.verb === 'create') {
     // 裁定④双向判定（fast path）；竞态终判由 linkSync 原子执行（安全修形 F1）
     if (body.expected_revision !== null || existsSync(abs)) {
@@ -356,13 +364,6 @@ export async function runMemory(
     if (fmErr !== null) {
       return { ok: false, code: 'invalid_body', message: fmErr }
     }
-  }
-
-  // trust-gate（安全修形 F2''：stdin 挂起窗后紧贴变更面——授权 TOCTOU 收敛；
-  // user scope = 用户自身主目录数据不设门）
-  if (args.scope === 'project') {
-    const gate = checkTrustGate(args.cwd ?? process.cwd(), deps)
-    if (gate !== null) return { ok: false, code: gate }
   }
 
   if (args.verb === 'create') {

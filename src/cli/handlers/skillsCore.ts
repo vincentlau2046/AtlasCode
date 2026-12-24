@@ -10,7 +10,7 @@
  * 损坏 frontmatter → partial_errors:[{id,code:'corrupt_frontmatter'}]。
  */
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
-import { join, sep } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 
 import { parseFrontmatter } from '../../memory/index.js'
 import { getAtlasConfigHomeDir } from '../../kernel/utils/envUtils.js'
@@ -43,13 +43,37 @@ export type SkillsDeps = {
   configHome?: string
 }
 
+/** 三轮 F3：base→root 链上任一组件 symlink → true（祖先 symlink 面堵死）。 */
+function hasSymlinkAncestor(root: string, base: string): boolean {
+  const baseAbs = resolve(base)
+  let cur = resolve(root)
+  while (cur.length > baseAbs.length && cur.startsWith(baseAbs)) {
+    try {
+      if (lstatSync(cur).isSymbolicLink()) return true
+    } catch {
+      return true
+    }
+    const parent = dirname(cur)
+    if (parent === cur) break
+    cur = parent
+  }
+  return false
+}
+
 function scanSkillDir(
   root: string,
   source: 'user' | 'project',
   items: SkillItem[],
   partial_errors: Array<{ id: string; code: string }>,
+  trustBase?: string,
 ): void {
   if (!existsSync(root)) return
+  // 三轮 F3：project scope = 仓内不可信面——祖先链（如 `.atlas` 本身 symlink
+  // 外指）任一 symlink 即拒扫 fail-closed；user scope = 用户自持配置（与执法
+  // 侧同信面，dotfiles symlink 形合法）不设祖先链检查（头注登记）。
+  if (source === 'project' && trustBase !== undefined && hasSymlinkAncestor(root, trustBase)) {
+    return
+  }
   // 安全修形 F5'（二轮）：扫描根本身 symlink → 拒扫（rootReal 指向外部时
   // 包含判定会对着外部根自洽——fail-closed，memoryCore 根形同族）
   try {
@@ -124,7 +148,13 @@ export async function runSkills(
     partial_errors,
   )
   if (args.cwd !== undefined) {
-    scanSkillDir(join(args.cwd, getConfigDirNameForProject(), 'skills'), 'project', items, partial_errors)
+    scanSkillDir(
+      join(args.cwd, getConfigDirNameForProject(), 'skills'),
+      'project',
+      items,
+      partial_errors,
+      args.cwd,
+    )
   }
   return { ok: true, receipt: { v: 1, items, partial_errors } }
 }
