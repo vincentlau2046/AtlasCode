@@ -11,9 +11,13 @@
  *   ② 裸名 ≡ 同形 ansi: 名（归一语义）
  *   ③ 既有 4 通道（ansi:/# /ansi256()/rgb()）+ 非法/空输入 零回归
  *
- * chalk level 固定：FORCE_COLOR=3 在**动态 import colorize 之前**注入
- *（colorize 模块顶层 boost/clamp 在 import 时读 chalk.level 锁定 level，
- * 静态导入会先于 env 注入读 level，0.1.38 探针同坑）。
+ * chalk level 固定：FORCE_COLOR=3 在**动态 import colorize 之前**注入，
+ * 且必须**显式 `chalk.level = 3`**——chalk 6 起 import 时即按环境锁定 level
+ *（本文件 :19 静态 `import chalk` 后 level 已固化为 0，后置 env 注入不再
+ * 回改 level，0.1.38 的 env-only 对策失效；0.1.156 绿→红 delta 即 chalk
+ * ^6 minor 升级的 import 锁语义），故在 FORCE_COLOR 之后、动态 import
+ * colorize 之前显式赋值 level，再 import（colorize 顶层 boost/clamp 读
+ * 赋值后的 level 锁定）。
  */
 import { describe, expect, it, beforeAll, afterAll } from 'bun:test'
 import chalk from 'chalk'
@@ -47,6 +51,7 @@ const ALL_16 = [
 
 beforeAll(async () => {
   process.env.FORCE_COLOR = '3'
+  chalk.level = 3
   ;({ colorize } = await import('../../src/tui/ink/colorize.js'))
 })
 
