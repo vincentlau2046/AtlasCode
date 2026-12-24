@@ -112,10 +112,16 @@ import {
 } from './fileRead'
 import type { FileEditInput } from './fileEditTypes'
 import {
+  computeEditReplacement,
   findActualString,
-  getPatchForEdit,
-  preserveQuoteStyle,
 } from './fileEditUtils'
+import { FileWriteConflictError } from './fileUtils'
+// W47-CD CD1b：检查点捕获/记录（attribution:'tool_only'——Write/Edit 面挂账）
+import {
+  captureCheckpointPreimage,
+  currentCheckpointTurnComplete,
+  recordCheckpointWrite,
+} from '../../files/checkpoints/checkpoints'
 import { getEditToolDescription } from './fileEditPrompt'
 import { semanticToBoolean } from './semantic'
 import type { FilesToolUseContext } from './filesToolInput'
@@ -155,6 +161,7 @@ export const EDIT_TOOL_INPUT_SCHEMA: ToolInputJSONSchema = {
 
 /** 旧 zod outputSchema 形（delta ②/⑦：gitDiff 字段裁）。 */
 export interface EditOutput {
+  type?: 'conflict'
   filePath: string
   oldString: string
   newString: string
@@ -162,6 +169,12 @@ export interface EditOutput {
   structuredPatch: StructuredPatchHunk[]
   userModified: boolean
   replaceAll: boolean
+  /** conflict 态专用（CD1a 结构化错误——code 冻结值；零写入语义）。 */
+  code?: string
+  expectedPreSha256?: string
+  actualPreSha256?: string
+  /** 检查点证据面（诚实边界——false = 本回合有 skipped 项，不宣称可恢复）。 */
+  checkpoint_complete?: boolean
 }
 
 // Tool 契约非参数化（Input 泛参位 = JSON schema 对象型，S-B5/S-C4/S-C5
@@ -487,29 +500,54 @@ export const EditTool: EditToolFace = {
       }
     }
 
-    // 3. Use findActualString to handle quote normalization
+    // 3.+4. W47-CD CD0（finding-2 修形）：替换计算收编单源 computeEditReplacement
+    //（findActualString → preserveQuoteStyle → getPatchForEdit 同序——与
+    // file_preview 臂构造 byte-for-byte 同一 post 内容；步骤本体零变）。
+    // actualOldString 复算 = EditOutput 既有字段语义保持（原步骤 3 产物）。
     const actualOldString =
-      findActualString(originalFileContents, old_string) || old_string
-
-    // Preserve curly quotes in new_string when the file uses them
-    const actualNewString = preserveQuoteStyle(
-      old_string,
-      actualOldString,
-      new_string,
-    )
-
-    // 4. Generate patch
-    const { patch, updatedFile } = getPatchForEdit({
+      findActualString(originalFileContents, old_string) ?? old_string
+    const { patch, updatedFile } = computeEditReplacement({
       filePath: absoluteFilePath,
       fileContents: originalFileContents,
-      oldString: actualOldString,
-      newString: actualNewString,
+      oldString: old_string,
+      newString: new_string,
       replaceAll: replaceAll,
     })
 
     // 5. Write to disk. K5-4：BOM 以读入的原文件标记往返（content 里的
     // U+FEFF 头不被视为标记来源——writeTextContent 内部归一为恰好一个）。
-    writeTextContent(absoluteFilePath, updatedFile, encoding, endings, bom)
+    // W47-CD CD1a：写入 CAS（gate 放行的 writeBinding——写前校验零写入）+
+    // CD1b 检查点（变更前捕获 preimage；写入后记录 post）。
+    const cas =
+      ctx.writeBinding !== undefined
+        ? { expectedPreSha256: ctx.writeBinding.expectedPreSha256 }
+        : undefined
+    const checkpointPre = captureCheckpointPreimage(absoluteFilePath)
+    try {
+      writeTextContent(absoluteFilePath, updatedFile, encoding, endings, bom, cas)
+    } catch (e) {
+      if (e instanceof FileWriteConflictError) {
+        // 结构化工具错误（含 code 与 checkpoint 结果——SDD §CD1a；
+        // 零写入语义由 CAS 位保证）
+        const data: EditOutput = {
+          filePath: file_path,
+          oldString: old_string,
+          newString: new_string,
+          originalFile: originalFileContents,
+          structuredPatch: [],
+          userModified: false,
+          replaceAll,
+          type: 'conflict',
+          code: e.code,
+          expectedPreSha256: e.expectedPreSha256,
+          actualPreSha256: e.actualPreSha256,
+          checkpoint_complete: currentCheckpointTurnComplete(),
+        }
+        return { data }
+      }
+      throw e
+    }
+    recordCheckpointWrite(absoluteFilePath, checkpointPre)
 
     // delta ⑦：LSP didChange/didSave + vscode diff notify 裁（域面无）
 
@@ -549,6 +587,19 @@ export const EditTool: EditToolFace = {
     data: EditOutput,
     toolUseID: string,
   ): ToolResultBlockParam {
+    // W47-CD CD1a：conflict = 结构化错误块（code 在场——机器可读路由面）
+    if (data.type === 'conflict') {
+      return {
+        tool_use_id: toolUseID,
+        type: 'tool_result',
+        content: JSON.stringify({
+          error: 'file_write_conflict',
+          code: data.code ?? 'file_changed_since_approval',
+          filePath: data.filePath,
+        }),
+        is_error: true,
+      }
+    }
     const { filePath, userModified, replaceAll } = data
     const modifiedNote = userModified
       ? '.  The user modified your proposed changes before accepting them. '

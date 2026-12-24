@@ -13,6 +13,7 @@
  */
 import type { AssistantMessage, ToolResultBlockParam, ToolUseBlock } from '../../shared'
 import type { InDomainUserMessage } from '../tools/files/userMessage'
+import { beginCheckpointTurn, endCheckpointTurn } from '../files/checkpoints/checkpoints'
 import { executeToolUse, findTool, type PipelineDeps } from './toolExecution'
 
 export type ToolBatch = { isConcurrencySafe: boolean; blocks: ToolUseBlock[] }
@@ -68,6 +69,23 @@ export interface ToolBatchOutcome {
  * 执行一轮 tool 批次（窄 spine：全串行）。E-1b 接缝：safe 批换并发池（MAX_TOOL_USE_CONCURRENCY）。
  */
 export async function runToolBatch(
+  toolUses: ToolUseBlock[],
+  assistantMsg: AssistantMessage,
+  deps: PipelineDeps,
+): Promise<ToolBatchOutcome[]> {
+  // W47-CD CD1b（SDD §CD1b）：检查点 turn 生命周期绑定批次层（每回合一个
+  // manifest——turn_id = assistantMsg.id 在则带）。写工具经 capture/record
+  // 挂 item；非写工具零记录（attribution:'tool_only'——shell/bash 变更明确
+  // 排除，诚实显文）。终收口落 manifest；空 turn 不落盘。
+  beginCheckpointTurn({ turnId: assistantMsg.id })
+  try {
+    return await runToolBatchInner(toolUses, assistantMsg, deps)
+  } finally {
+    endCheckpointTurn()
+  }
+}
+
+async function runToolBatchInner(
   toolUses: ToolUseBlock[],
   assistantMsg: AssistantMessage,
   deps: PipelineDeps,

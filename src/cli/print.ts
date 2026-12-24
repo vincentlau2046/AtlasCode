@@ -220,6 +220,13 @@ import {
   type PlanArm,
   type RuleOffer,
 } from './approvalChannel'
+// W47-CD CD0（工单 v1.0 @1dcffe04 §1；SDD §CD0c-3）：file_preview 臂构造器
+// + 决策期重哈希默认实现（装配单源 = settleApprovalViaChannel——裁定①）。
+import {
+  buildFilePreviewArm,
+  rehashTargetDefault,
+  type FilePreviewArm,
+} from './filePreviewArm'
 // W-P40-3 AC-05：plan 臂身份面（planDomain 只读窥视——peekPlanSlug 禁铸造；
 // getPlansDirectory 供 plan_file 路径解析，slug 在场才调）
 import { getPlansDirectory, peekPlanSlug } from '../engine/tools/plan'
@@ -1628,6 +1635,10 @@ export async function runHeadless(
           //（offer 校验 + 持久规则事务保存；失败码八枚举——落钉 A 独立
           // 事件 + 运行继续，审批决策不受保存失败拖累）。
           decideAndSave: handleDecideAndSave,
+          // W47-CD CD0b：决策期重哈希（workspaceRoot 绑定默认实现——arm
+          // path_display 投影基准与装配一致；注入面缺席 = 不校验）。
+          rehashTarget: pathDisplay =>
+            rehashTargetDefault(pathDisplay, process.cwd()),
         })
       : undefined
   const askChannel =
@@ -1924,7 +1935,8 @@ export async function runHeadless(
     // default 路行为保真；前置支 settle 与既有分支共用同一结算函数，预注③
     // 禁第二套臂构造）。闭包捕获本裁决调用的 tool/input/verdict。
     const settleApprovalViaChannel = async (): Promise<
-      { allowed: true } | { allowed: false; reason: string }
+      | { allowed: true; writeBinding?: { expectedPreSha256: string } }
+      | { allowed: false; reason: string }
     > => {
       // 0.1.129 C1-b（呈批书 §1）：审批通道分支先于 SDK prompt 路由（C1-g
       // 补注册分支优先序——flag 显式 opt-in 优先）。决策映射：approved→allow
@@ -1953,6 +1965,28 @@ export async function runHeadless(
           planArm = undefined
         }
       }
+      // W47-CD CD0（0.1.174 候）：file_preview 臂组装（toolName ∈ {Write,
+      // Edit} 时——content 源 = tool input（Write content / Edit old→new 经
+      // 引擎 applyEditToFile 同源替换）；组装异常臂整弃 = 键缺席，digest 面
+      // buildApprovalDigest fail-closed 兜底（Write/Edit 恒 unavailable/
+      // sensitive），P-8 禁半形臂。装配单源 = 此处（裁定①；NotebookEdit
+      // v1 fail-closed 不加臂）。workspaceRoot = process.cwd()（headless
+      // 工作区根——path_display 投影基准）。
+      let filePreviewArm: FilePreviewArm | undefined
+      if (toolName === 'Write' || toolName === 'Edit') {
+        try {
+          filePreviewArm = buildFilePreviewArm(
+            toolName,
+            (input ?? {}) as Record<string, unknown>,
+            { workspaceRoot: process.cwd() },
+          )
+        } catch (armError) {
+          logForDebugging(
+            `[file-preview-arm] arm assembly skipped: ${armError instanceof Error ? armError.message : String(armError)}`,
+          )
+          filePreviewArm = undefined
+        }
+      }
       // W4：Always 候选组装（仅 default 模式合格工具面；channel 内
       // digest.state==='complete' fail-closed 门兜底——组装失败不阻断审批）。
       let ruleOffer: RuleOffer | undefined
@@ -1975,11 +2009,26 @@ export async function runHeadless(
           sessionId: getSessionEnv().getSessionId(),
           ruleOffer,
           planArm,
+          // W47-CD CD0：file_preview 臂（Write/Edit 组装面；缺席 = fail-closed
+          // 兜底形——Write/Edit 恒 unavailable/sensitive，approved 经通用门映射 deny）
+          filePreviewArm,
           // W-0138B（§2.2 映射 primary）：dr 缺失→ordinary_ask / rule ask→
           // explicit_ask / safetyCheck→safety_check / 在场其他→unknown。
           reason: mapAskReason(verdict),
         })
         if (decision === 'approved') {
+          // W47-CD CD0/CD1a：approved 文件决策 → 写入绑定（SDD §CD0c-3——
+          // writeBinding 随 GateVerdict 下行，写入期 CAS 消费；complete 态
+          // 且 pre_sha256 可用才设——'absent' 哨兵 = 新文件绑定同样有效）。
+          if (
+            filePreviewArm !== undefined &&
+            filePreviewArm.content_state === 'complete'
+          ) {
+            return {
+              allowed: true,
+              writeBinding: { expectedPreSha256: filePreviewArm.pre_sha256 },
+            }
+          }
           return { allowed: true }
         }
         return {

@@ -24,6 +24,9 @@
 import { createHash, randomUUID } from 'node:crypto'
 // W-0138B：审批触发原因映射面（§2.1/§2.5——wire 序列化闭集校验）。
 import { serializeApprovalRequestReason, type ApprovalRequestReason } from './permissionsApprovalReason'
+// W47-CD CD0：file_preview 臂类型（构造器单源在 ./filePreviewArm——装配点 =
+// print.ts settleApprovalViaChannel；本文件只消费类型 + digest/重哈希判定面）。
+import type { FilePreviewArm } from './filePreviewArm'
 
 // ── W-APPROVALPREVIEW-1（0.1.154 契约，D7 完整性 + D8 绑定一次性）──
 // 冻结落钉 c/d/e/f 见工单 §6；wire v2 = approval_request 增 operation_id /
@@ -138,6 +141,22 @@ export function buildPlanArm(
 export function digestFromPlanArm(arm: PlanArm): ApprovalDigest {
   if (arm.content_state === 'too_large') {
     return { state: 'unavailable', reason: 'plan_too_large', fields: {} }
+  }
+  return { state: 'complete', fields: {} }
+}
+
+/**
+ * W47-CD CD0b：file_preview 臂 digest 面（镜像 digestFromPlanArm——complete
+ * ⇔ 审批对象全可见）。sensitive → unavailable/sensitive（既有 reason 闭集
+ * 内，零扩集）；too_large/unavailable → unavailable/unavailable（精确态由臂
+ * 自身 content_state 携带，digest reason 面只做 fail-closed 兜底）。
+ */
+export function digestFromFilePreviewArm(arm: FilePreviewArm): ApprovalDigest {
+  if (arm.content_state === 'sensitive') {
+    return { state: 'unavailable', reason: 'sensitive', fields: {} }
+  }
+  if (arm.content_state !== 'complete') {
+    return { state: 'unavailable', reason: 'unavailable', fields: {} }
   }
   return { state: 'complete', fields: {} }
 }
@@ -323,6 +342,12 @@ interface StreamJsonApprovalChannelDeps {
           | 'storage_error'
       }
   >
+  /**
+   * W47-CD CD0b：决策期重哈希面（print.ts 注入 = rehashTargetDefault 绑定
+   * workspaceRoot）。filePreviewArm 在场且决策为 approved 时调用——当前
+   * sha ≠ arm.pre_sha256 → approved 映射 denied（fail closed，SDD §CD0b）。
+   */
+  rehashTarget?: (pathDisplay: string) => string
 }
 
 /**
@@ -371,6 +396,15 @@ export class StreamJsonApprovalChannel {
      * 缺席（组装失败臂整弃）→ digest 面 unavailable/unknown fail-closed。
      */
     planArm?: PlanArm
+    /**
+     * W47-CD CD0（0.1.174 候，工单 v1.0 @1dcffe04 §1）：file_preview 臂
+     *（kind==='file' 且 toolName ∈ {Write, Edit} 时由 print.ts
+     * settleApprovalViaChannel 组装传入；键闭集见 FilePreviewArm——SDD
+     * §CD0a 样本全形含 post_sha256/diff(≤128KiB)/binary 三字段）。缺席
+     *（组装失败/非文件工具/NotebookEdit）→ digest 面 buildApprovalDigest
+     * fail-closed 兜底（Write/Edit 恒 unavailable/sensitive）。
+     */
+    filePreviewArm?: FilePreviewArm
   }): Promise<StreamJsonApprovalDecision> {
     const approvalId = randomUUID()
     const operationId = randomUUID() // 不透明 operationId（D8 绑定面）
@@ -378,7 +412,9 @@ export class StreamJsonApprovalChannel {
     const digest =
       kind === 'plan' && req.planArm !== undefined
         ? digestFromPlanArm(req.planArm)
-        : buildApprovalDigest(req.toolName, req.input)
+        : req.filePreviewArm !== undefined
+          ? digestFromFilePreviewArm(req.filePreviewArm)
+          : buildApprovalDigest(req.toolName, req.input)
     const purpose = sanitizePurpose(req.input?.['description'])
     await this.deps.write({
       type: 'approval_request',
@@ -406,6 +442,12 @@ export class StreamJsonApprovalChannel {
       // 成功时在场；闭集键形由 buildPlanArm 保证，通道逐字发射零解释；
       // 组装失败臂整弃 = 键缺席，digest 面 fail-closed 兜底）。
       ...(req.planArm !== undefined ? { plan: req.planArm } : {}),
+      // W47-CD CD0：file_preview 臂（additive optional——镜像 plan 臂展开形
+      // :408 先例；闭集键形由 buildFilePreviewArm 保证，通道逐字发射零
+      // 解释）。approval_response 键不变（CD-08 旧端无感知）。
+      ...(req.filePreviewArm !== undefined
+        ? { file_preview: req.filePreviewArm }
+        : {}),
       session_id: req.sessionId,
     })
     // pending-gated 消费窗：仅此处拉 stdin 行（C1-d）。
@@ -487,6 +529,17 @@ export class StreamJsonApprovalChannel {
           )
           return 'denied'
         }
+        // W47-CD CD0b：决策期重哈希（SDD §CD0b——approved 决策落定前对目标
+        // 文件重哈希，与装配时 pre_sha256 比对；失配 = 目标在决策窗内被外部
+        // 改动 → approved 映射 denied fail closed，决定至多一次语义保持）。
+        if (rec.decision === 'approved' && req.filePreviewArm !== undefined) {
+          if (this.isDecisionTimeTargetChanged(req.filePreviewArm)) {
+            this.warn(
+              `[approval-channel] file approval denied fail-closed (decision-time rehash mismatch — target changed since approval request)`,
+            )
+            return 'denied'
+          }
+        }
         return rec.decision
       }
       // W4：decide_and_save 分支（契约 §2——审批 + 保存一消息；禁附带旧
@@ -543,10 +596,17 @@ export class StreamJsonApprovalChannel {
           })
         }
         // 保存失败不拖累决策：视为 approved 继续（digest fail-closed 门
-        // 同样适用——complete 前置不变）。
+        // 同样适用——complete 前置不变；决策期重哈希同门——file 臂在场的
+        // approved 决策落定前重哈希校验，与通用分支同语义）。
         if (digest.state !== 'complete') {
           this.warn(
             `[approval-channel] file-write approval denied fail-closed (v1 wire has no content fields)`,
+          )
+          return 'denied'
+        }
+        if (req.filePreviewArm !== undefined && this.isDecisionTimeTargetChanged(req.filePreviewArm)) {
+          this.warn(
+            `[approval-channel] file approval denied fail-closed (decision-time rehash mismatch — target changed since approval request)`,
           )
           return 'denied'
         }
@@ -564,6 +624,22 @@ export class StreamJsonApprovalChannel {
       return
     }
     process.stderr.write(`${line}\n`)
+  }
+
+  /**
+   * W47-CD CD0b：决策期重哈希判定（approved 决策落定前调用）。注入面缺席
+   *（无 filePreviewArm 请求路径恒 false）→ 不校验；注入面在场 → rehash
+   * 结果与 arm.pre_sha256 严格比对（'absent' 哨兵对称——新文件被他人创建
+   * 即失配）。rehash 抛错 = 基础设施故障 → fail closed（denied 语义，禁
+   * 审批流崩溃）。
+   */
+  private isDecisionTimeTargetChanged(arm: FilePreviewArm): boolean {
+    if (this.deps.rehashTarget === undefined) return false
+    try {
+      return this.deps.rehashTarget(arm.path_display) !== arm.pre_sha256
+    } catch {
+      return true
+    }
   }
 
   /** 跨请求持久行缓冲读取（\n 分帧；EOF → null）。 */

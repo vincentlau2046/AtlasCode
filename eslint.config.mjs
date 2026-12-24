@@ -570,6 +570,40 @@ export default tseslint.config(
     },
   },
 
+  // W47-CD CD0（0.1.174 候）：file_preview 臂构造器——fileEditUtils 替换
+  // 计算单源消费（computeEditReplacement 与 fileEditTool.call 同一实现，
+  // 停止条件 2「第二套编辑逻辑」红线的结构性执法）；no-sync-fs = 臂构造在
+  // 审批同步窗内执行（哈希/CAS 字节面，async 化会破决策期重哈希语义）。
+  {
+    files: ["src/cli/filePreviewArm.ts"],
+    rules: {
+      "boundaries/entry-point": scopedEntryPoint([
+        { target: "engine", allow: ["tools/files/fileEditUtils.ts"] },
+      ]),
+      "custom-rules/no-sync-fs": "off",
+    },
+  },
+  // W47-CD CD1b（0.1.174 候）：files checkpoints 三命令核——engine 检查点
+  // 核单源消费（禁直读记录文件重推导——形制 (a) 先例同型）。
+  {
+    files: ["src/cli/handlers/filesCheckpointsCore.ts"],
+    rules: {
+      "boundaries/entry-point": scopedEntryPoint([
+        { target: "engine", allow: ["files/checkpoints/checkpoints.ts"] },
+      ]),
+    },
+  },
+  // W47-CD CD2（0.1.174 候）：changes list 核——engine 检查点核单源读
+  //（tool_checkpoint 类证据禁手拼 manifest）。
+  {
+    files: ["src/cli/handlers/changesListCore.ts"],
+    rules: {
+      "boundaries/entry-point": scopedEntryPoint([
+        { target: "engine", allow: ["files/checkpoints/checkpoints.ts"] },
+      ]),
+    },
+  },
+
   // W-P40-3 AC-05（plan 臂）：headless 驱动 import engine/tools/plan 子门面
   //（peekPlanSlug 只读窥视身份面〔禁铸造〕+ getPlansDirectory 供 plan_file
   // 路径解析——plan 臂组装身份源，工单 v1.3 §9；零铸造零写面）。
