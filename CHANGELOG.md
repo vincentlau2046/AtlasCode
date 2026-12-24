@@ -4,6 +4,18 @@
 启动时抓取本文件缓存展示，见 `src/tui/utils/releaseNotes.ts`）。
 版本纪律：`0.1.x` 内自主递增，跨 `0.2`/`1.0` 需产品裁定。
 
+## v0.1.171（2026-12-24）
+
+**W44-CS：独立设置中心 AtlasCode 配套**（工单 v1.1 @612043ea 双签（F4 对树仲裁销预审必改 1）+ gate 采认 @2ac3a241（必改两族修形复验闭：三锁七键 canonical + 探针新名对表）放行段 L；0.1.171 候→现版）。
+
+- **CS1 settings-read additive view 投影**：`buildSettingsView` 纯函数——封闭枚举四集分列（`view.origin` user|project|local|policy / `providers[].source` 五值含 environment / `settings_file_errors[].source` user|project|local / wire 通用 source 七值，各集 governing doc 分立禁合并）+ `settings_file_errors`（corrupt|invalid）明示 + 禁返面脱敏（env 原文/apiKey/全量配置路径零泄漏）+ **读取零副作用**（无推理/无网络/无文件写/无目录创建）。
+- **CS2a capabilities auto_diagnostic**（additive 恒在场键——冻结锁三处升级七键 canonical）：configured/model_ref 披露门内 + credential_status ∈ unverified|missing + note=static_config_only，零网络探针；verified|invalid 留冻结枚举位。
+- **CS2b approval_denied.auto_failure_kind → permission_denials 记账面**（F4 B 形裁定 @56309e06）：failureKind 三分类（unparseable|timeout|service_error）落 permission_denials additive——**approval_denied 事件族零发射守恒**（W-P40-5 (a) 结构性零事件不重开）；正常拒绝不带 failureKind，fail-closed 行为零变。
+- **§5-④ npm 单组织首发钉形（本版生效）**：`package.json` name 与 `identity.ts PACKAGE_NAME` 同一变更 → **@atlaswork/atlascode 唯一发布通道**（2026-12-23 用户指令）；两代安装源 update 语义——≤0.1.170 @atlasharness 安装查旧通道终版 0.1.170（恒无更新=正确终态），0.1.171+ @atlaswork 自然续链；bin 双命令与 HTTP UA 不受影响。
+- 契约 schema：`docs/2026-12-24-w44-cs-settings-view-schema-v1.md`（四集分列显文 + B 形裁定登记）。
+
+**破坏性变化**：发布组织切换——`@atlasharness/atlascode` 终版 0.1.170（历史在档，零追溯）；后续版本仅 `@atlaswork/atlascode`。行为面 additive 零变（旧消费者零影响）。
+
 ## v0.1.170（2026-12-23）
 
 **W-CE2-1 引擎腿：任务执行绑定 `task_execution_version=1`**（CE2 前置门全链：CE0/CE1 取证评审 → 双签合流 → W-CE2-1 契约卡 v1.1 审计闭（Atlas-reveiw 五基点 PASS）→ gate 采认 @c951d7bf（四件套+负控+活体七腿）放行段 L；0.1.170 候→现版）。
