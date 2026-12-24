@@ -21,6 +21,7 @@ import {
   buildCapabilitiesSnapshot,
   CAPABILITIES_USAGE,
   parseCapabilitiesArgs,
+  buildAutoDiagnostic,
   readModelFace,
   readPersistedWorkspaceTrust,
   readPolicyForcePromptMode,
@@ -82,6 +83,9 @@ export async function dispatchPermissionsCapabilities(
         },
       },
       sessionBlock,
+      // W44-CS CS2a（0.1.171 候）：additive auto_diagnostic（static-config-only
+      // 诊断投影——零网络探针；脱敏边界 SDD §CS2a）。
+      buildAutoDiagnostic(),
     )
     process.stdout.write(snapshot + '\n')
     process.exit(0)

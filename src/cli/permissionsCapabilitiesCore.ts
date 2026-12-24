@@ -20,10 +20,10 @@
  *  - model / modelSupported → modelprovider resolveModelConfigQuery({}) 投影
  *    ——effectiveDefault resolved → ref + true；unavailable → null + false
  *    （与 `models resolve` 同一解析单源）。
- *  - classifierAvailable → v1 恒 false：SDD §2.3 逐字「不得把 auto-mode
- *    config/critique 可运行当作分类器已接通」——真实分类器 W3 落码后改为
- *    真投影；本常量即 W3 接缝位（resolvePermissions input 直接喂 false，
- *    capabilities 的 auto 键恒 classifier_unavailable，诚实反映 v1 形）。
+ *  - classifierAvailable → 真投影（W3 起）：isHeadlessClassifierAvailable()
+ *    ——'small' 角色池非空（getRoleModels('small').length > 0，零网络探
+ *    针）。W44-CS（0.1.171 候）：本文件旧头注「v1 恒 false 接缝位」过时
+ *    删除（工单 §0 锚⑦实锤 + SDD §CS2 同步删除项）。
  *
  * 判定本体 = src/permissions/resolvePermissions.ts projectCapabilityModes
  * （W1a 单源；本模块只做配置投影，不复制判定逻辑）。
@@ -39,7 +39,12 @@ import { stat as statPromise, open as openPromise } from 'fs/promises'
 import { getGlobalClaudeFile } from '../kernel/utils/env.js'
 import { normalizePathForConfigKey } from '../kernel/utils/pathKey.js'
 import { getSettingsForSource } from '../engine'
-import { resolveModelConfigQuery, type ModelConfigResolution } from '../modelprovider'
+import {
+  getRoleModels,
+  resolveModelConfigQuery,
+  type ModelConfigCredentialStatus,
+  type ModelConfigResolution,
+} from '../modelprovider'
 // W-P39-1 G2（0.1.159 候）：cli→engine session 子路径直连（engine barrel 未
 // 导出 session/load；web runtimeDefault.ts scoped entry-point 先例同型——
 // eslint.config.mjs 本文件 scoped 块登记 + 头注同记）。cli 域 allow 面已含
@@ -246,9 +251,57 @@ export type CapabilitiesSnapshotInputs = {
  * W-P39-1 G2：session 块仅显式 --session-id 在场时出现（additive optional
  * ——旧消费者零破坏，P-T04 键集冻结单测锁）。
  */
+// ── W44-CS CS2a（0.1.171 候）：capabilities additive auto_diagnostic ──
+//
+// SDD §CS2a：static-config-only 诊断投影——零网络探测（credential_status
+// 恒 unverified|missing，verified|invalid 为冻结枚举保留位）；model_ref
+// 仅在既有披露规则允许时返回（resolveModelConfigQuery requested 同一门），
+// 否则 null。note 恒 'static_config_only'（v1 形显文）。
+
+/** auto_diagnostic wire 形（四键冻结；credential_status ∈ unverified|missing）。 */
+export type AutoDiagnostic = {
+  configured: boolean
+  model_ref: string | null
+  credential_status: 'unverified' | 'missing'
+  note: 'static_config_only'
+}
+
+/**
+ * Auto 诊断投影（deps 注入缝——readSessionFace 同形；缺省 = 真实配置读：
+ * 'small' 角色池非空 = configured（isHeadlessClassifierAvailable 同一判据），
+ * 池首经模型解析单源披露门投影）。纯读零网络。
+ */
+export function buildAutoDiagnostic(deps?: {
+  smallPoolRefs?: readonly string[]
+  query?: typeof resolveModelConfigQuery
+}): AutoDiagnostic {
+  const pool = deps?.smallPoolRefs ?? getRoleModels('small')
+  const note = 'static_config_only' as const
+  if (pool.length === 0) {
+    return { configured: false, model_ref: null, credential_status: 'missing', note }
+  }
+  const query = deps?.query ?? resolveModelConfigQuery
+  const requested = query({ ref: pool[0] }).requested
+  if (requested?.status === 'resolved') {
+    const choices = query({}).choices
+    const choice = choices.find((c) => c.ref === requested.ref)
+    const credential: ModelConfigCredentialStatus | undefined =
+      choice?.credentialStatus
+    return {
+      configured: true,
+      model_ref: requested.ref,
+      // 运行时可达子集 = unverified|missing（可达性表）；防御性归 missing。
+      credential_status: credential === 'unverified' ? 'unverified' : 'missing',
+      note,
+    }
+  }
+  return { configured: true, model_ref: null, credential_status: 'missing', note }
+}
+
 export function buildCapabilitiesSnapshot(
   inputs: CapabilitiesSnapshotInputs,
   session?: CapabilitiesSessionBlock,
+  autoDiagnostic?: AutoDiagnostic,
 ): string {
   const modes = projectCapabilityModes(inputs.env)
   const payload: Record<string, unknown> = {
@@ -258,6 +311,11 @@ export function buildCapabilitiesSnapshot(
     model: inputs.model,
     modes,
     rules: CAPABILITIES_RULES,
+  }
+  // W44-CS CS2a（0.1.171 候）：additive 可选——handler 恒传（生产 stdout
+  // 恒含）；缺省（旧调用面）顶层键集 v1 守恒（P-T04 形零变，CAP1 锁）。
+  if (autoDiagnostic !== undefined) {
+    payload['auto_diagnostic'] = autoDiagnostic
   }
   if (session !== undefined) {
     payload['session'] = {

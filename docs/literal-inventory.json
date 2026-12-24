@@ -19,7 +19,7 @@
     "brandName": "AtlasCode",
     "configDirLiteral": "['\"`~]*\\.atlas",
     "envPrefixLiteral": "['\"`]ATLAS_[A-Z0-9_]+['\"`]",
-    "packageNameLiteral": "@atlasharness\\/atlascode"
+    "packageNameLiteral": "@atlaswork\\/atlascode"
   },
   "allowlist": {
     "repoSlug": {
@@ -257,10 +257,7 @@
       "tui/commands/webui/webui.ts": 1
     },
     "packageNameLiteral": {
-      "shared/identity.ts": 1,
-      "tui/hooks/notifs/useNpmDeprecationNotification.tsx": 1,
-      "tui/main.tsx": 1,
-      "tui/utils/updateCheck.ts": 1
+      "shared/identity.ts": 1
     }
   }
 }

@@ -63,9 +63,20 @@ export const AUTO_CLASSIFIER_TOOL_SCHEMA = {
   },
 }
 
+/**
+ * W44-CS CS2b（0.1.171 候）：分类器故障三分类。正常 shouldBlock 拒绝与
+ * allow 恒不附（failureKind 缺席 = 分类器本体判定）；仅故障面分类：
+ *   - unparseable：缺 classify_result 块 / 响应 schema 解析失败
+ *   - timeout：AbortError / TimeoutError（落钉 B 超时族）
+ *   - service_error：其余异常
+ * wire 投影面 = permission_denials 记账 additive auto_failure_kind（B 形
+ * 裁定 @56309e06 工单 §5-⑦：approval_denied 零发射守恒）。
+ */
+export type AutoFailureKind = 'unparseable' | 'timeout' | 'service_error'
+
 export type AutoClassifierVerdict =
   | { outcome: 'allow'; reason: string }
-  | { outcome: 'deny'; reason: string }
+  | { outcome: 'deny'; reason: string; failureKind?: AutoFailureKind }
 
 /** 分类器响应内容块窄视图（provider 无关——OpenAI/Anthropic 内容块公共形）。 */
 export type AutoClassifierContentBlock = Partial<{
@@ -131,11 +142,16 @@ export async function classifyActionForAuto(input: {
       return {
         outcome: 'deny',
         reason: `classifier returned no ${AUTO_CLASSIFIER_TOOL_NAME} block`,
+        failureKind: 'unparseable',
       }
     }
     const parsed = parseClassifierResponse(block, autoClassifierResponseSchema)
     if (parsed === null) {
-      return { outcome: 'deny', reason: 'classifier response unparseable' }
+      return {
+        outcome: 'deny',
+        reason: 'classifier response unparseable',
+        failureKind: 'unparseable',
+      }
     }
     // 仅明确 allow 可通过；shouldBlock=true → deny（带分类 reason）。
     if (parsed.shouldBlock) {
@@ -149,7 +165,10 @@ export async function classifyActionForAuto(input: {
       (error.name === 'AbortError' || error.name === 'TimeoutError')
     return {
       outcome: 'deny',
-      reason: isAbort ? 'classifier timeout' : `classifier error: ${error instanceof Error ? error.name : 'Unknown'}`,
+      reason: isAbort
+        ? 'classifier timeout'
+        : `classifier error: ${error instanceof Error ? error.name : 'Unknown'}`,
+      failureKind: isAbort ? 'timeout' : 'service_error',
     }
   }
 }

@@ -25,7 +25,8 @@
  * 域面：cli 域（allow 面：engine + modelprovider，S-C3/S-C4 同型先例）。
  */
 import { createHmac, timingSafeEqual } from 'node:crypto'
-import { getInitialSettings } from '../engine'
+import { realpathSync } from 'node:fs'
+import { getInitialSettings, getSettingsForSource, getSettingsFilePathForSource, SettingsSchema } from '../engine'
 import {
   MODEL_ROLES,
   envModelFor,
@@ -37,6 +38,7 @@ import {
   resolveModel,
   type ModelRole,
 } from '../modelprovider'
+import { getFsImplementation } from '../shared'
 
 /** revision 用途前缀（域分离：与 MCP 面独立，工单要点⑥）。 */
 export const PROVIDER_SETTINGS_REVISION_PURPOSE =
@@ -327,6 +329,275 @@ export function extractRoleViews(
   return out
 }
 
+// ── W44-CS CS1（0.1.171 候）：settings-read additive `view` 投影 ──────
+//
+// 契约锚 = SDD §CS1（docs/2026-12-23-web-01x-settings-workbench.md
+// @96eb0cad）+ 工单 docs/2026-12-23-w44-cs-ticket.md §1/§5-①。
+//
+// 封闭枚举四集分列（工单 §5-① 裁定，各集各有所据非合并）：
+//   - origin（本文件 SettingsViewOrigin）：user|project|local|policy
+//     ——governing = SDD §CS1；应用面 = view.providers[].origin。
+//   - source（SettingsViewSource）：五值 +environment——governing = SDD
+//     §CS1；应用面 = view.providers[].source 与 default_model_source。
+//     v1 运行时 settings 文件表无 environment 供应（枚举位保留；
+//     default_model_source 经模型解析单源可产 user/environment/policy）。
+//   - settings_file_errors[].source：user|project|local 三值——governing
+//     = SDD §CS1（policy 读失败 fail-closed 于主读面，不在此明文）。
+//   - code：corrupt|invalid（corrupt = 不可读/JSON 解析失败；invalid =
+//     JSON 合法但 settings schema 校验拒）。
+//   （wire §5 通用 source 七值辖 list 类命令，不辖本面字段——工单 §5-②。）
+//
+// 禁返面：env 原文 / apiKey 值 / 全量配置路径（脱敏边界）。读取零副作用
+//（CS-03）：纯读 + 内存投影，零写零目录创建零网络。additive 可选 `view`
+// ——旧消费者零影响（未知字段容忍，CS-06）。
+
+/** view.origin 封闭四值（governing = SDD §CS1；应用面 = providers[].origin）。 */
+export type SettingsViewOrigin = 'user' | 'project' | 'local' | 'policy'
+
+/** view.source 封闭五值（governing = SDD §CS1；environment 为 v1 枚举保留位）。 */
+export type SettingsViewSource =
+  | 'user'
+  | 'project'
+  | 'local'
+  | 'policy'
+  | 'environment'
+
+/** settings_file_errors[].source 三值集（governing = SDD §CS1）。 */
+export type SettingsViewFileErrorSource = 'user' | 'project' | 'local'
+
+/** settings_file_errors[].code 二值集。 */
+export type SettingsViewFileErrorCode = 'corrupt' | 'invalid'
+
+export interface SettingsViewFileError {
+  source: SettingsViewFileErrorSource
+  code: SettingsViewFileErrorCode
+}
+
+export interface SettingsViewProvider {
+  id: string
+  origin: SettingsViewOrigin
+  source: SettingsViewSource
+  writable_via_cli: boolean
+  policy_locked: boolean
+  baseUrl: string | null
+  protocol: string | null
+  models: string[]
+  hasKey: boolean
+}
+
+/** default 模型解析投影（模型配置解析单源 resolveModelConfigQuery 的
+ * effectiveDefault；modelprovider Source 含 builtin 理论位——入参接受全六值，
+ * view 投影时 builtin 映射 null，不入 view 五值枚举）。 */
+export type SettingsViewDefaultModel =
+  | { status: 'resolved'; ref: string; source: SettingsViewSource | 'builtin' }
+  | { status: 'unavailable' }
+  | null
+
+export interface SettingsView {
+  cwd_realpath: string
+  default_model_ref: string | null
+  default_model_source: SettingsViewSource | null
+  providers: SettingsViewProvider[]
+  settings_file_errors: SettingsViewFileError[]
+}
+
+/**
+ * 测试/调用方注入缝（trust readPersistedWorkspaceTrust deps 注入同形）：
+ * 缺省 = getSettingsForSource 真读（settings-read 单发进程语义）；default
+ * 模型由 handler 经模型解析单源传入（core 不直依 modelprovider 查询）。
+ */
+export interface SettingsViewDeps {
+  projectSettings?: Record<string, unknown> | null
+  localSettings?: Record<string, unknown> | null
+  policySettings?: Record<string, unknown> | null
+  cwdRealpath?: string
+  defaultModel?: SettingsViewDefaultModel
+  settingsFileErrors?: SettingsViewFileError[]
+}
+
+/** providers 表窄视图（畸形表 → null——view 信息面禁崩主读，跳过该源）。 */
+function providersTableOf(
+  settings: Record<string, unknown> | null | undefined,
+): Record<string, unknown> | null {
+  const raw = settings?.['providers']
+  if (raw === undefined || raw === null) return null
+  if (typeof raw !== 'object' || Array.isArray(raw)) return null
+  return raw as Record<string, unknown>
+}
+
+/** 声明优先序（低→高）：user → project → local → policy（policy 管控面最
+ * 高——与 assertPolicyLocksAllow U06 锁结构同向；local/project 为工作区
+ * 具体层。同 id 多源声明 = 胜出源定 origin/source）。 */
+const VIEW_ORIGIN_PRECEDENCE: ReadonlyArray<SettingsViewOrigin> = [
+  'user',
+  'project',
+  'local',
+  'policy',
+]
+
+/** 源 settings → view.origin 键（userSettings→user 同名映射）。 */
+function settingsKeyForOrigin(
+  origin: SettingsViewOrigin,
+  deps: SettingsViewDeps | undefined,
+): Record<string, unknown> | null | undefined {
+  switch (origin) {
+    case 'user':
+      return undefined // 调用方直传 userSettings（形参）
+    case 'project':
+      return deps?.projectSettings !== undefined
+        ? deps.projectSettings
+        : (getSettingsForSource('projectSettings') as
+            | Record<string, unknown>
+            | null)
+    case 'local':
+      return deps?.localSettings !== undefined
+        ? deps.localSettings
+        : (getSettingsForSource('localSettings') as
+            | Record<string, unknown>
+            | null)
+    case 'policy':
+      return deps?.policySettings !== undefined
+        ? deps.policySettings
+        : (getSettingsForSource('policySettings') as
+            | Record<string, unknown>
+            | null)
+  }
+}
+
+/** 单 provider 配置 → view 条目投影（宽松提取——非 user 源畸形项跳过；
+ * user 源畸形已在 extractProviderViews 严格提取面抛 CorruptionError）。 */
+function projectViewProvider(
+  id: string,
+  cfg: Record<string, unknown>,
+  origin: SettingsViewOrigin,
+  policyLockedIds: ReadonlySet<string>,
+): SettingsViewProvider {
+  const modelsRaw = cfg['models']
+  const models: string[] = []
+  if (Array.isArray(modelsRaw)) {
+    for (const m of modelsRaw) {
+      const mid =
+        m && typeof m === 'object' ? (m as Record<string, unknown>)['id'] : undefined
+      if (typeof mid === 'string' && mid.length > 0 && !models.includes(mid)) {
+        models.push(mid)
+      }
+    }
+  }
+  return {
+    id,
+    origin,
+    source: origin, // v1：文件表供应与 origin 同源；environment 枚举位保留
+    writable_via_cli: origin === 'user', // settings-update 仅写 user 层
+    policy_locked: policyLockedIds.has(id),
+    baseUrl: isEditableBaseUrl(cfg['baseURL']) ? (cfg['baseURL'] as string) : null,
+    protocol: typeof cfg['api'] === 'string' ? (cfg['api'] as string) : null,
+    models,
+    hasKey: typeof cfg['apiKey'] === 'string' && (cfg['apiKey'] as string).length > 0,
+  }
+}
+
+/**
+ * 三源（user/project/local）settings 文件错误明示读取（corrupt|invalid）。
+ * ENOENT = 文件缺席 → 无条目；其他读异常/JSON 解析失败 → corrupt；JSON
+ * 合法但 SettingsSchema 校验拒 → invalid。纯读零副作用。
+ */
+export function readSettingsFileErrorsForView(): SettingsViewFileError[] {
+  const out: SettingsViewFileError[] = []
+  const sources: ReadonlyArray<{
+    view: SettingsViewFileErrorSource
+    setting: 'userSettings' | 'projectSettings' | 'localSettings'
+  }> = [
+    { view: 'user', setting: 'userSettings' },
+    { view: 'project', setting: 'projectSettings' },
+    { view: 'local', setting: 'localSettings' },
+  ]
+  const fs = getFsImplementation()
+  const schema = SettingsSchema()
+  for (const { view, setting } of sources) {
+    const path = getSettingsFilePathForSource(setting)
+    if (path === undefined) continue
+    let content: string
+    try {
+      // sync 读合法面：settings-read 单发进程读响应组装（runProviderSettingsRead
+      // 同步出口语义；identity.ts 头注同款豁免先例）。
+      // eslint-disable-next-line custom-rules/no-sync-fs
+      content = fs.readFileSync(path, { encoding: 'utf8' })
+    } catch (error) {
+      const code = (error as { code?: string }).code
+      if (code === 'ENOENT') continue
+      out.push({ source: view, code: 'corrupt' })
+      continue
+    }
+    let data: unknown
+    try {
+      if (content.trim() === '') continue // 空文件 = 空 settings（parse 同语义）
+      data = JSON.parse(content)
+    } catch {
+      out.push({ source: view, code: 'corrupt' })
+      continue
+    }
+    if (!schema.safeParse(data).success) {
+      out.push({ source: view, code: 'invalid' })
+    }
+  }
+  return out
+}
+
+/**
+ * settings-read additive `view` 投影（纯读；deps 注入缝见 SettingsViewDeps）。
+ * 禁返面：零 env 原文 / 零 apiKey 值 / 零配置文件路径。
+ */
+export function buildSettingsView(
+  userSettings: Record<string, unknown> | undefined,
+  deps?: SettingsViewDeps,
+): SettingsView {
+  // sync realpath 合法面：SDD §CS1「realpath 归一 cwd」单发进程语义（identity.ts
+  // 同款豁免先例）。
+  // eslint-disable-next-line custom-rules/no-sync-fs
+  const cwdRealpath = deps?.cwdRealpath ?? realpathSync(process.cwd())
+  const defaultModel = deps?.defaultModel ?? null
+  const policyTable = providersTableOf(settingsKeyForOrigin('policy', deps))
+  const policyLockedIds = new Set(Object.keys(policyTable ?? {}))
+
+  // 声明合并（低→高覆盖；同 id 胜出源定 origin/source，保首次插入位）
+  const declared = new Map<
+    string,
+    { origin: SettingsViewOrigin; cfg: Record<string, unknown> }
+  >()
+  for (const origin of VIEW_ORIGIN_PRECEDENCE) {
+    const table =
+      origin === 'user'
+        ? providersTableOf(userSettings)
+        : providersTableOf(settingsKeyForOrigin(origin, deps))
+    if (table === null) continue
+    for (const [id, cfgUnknown] of Object.entries(table)) {
+      if (cfgUnknown === null || typeof cfgUnknown !== 'object' || Array.isArray(cfgUnknown)) {
+        continue // 畸形项跳过（view 信息面；user 源严格面另行抛）
+      }
+      declared.set(id, { origin, cfg: cfgUnknown as Record<string, unknown> })
+    }
+  }
+
+  const providers = [...declared.entries()]
+    .map(([id, d]) => projectViewProvider(id, d.cfg, d.origin, policyLockedIds))
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+
+  const defaultResolved =
+    defaultModel !== null && defaultModel.status === 'resolved' ? defaultModel : null
+
+  return {
+    cwd_realpath: cwdRealpath,
+    default_model_ref: defaultResolved?.ref ?? null,
+    default_model_source: defaultResolved
+      ? defaultResolved.source === 'builtin'
+        ? null // builtin = 理论位不入 view 枚举（可达性表：v1 不产）
+        : defaultResolved.source
+      : null,
+    providers,
+    settings_file_errors: deps?.settingsFileErrors ?? readSettingsFileErrorsForView(),
+  }
+}
+
 // ── read 响应组装 ─────────────────────────────────────────────────────
 
 /** read 响应 provider 投影（公开面：无 rawBaseUrl 内部字段）。 */
@@ -344,12 +615,15 @@ export interface ProviderSettingsReadResponse {
   revision: string
   providers: ProviderSettingsProviderPublic[]
   roles: ProviderSettingsRoleView[]
+  /** W44-CS CS1（0.1.171 候）：additive 可选 view 投影（旧消费者零影响）。 */
+  view: SettingsView
 }
 
 /** 组装 read 响应（损坏 → CorruptionError 上抛；key 独占消费）。 */
 export function buildProviderSettingsReadResponse(
   key: Buffer,
   userSettings: Record<string, unknown> | undefined,
+  deps?: { defaultModel?: SettingsViewDefaultModel },
 ): ProviderSettingsReadResponse {
   const providers = extractProviderViews(userSettings)
   const roles = extractRoleViews(userSettings)
@@ -358,6 +632,7 @@ export function buildProviderSettingsReadResponse(
     schemaVersion: 1,
     status: 'ok',
     revision,
+    view: buildSettingsView(userSettings, deps),
     providers: providers.map((p) => ({
       id: p.id,
       baseUrl: p.baseUrl,

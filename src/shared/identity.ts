@@ -18,7 +18,14 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
 export const PRODUCT_NAME = 'AtlasCode'
-export const PACKAGE_NAME = '@atlasharness/atlascode'
+/**
+ * W44-CS §5-④（0.1.171 候，2026-12-23 用户裁定）：单组织首发——@atlaswork
+ * 为唯一发布通道（双面镜像纪律废止）。与 package.json name 行**同一变更
+ * 钉形**（两处恒同值，禁单侧漂移）。两代安装源 update 语义：≤0.1.170 的
+ * @atlasharness 安装为终版（其 update 查 @atlasharness=无更新，正确终态）；
+ * 0.1.171+ 查 @atlaswork 自然续链。
+ */
+export const PACKAGE_NAME = '@atlaswork/atlascode'
 export const REPOSITORY_URL = 'https://github.com/vincentlau2046/AtlasCode'
 /**
  * 仓库 slug（owner/repo 形，0.1.98 S1a 焊点① 派生自 REPOSITORY_URL 单一事实源

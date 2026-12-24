@@ -649,10 +649,12 @@ describe('W-0138B capabilities --model（B-T08/T09 live）', () => {
         expect(typeof snapshot['model']).toBe('string')
         expect(typeof snapshot['modes']).toBe('object')
         expect(typeof snapshot['rules']).toBe('object')
-        // 加性零破坏：无新必填键混入顶层
+        // 加性零破坏：无新必填键混入顶层。
+        // W44-CS gate 必改族 1：auto_diagnostic = 已双签 v1 additive 恒在场
+        // 键（settings-view-schema §3 显文）——B-T09 锁升级七键 canonical。
         const keys = Object.keys(snapshot).sort()
         expect(keys).toEqual(
-          ['modes', 'model', 'rules', 'session_id', 'v', 'workspace_id'].sort(),
+          ['auto_diagnostic', 'modes', 'model', 'rules', 'session_id', 'v', 'workspace_id'].sort(),
         )
       } finally {
         gw.server.stop(true)

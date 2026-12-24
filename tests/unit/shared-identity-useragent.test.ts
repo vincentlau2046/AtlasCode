@@ -34,7 +34,7 @@ import {
 describe('#272 shared/identity 品牌串 + buildUserAgent', () => {
   test('常量值（品牌串单一事实源）', () => {
     expect(PRODUCT_NAME).toBe('AtlasCode')
-    expect(PACKAGE_NAME).toBe('@atlasharness/atlascode')
+    expect(PACKAGE_NAME).toBe('@atlaswork/atlascode')
     expect(REPOSITORY_URL).toBe('https://github.com/vincentlau2046/AtlasCode')
   })
 
