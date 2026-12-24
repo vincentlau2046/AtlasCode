@@ -4,6 +4,17 @@
 启动时抓取本文件缓存展示，见 `src/tui/utils/releaseNotes.ts`）。
 版本纪律：`0.1.x` 内自主递增，跨 `0.2`/`1.0` 需产品裁定。
 
+## v0.1.173（2026-12-24）
+
+**W46-CR：诚实边界运行事件流**（工单 v1.0 @b2114fb0 双签（预审有条件通过——必改 1 八行矩阵补齐折入）+ gate 采认 @1b3d6c25（L3 活体抓获必改→修形复验闭：registry 邻位挂沿主后台形覆盖 + T12 判别腿 13/13）放行段 L；0.1.173 候→现版）。
+
+- **CR0 opt-in 运行事件流**：`--run-events-version 1`——run_id 显式映射（uuid 八段案 A 同族+映射表单点+禁可逆编码内部名）+ turn-scoping（CR-07：历史会话新回合序列独立）+ 32KiB 字节界截断 + ended_at 仅终态 + **无 running 观测禁终态伪造**；registerTask/emitTaskTerminatedSdk 双挂钩 + backgroundTaskRegistry emitTaskStarted 邻位挂沿（Bash 主后台形覆盖——gate L3 必改修形）；**CR0 状态迁移沿读法**（非周期输出流——Web 侧 mid-run 流须 CP 系新协商，判定单 §二 显文）。
+- **CR1 runs capabilities 早拦截**：七旗标如实显文（能力旗标显式 false 族=通过条件——**永不伪造**：宿主见 false 即隐藏按钮，零伪能力面）。
+- **CR2 control_request 未知子类型显式 error**：default 分支 `unsupported_control_subtype` error（request_id 回带）——**未知子类型静默挂死销项**。
+- **output 脱敏归 redaction 族**：路径出现即 fail（CR0 RED 零 output_file 断言）+ output.text 转录域同敏显文（32KiB=尺寸界非内容过滤）。
+
+**破坏性变化**：无——全旗标协商制 opt-in（不传旗标零行为变化）；CR-08 旧端兼容负控（旧端零新行+未知 control_request 显式 error）。
+
 ## v0.1.172（2026-12-24）
 
 **W45-CB：CB0 执行记录 session_id 补齐 + D6 勘误落节**（工单 v1.0 双签（预审放行零必改）+ gate 采认 @c6c97fac 放行段 L；0.1.172 候→现版）。
