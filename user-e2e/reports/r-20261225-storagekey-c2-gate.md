@@ -37,3 +37,19 @@
 双副本锚值 2026-12-26T00:00Z→**2026-12-27T00:00Z**（与 tasks ③ 对齐=登记 1「每卡发布刷新」字形-实码 gap 销项）+注记同步；grep src 零 12-26 残值直证；tsc rc0；家族定向 63/63 GREEN（判据腿自锚常量推导无硬编码窗值=窗组合腿结构性随验）；diff 最小 2 文件 +5/−4。
 
 **结论：采认放行段 L 0.1.180 候（合入面=tip 09ff40d1，段 L 前 fetch 核对 tip SHA；更锚约定有效）；锁配对行随记→候办池清**（三卡全闭：colorize-d4/存储键卡 1/卡 2）；worktree storagekey-c2 保留候段 L 后清理授权；project-config 另案登记随候办池附注（低优先级候选）。
+
+## 八、新发现 · 发布件 tasks 写面 storage_error（预先存在，非卡 2 回归——段 L 决策随附）
+
+f4 抽验在役件时抓获（独立证据矩阵，全部隔离 HOME 实证）：
+
+| 面 | packed 0.1.179 | packed 0.1.180 | dev/worktree build（同源同环境） |
+|---|---|---|---|
+| tasks create（写） | **storage_error** | **storage_error** | ✓（task 落盘 revision 1） |
+| permissions trust grant（写） | ✓（.atlas.json trust 键在档） | ✓ | ✓ |
+| memory create/list（写+读） | — | ✓（回环在证） | ✓ |
+| tasks list（读） | ✓ rc0 | ✓ rc0 | ✓ |
+
+- 判定：**发布 bundle 的 tasks 写面（configWriteCore/proper-lockfile 路径）专属缺陷**——trust 写（异 helper）与 memory 写（文件面）均好、dev 好而 packed 坏=bundling 差异面；proper-lockfile 在 bundle 中在场（grep 7 命中）非缺失，内因被 D6 封闭错误面吞（stderr 零）。
+- 预先存在界：≥0.1.179 实证（更早未测——0.1.152 proper-lockfile era 候溯）；**直验三层形公开面腿从未覆盖 tasks 写面=仪器清单缺口**（仪器册候选：storage-touching release 公开面腿须含 tasks create）。
+- severity 候判 HIGH（发布 CLI tasks 写面坏→Web carrier 任务写消费疑断；AtlasWeb 侧联合验证历代多用 dev build 未触——候溯证）。root-cause 派 Main（实现 lane）：bundle 内 tasks 写路径实证（storage_error 内因显文化）。
+- 段 L 0.1.180 决策随附：卡 2 本体零回归（缺陷预先存在），release 不因本发现被阻；**P1 rider 候卡**与段 L 并行呈 F4。
