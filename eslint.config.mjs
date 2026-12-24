@@ -273,6 +273,11 @@ export default tseslint.config(
                 // 扩 allow 先例同型（S-C3 modelprovider / S3a tui→kernel），
                 // 消费文件头注同登记。
                 "kernel",
+                // W48-CX CX0（0.1.176 候）：memory 只读命令族消费边——memoryCore
+                // （getMemoryBaseDir/getAutoMemPath scope 根 + validateMemoryFrontmatter
+                // create/update 校验）+ skillsCore（parseFrontmatter SKILL.md 解析）
+                // 走 memory/index.ts 门面单源消费；零 memdir prompt 面。
+                "memory",
               ],
             },
             // tui (§8.72 TUI 壳波 Slice A→B): TUI 域 — 旧仓 UI 闭包 C-7 原样搬
@@ -600,6 +605,47 @@ export default tseslint.config(
     rules: {
       "boundaries/entry-point": scopedEntryPoint([
         { target: "engine", allow: ["files/checkpoints/checkpoints.ts"] },
+      ]),
+    },
+  },
+
+  // W48-CX CX0（0.1.176 候）：六域只读命令族 cores（goal/context/usage/
+  // memory/plugins/skills/hooks）——早拦截一次性 CLI 进程（八零硬边界，
+  // projectReadonlyCli 进程出口）。no-sync-fs = 一次性进程短命读/写面：
+  // 读面（transcript 收集/清单扫描/settings 读）无并发消费方；memory 变更面
+  // CAS + tmp+rename 原子写须在同一同步临界区完成（async 化破原子性语义，
+  // filePreviewArm W47 先例同型）。goalCore 深路径 = getProjectDir 会话目录
+  // 解析（engine 门面无此窄面，sessionList 同型）。
+  {
+    files: ["src/cli/handlers/goalCore.ts"],
+    rules: {
+      "boundaries/entry-point": scopedEntryPoint([
+        { target: "engine", allow: ["session/paths.ts"] },
+      ]),
+      "custom-rules/no-sync-fs": "off",
+    },
+  },
+  {
+    files: [
+      "src/cli/handlers/memoryCore.ts",
+      "src/cli/handlers/skillsCore.ts",
+      "src/cli/handlers/pluginsCore.ts",
+      "src/cli/handlers/hooksCore.ts",
+      "src/cli/handlers/usageCore.ts",
+    ],
+    rules: {
+      "custom-rules/no-sync-fs": "off",
+    },
+  },
+  // W48-CX 必改①（f4 gate r-20261224-w48cx-gate）：hooksCore enabled 面消费
+  // engine/config/hooksConfig.ts 执法侧双纯谓词单源（shouldAllowManagedHooksOnly/
+  // shouldDisableAllHooksIncludingManaged——SDD 冻结行点名文件；读路径八零安全
+  // f4 已勘）。deep 路径 = 双谓词非 engine 门面导出面。
+  {
+    files: ["src/cli/handlers/hooksCore.ts"],
+    rules: {
+      "boundaries/entry-point": scopedEntryPoint([
+        { target: "engine", allow: ["config/hooksConfig.ts"] },
       ]),
     },
   },
