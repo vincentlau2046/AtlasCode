@@ -59,6 +59,16 @@ function sanitizePreview(command: string): string {
   let s = command.replace(/\$\{[^}]*\}/g, '[env]').replace(/\$[A-Za-z_][A-Za-z0-9_]*/g, '[env]')
   // 安全修形 F3（加性）：内联凭证高信号模式 → [redacted]
   s = s.replace(/\b(https?:\/\/)[^\s/@]+:[^\s/@]+@/g, '$1[redacted]@') // URL userinfo
+  // fail-closed（四轮 F2+五轮 F1）：未闭合引号的凭证值 → 自旗标起截尾全吞
+  // （须先于部分替换跑——否则 \S+ 吞首词留尾；循环收敛至不动点——多重
+  // 未闭合引号逐重吞并，同形闭引号互扰消解）
+  const failClosedRe =
+    /((?:--?|\b)(?:x-)?api[-_]?key|token|password|passwd|secret|credentials?|authorization)((?:\s*[=:]\s*)|\s+)("[^"]*|'[^']*)$/gi
+  for (let i = 0; i < 4; i++) {
+    const before = s
+    s = s.replace(failClosedRe, '$1$2[redacted]')
+    if (s === before) break
+  }
   // scheme+credential 形（Basic/Bearer/token/digest——scheme 与值一并吞，防吞词留值）
   s = s.replace(
     /(authorization\s*[=:]\s*)(basic|bearer|token|digest)(\s+)(\S+)/gi,
@@ -70,12 +80,6 @@ function sanitizePreview(command: string): string {
   // 凭证旗标（含 X-Api-Key 头形；单双引号值含转义整体吞）
   s = s.replace(
     /((?:--?|\b)(?:x-)?api[-_]?key|token|password|passwd|secret|credentials?)((?:\s*[=:]\s*)|\s+)("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\S+)/gi,
-    '$1$2[redacted]',
-  )
-  // fail-closed（四轮 F2 parser-differential）：未闭合引号的凭证值 → 自旗标起
-  // 截尾全吞（残余正文不外泄）
-  s = s.replace(
-    /((?:--?|\b)(?:x-)?api[-_]?key|token|password|passwd|secret|credentials?|authorization)((?:\s*[=:]\s*)|\s+)("[^"]*|'[^']*)$/gi,
     '$1$2[redacted]',
   )
   if (s.length > PREVIEW_MAX_CHARS) s = s.slice(0, PREVIEW_MAX_CHARS)

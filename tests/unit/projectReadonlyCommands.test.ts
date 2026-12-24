@@ -225,6 +225,23 @@ describe('CX0d memory', () => {
     if (!g.ok) expect(g.code).toBe('not_found')
     void ws
   })
+  test('CX0-T15b 安全五轮 F2：project get/list 未信任 → scope_denied（读面一并设门）', async () => {
+    const { ws, cfg } = makeMemFixture()
+    const trustFile = join(makeDir('trust-t15b'), 'config.json')
+    writeFileSync(trustFile, '{}')
+    const g = await runMemory(
+      { verb: 'get', scope: 'project', path: 'a.md', cwd: ws },
+      { configHome: cfg, readStdin: async () => '', file: trustFile, memoryRootOverride: join(makeDir('pmem-t15b'), 'memory') },
+    )
+    expect(g.ok).toBe(false)
+    if (!g.ok) expect(g.code).toBe('scope_denied')
+    const l = await runMemory(
+      { verb: 'list', scope: 'project', cwd: ws },
+      { configHome: cfg, readStdin: async () => '', file: trustFile, memoryRootOverride: join(makeDir('pmem-t15b2'), 'memory') },
+    )
+    expect(l.ok).toBe(false)
+    if (!l.ok) expect(l.code).toBe('scope_denied')
+  })
   test('CX0-T16 create（stdin JSON + expected_revision:null + confirmed）→ 写后回读 revision=sha256', async () => {
     const { cfg } = makeMemFixture()
     const body = JSON.stringify({ content: '---\nname: arch-note\ndescription: Architecture notes\ntype: project\n---\n\nbody text\n', expected_revision: null, confirmed: true })
@@ -321,9 +338,11 @@ describe('CX0d memory', () => {
     const dir = join(makeDir('pmem-root'), 'memory')
     mkdirSync(dir, { recursive: true })
     writeFileSync(join(dir, 'p.md'), 'proj\n', { mode: 0o600 })
+    const trustFile = join(makeDir('trust-t21'), 'config.json')
+    writeFileSync(trustFile, JSON.stringify({ projects: { [resolveProjectConfigKey(ws)]: { hasTrustDialogAccepted: true } } }))
     const o = await runMemory(
       { verb: 'get', scope: 'project', path: 'p.md', cwd: ws },
-      { configHome: cfg, readStdin: async () => '', memoryRootOverride: dir },
+      { configHome: cfg, readStdin: async () => '', memoryRootOverride: dir, file: trustFile },
     )
     expect(o.ok).toBe(true)
     if (o.ok) expect(o.receipt.scope).toBe('project')
@@ -609,6 +628,21 @@ describe('CX0e hooks 投影（settings 合并 + 纯谓词）', () => {
       expect(pv).not.toContain("a\\'b")
       expect(pv).not.toContain('unclosed')
       expect(pv).toContain('[redacted]')
+    }
+  })
+  test('CX0-T40d 安全五轮 F1：未闭合引号截尾先于部分替换——flag/authorization 形尾文零残留', async () => {
+    const cfg = makeDir('cfg-hook-redact5')
+    const ws = makeDir('ws-hook-redact5')
+    writeFileSync(join(cfg, 'settings.json'), JSON.stringify({
+      hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: "curl --token 'unclosed secret trailing -H \"Authorization: 'unclosed second tail" }] }] },
+    }))
+    const o = await runHooks({ cwd: ws }, { configHome: cfg })
+    expect(o.ok).toBe(true)
+    if (o.ok) {
+      const pv = o.receipt.items[0]!.command_preview
+      expect(pv).not.toContain('unclosed')
+      expect(pv).not.toContain('secret')
+      expect(pv).not.toContain('trailing')
     }
   })
   test('CX0-T42 安全二轮 F2：skills 扫描根本身 symlink → 拒扫（fail-closed 零入册）', async () => {

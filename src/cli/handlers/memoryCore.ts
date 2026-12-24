@@ -274,6 +274,15 @@ export async function runMemory(
     return { ok: false, code: 'unavailable', message: (e as Error).message }
   }
 
+  // trust-gate（五轮 F2：project scope 全动词——list/get 读面一并 fail-closed，
+  // Web 消费面防未信任工作区记忆内容投影；user scope = 用户自身数据不设门。
+  // 变更族另有 pre-fast-path/锁内复核 belt&suspenders——stdin 挂起窗内撤销
+  // 仍 fail-closed）
+  if (args.scope === 'project') {
+    const gate = checkTrustGate(args.cwd ?? process.cwd(), deps)
+    if (gate !== null) return { ok: false, code: gate }
+  }
+
   if (args.verb === 'list') {
     const items: MemoryItem[] = []
     const walk = (dir: string, rel: string) => {
@@ -301,15 +310,6 @@ export async function runMemory(
     }
     walk(root, '')
     return { ok: true, receipt: { v: 1, items } }
-  }
-
-  // trust-gate（四轮 F1：授权先于一切目标态探测——validateMemoryRelPath 的
-  // realpath/lstat 对未信任调用方=路径形状 oracle；与 pre-fast-path/锁内
-  // 复核三重 belt&suspenders，读面廉价。变更族限定——list/get 读面不设门
-  // 同 tasksWriteCore 先例）
-  if (args.scope === 'project' && args.verb !== 'get') {
-    const gate = checkTrustGate(args.cwd ?? process.cwd(), deps)
-    if (gate !== null) return { ok: false, code: gate }
   }
 
   const rel = args.path ?? ''
