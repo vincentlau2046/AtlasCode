@@ -41,7 +41,16 @@
 
 ## §3 capabilities additive `auto_diagnostic`（CS2a；0.1.171 候）
 
-snapshot 顶层面 additive（handler 恒产出；注入缝缺省面顶层键集 v1 守恒）：
+snapshot 顶层面 additive——**已双签 v1 additive 恒在场键**（W44-CS gate 必改
+族 1 裁定：P-T01/P-T04/B-T09 三锁升级七键 canonical；handler 恒产出，live
+wire 恒在场；注入缝缺省面 = 函数级旧调用面六键守恒，非 wire 面）。登记面：
+
+| 顶层键集 | 值 | 锁 |
+|---|---|---|
+| 旧 v1 六键 | v · workspace_id · session_id · model · modes · rules | 既有 P-T 族（注入缺省面守恒） |
+| **v1.1 canonical（恒在场）** | 旧六键 + `auto_diagnostic` | P-T01/P-T04（live）+ B-T09 七键 canonical |
+
+（session 键仍为 additive optional——仅 --session-id 在场出现。）
 
 ```json
 "auto_diagnostic": {"configured": true, "model_ref": "glm/glm-5.3-flash", "credential_status": "unverified", "note": "static_config_only"}

@@ -22,7 +22,12 @@ import { join } from 'node:path'
 // 任一不满足整族 skip（同 live-gateway 门控先例，不红）。
 
 const ROOT = join(import.meta.dir, '..', '..')
-const PKG_NAME = '@atlasharness/atlascode'
+// W44-CS §5-④（0.1.171 候）：单组织首发——包面唯一 = @atlaswork/atlascode
+//（package.json name 与 identity PACKAGE_NAME 同值钉形）。两代安装源语义：
+// ≤0.1.170 的 @atlasharness 安装 = 终版（其 update 恒无更新，正确终态）；
+// 本探针 fresh-install 走 0.1.171+ 形 = @atlaswork 新名对表（in-place 派生
+// 语义不变）。
+const PKG_NAME = '@atlaswork/atlascode'
 const DEPS2 = ['fflate', 'cli-highlight'] as const
 const OPT6 = [
   'audio-capture-napi',

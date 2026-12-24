@@ -339,9 +339,12 @@ describe('W-P39-1 G2 capabilities --session-id live', () => {
           )
           expect(r.code).toBe(0)
           const snapshot = JSON.parse(r.stdout.trim()) as Record<string, unknown>
-          // v1 顶层键集保持 + session 加性键（additive optional 消费面）
+          // v1 顶层键集保持 + session 加性键（additive optional 消费面）。
+          // W44-CS gate 必改族 1：auto_diagnostic = 已双签 v1 additive **恒
+          // 在场键**（settings-view-schema §3 显文登记）——P-T01 锁升级七键
+          // canonical（handler 恒产出；锁更新 = 已签 additive 形的树面履行）。
           expect(Object.keys(snapshot).sort()).toEqual(
-            ['modes', 'model', 'rules', 'session', 'session_id', 'v', 'workspace_id'].sort(),
+            ['auto_diagnostic', 'modes', 'model', 'rules', 'session', 'session_id', 'v', 'workspace_id'].sort(),
           )
           const session = snapshot['session'] as Record<string, unknown>
           expect(Object.keys(session).sort()).toEqual(
@@ -496,7 +499,7 @@ describe('W-P39-1 G2 capabilities --session-id live', () => {
   )
 
   test(
-    'P-T04：无 --session-id 调用 → 顶层键集 = v1 六键逐字段（旧消费者零变 live）',
+    'P-T04：无 --session-id 调用 → 顶层键集 = v1 六键 + auto_diagnostic 恒在场（七键 canonical live）',
     async () => {
       const { cfg } = freshDirs()
       const gw = makeFakeGateway({
@@ -511,8 +514,10 @@ describe('W-P39-1 G2 capabilities --session-id live', () => {
         )
         expect(r.code).toBe(0)
         const snapshot = JSON.parse(r.stdout.trim()) as Record<string, unknown>
+        // W44-CS gate 必改族 1：auto_diagnostic = 已双签 v1 additive 恒在场键
+        //（settings-view-schema §3 显文）——P-T04 锁升级七键 canonical live。
         expect(Object.keys(snapshot).sort()).toEqual(
-          ['modes', 'model', 'rules', 'session_id', 'v', 'workspace_id'].sort(),
+          ['auto_diagnostic', 'modes', 'model', 'rules', 'session_id', 'v', 'workspace_id'].sort(),
         )
         expect(snapshot['session_id']).toBeNull()
         expect(gw.calls()).toBe(0)
