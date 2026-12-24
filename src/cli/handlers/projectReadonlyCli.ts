@@ -34,19 +34,28 @@ const io = {
 }
 
 /**
- * 投影域严格 argv 解析（f4 gate 必改②：位置参数缺席或闭集外 → 拒——
+ * 投影域严格 argv 解析（f4 gate 必改② + 2b：位置参数缺席或闭集外 → 拒——
  * `hooks enable x` / `skills run foo` / `context foo` / `plugins install`
  * 一律 rc2 unsupported，堵 CX-07 旁路面；未知旗标拒；支持集 = --json /
- * --version-contract / --cwd）。tests 消费（CX0-T39）。
+ * --version-contract / --cwd。必改 2b：plugins/skills/hooks 三域位置参数收
+ * 「缺席或恰 `list`」双形（SDD §CX0 `<domain> <verb>` 总形 + mcp inventory/
+ * tasks list/changes list 全仓动词形先例——读动词向后兼容首建面）；context/
+ * usage 维持纯 bare（契约本无动词）；install/enable/run 等变更动词维持 rc2）。
+ * tests 消费（CX0-T39）。
  */
 export type ParsedSimpleArgs =
   | { ok: true; cwd?: string }
   | { ok: false; reason: string }
 
-export function parseSimpleDomainArgs(rest: string[]): ParsedSimpleArgs {
+export function parseSimpleDomainArgs(
+  rest: string[],
+  opts: { allowListVerb?: boolean } = {},
+): ParsedSimpleArgs {
+  const items =
+    opts.allowListVerb === true && rest[0] === 'list' ? rest.slice(1) : rest
   let cwd: string | undefined
-  for (let i = 0; i < rest.length; i++) {
-    const a = rest[i]!
+  for (let i = 0; i < items.length; i++) {
+    const a = items[i]!
     if (a === '--json') continue
     if (a === '--version-contract' || a.startsWith('--version-contract=')) {
       if (a === '--version-contract') i++
@@ -103,25 +112,25 @@ export async function dispatchProjectReadonly(argv: string[]): Promise<void> {
         process.exit(reportMemoryOutcome(await runMemory(parsed), io))
       }
       case 'plugins': {
-        const parsed = parseSimpleDomainArgs(rest)
+        const parsed = parseSimpleDomainArgs(rest, { allowListVerb: true })
         if (parsed.ok === false) {
-          io.stderr(`atlas plugins: ${parsed.reason}\nusage: atlas plugins --json --version-contract 1 [--cwd <dir>]`)
+          io.stderr(`atlas plugins: ${parsed.reason}\nusage: atlas plugins [list] --json --version-contract 1 [--cwd <dir>]`)
           process.exit(2)
         }
         process.exit(reportPluginsOutcome(await runPlugins(parsed), io))
       }
       case 'skills': {
-        const parsed = parseSimpleDomainArgs(rest)
+        const parsed = parseSimpleDomainArgs(rest, { allowListVerb: true })
         if (parsed.ok === false) {
-          io.stderr(`atlas skills: ${parsed.reason}\nusage: atlas skills --json --version-contract 1 [--cwd <dir>]`)
+          io.stderr(`atlas skills: ${parsed.reason}\nusage: atlas skills [list] --json --version-contract 1 [--cwd <dir>]`)
           process.exit(2)
         }
         process.exit(reportSkillsOutcome(await runSkills(parsed), io))
       }
       case 'hooks': {
-        const parsed = parseSimpleDomainArgs(rest)
+        const parsed = parseSimpleDomainArgs(rest, { allowListVerb: true })
         if (parsed.ok === false) {
-          io.stderr(`atlas hooks: ${parsed.reason}\nusage: atlas hooks --json --version-contract 1 [--cwd <dir>]`)
+          io.stderr(`atlas hooks: ${parsed.reason}\nusage: atlas hooks [list] --json --version-contract 1 [--cwd <dir>]`)
           process.exit(2)
         }
         process.exit(reportHooksOutcome(await runHooks(parsed), io))

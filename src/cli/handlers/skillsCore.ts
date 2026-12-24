@@ -50,6 +50,14 @@ function scanSkillDir(
   partial_errors: Array<{ id: string; code: string }>,
 ): void {
   if (!existsSync(root)) return
+  // 安全修形 F5'（二轮）：扫描根本身 symlink → 拒扫（rootReal 指向外部时
+  // 包含判定会对着外部根自洽——fail-closed，memoryCore 根形同族）
+  try {
+    const rst = lstatSync(root)
+    if (rst.isSymbolicLink() || !rst.isDirectory()) return
+  } catch {
+    return
+  }
   let rootReal: string
   try {
     rootReal = realpathSync(root)

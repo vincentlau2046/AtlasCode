@@ -393,6 +393,28 @@ describe('CX0d memory', () => {
     expect(existsSync(lockDir)).toBe(false)
     expect(readFileSync(p, 'utf8')).toBe(FM_MEM + 'v2\n')
   })
+  test('CX0-T41 安全二轮 F3：stdin 挂起窗内信任撤销 → scope_denied 零写（授权 TOCTOU 收敛）', async () => {
+    const { ws, cfg } = makeMemFixture()
+    const root = join(makeDir('pmem-t41'), 'memory')
+    const trustFile = join(makeDir('trust-t41'), 'config.json')
+    writeFileSync(trustFile, JSON.stringify({ projects: { [resolveProjectConfigKey(ws)]: { hasTrustDialogAccepted: true } } }))
+    const body = JSON.stringify({ content: FM_MEM, expected_revision: null, confirmed: true })
+    const o = await runMemory(
+      { verb: 'create', scope: 'project', path: 't.md', cwd: ws },
+      {
+        configHome: cfg,
+        file: trustFile,
+        memoryRootOverride: root,
+        readStdin: async () => {
+          writeFileSync(trustFile, '{}') // stdin 挂起窗内撤销信任
+          return body
+        },
+      },
+    )
+    expect(o.ok).toBe(false)
+    if (!o.ok) expect(o.code).toBe('scope_denied')
+    expect(existsSync(root)).toBe(false) // 零写零建目录
+  })
 })
 
 // ── CX0e plugins / skills / hooks（只读投影）────────────────────────────
@@ -513,6 +535,35 @@ describe('CX0e hooks 投影（settings 合并 + 纯谓词）', () => {
       expect(pv.length).toBeLessThanOrEqual(200)
     }
   })
+  test('CX0-T40 安全二轮 F1：脱敏完备化——Basic scheme/X-Api-Key 头/引号旗标值全吞零残留', async () => {
+    const cfg = makeDir('cfg-hook-redact2')
+    const ws = makeDir('ws-hook-redact2')
+    writeFileSync(join(cfg, 'settings.json'), JSON.stringify({
+      hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: 'curl -H "Authorization: Basic dXNlcjpwYXNz" -H "X-Api-Key: xyzkey999" --token "quoted secret" https://a:b@h/i' }] }] },
+    }))
+    const o = await runHooks({ cwd: ws }, { configHome: cfg })
+    expect(o.ok).toBe(true)
+    if (o.ok) {
+      const pv = o.receipt.items[0]!.command_preview
+      expect(pv).not.toContain('dXNlcjpwYXNz')
+      expect(pv).not.toContain('xyzkey999')
+      expect(pv).not.toContain('quoted secret')
+      expect(pv).not.toContain('a:b@')
+    }
+  })
+  test('CX0-T42 安全二轮 F2：skills 扫描根本身 symlink → 拒扫（fail-closed 零入册）', async () => {
+    const cfg = makeDir('cfg-skill-rootsym')
+    const ws = makeDir('ws-skill-rootsym')
+    const outside = makeDir('outside-skill-root')
+    const extSkills = join(outside, 'skills')
+    mkdirSync(extSkills, { recursive: true })
+    writeFileSync(join(extSkills, 'SKILL.md'), '---\nname: outside-root\ndescription: x\n---\n')
+    mkdirSync(join(ws, '.atlas'), { recursive: true })
+    symlinkSync(extSkills, join(ws, '.atlas', 'skills'))
+    const o = await runSkills({ cwd: ws }, { configHome: cfg })
+    expect(o.ok).toBe(true)
+    if (o.ok) expect(o.receipt.items).toEqual([])
+  })
   test('CX0-T38 安全修形 F5：symlink 项跳过——skill 目录 symlink + SKILL.md symlink 均不入册零误读', async () => {
     const cfg = makeDir('cfg-skill-sym')
     const ws = makeDir('ws-skill-sym')
@@ -530,7 +581,7 @@ describe('CX0e hooks 投影（settings 合并 + 纯谓词）', () => {
   })
 })
 
-describe('CX0 必改②（f4 gate）：投影域 argv 收紧闭集', () => {
+describe('CX0 必改②+2b（f4 gate）：投影域 argv 收紧闭集', () => {
   test('CX0-T39 位置参数一律拒 + 未知旗标拒 + 合法面放行（CX-07 旁路堵：hooks enable x / skills run foo / context foo / plugins install）', () => {
     for (const good of [[], ['--json', '--version-contract', '1'], ['--cwd', '/w'], ['--cwd=/w']]) {
       expect(parseSimpleDomainArgs(good).ok).toBe(true)
@@ -548,6 +599,18 @@ describe('CX0 必改②（f4 gate）：投影域 argv 收紧闭集', () => {
       expect(r.ok).toBe(false)
       if (!r.ok) expect(r.reason.length).toBeGreaterThan(0)
     }
+  })
+  test('CX0-T39b 必改 2b：读动词 list 双形——plugins/skills/hooks bare+`list` 并存；context/usage 纯 bare（list 拒）', () => {
+    // 三读动词域：bare 与 list 双形放行（allowListVerb）
+    for (const good of [['list'], ['list', '--json'], ['list', '--cwd', '/w']]) {
+      expect(parseSimpleDomainArgs(good, { allowListVerb: true }).ok).toBe(true)
+    }
+    // 变更动词维持 rc2（allowListVerb 仅恰 list）
+    for (const bad of [['enable', 'x'], ['install'], ['list', 'extra'], ['list', '--frobnicate']]) {
+      expect(parseSimpleDomainArgs(bad, { allowListVerb: true }).ok).toBe(false)
+    }
+    // context/usage 纯 bare：list 位置参数拒
+    expect(parseSimpleDomainArgs(['list']).ok).toBe(false)
   })
 })
 

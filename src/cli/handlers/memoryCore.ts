@@ -317,13 +317,6 @@ export async function runMemory(
     }
   }
 
-  // 变更族：project scope trust-gate（安全修形 F2——tasksWriteCore 同形，
-  // user scope = 用户自身主目录数据不设门）
-  if (args.scope === 'project') {
-    const gate = checkTrustGate(args.cwd ?? process.cwd(), deps)
-    if (gate !== null) return { ok: false, code: gate }
-  }
-
   // 变更族：stdin 严格 JSON
   let bodyText: string
   try {
@@ -365,6 +358,13 @@ export async function runMemory(
     }
   }
 
+  // trust-gate（安全修形 F2''：stdin 挂起窗后紧贴变更面——授权 TOCTOU 收敛；
+  // user scope = 用户自身主目录数据不设门）
+  if (args.scope === 'project') {
+    const gate = checkTrustGate(args.cwd ?? process.cwd(), deps)
+    if (gate !== null) return { ok: false, code: gate }
+  }
+
   if (args.verb === 'create') {
     // linkSync 原子 create-if-absent——no-overwrite，竞态败者 EEXIST→conflict
     try {
@@ -398,6 +398,11 @@ export async function runMemory(
     return { ok: false, code: 'unavailable', message: 'concurrent memory write in progress' }
   }
   try {
+    // 临界区内复核（二轮 F3：update/delete 写锁内授权判定 fail-closed）
+    if (args.scope === 'project') {
+      const gate = checkTrustGate(args.cwd ?? process.cwd(), deps)
+      if (gate !== null) return { ok: false, code: gate }
+    }
     if (!existsSync(abs)) return { ok: false, code: 'not_found' }
     const current = fileSha(abs)
     if (body.expected_revision !== current) {

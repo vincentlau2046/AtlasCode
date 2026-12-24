@@ -59,11 +59,17 @@ function sanitizePreview(command: string): string {
   let s = command.replace(/\$\{[^}]*\}/g, '[env]').replace(/\$[A-Za-z_][A-Za-z0-9_]*/g, '[env]')
   // 安全修形 F3（加性）：内联凭证高信号模式 → [redacted]
   s = s.replace(/\b(https?:\/\/)[^\s/@]+:[^\s/@]+@/g, '$1[redacted]@') // URL userinfo
-  s = s.replace(/\b(bearer\s+)(\S+)/gi, '$1[redacted]') // Bearer 先行（防 authorization 规则吞词留值）
-  s = s.replace(/(authorization\s*[=:]\s*)(\S+)/gi, '$1[redacted]')
+  // scheme+credential 形（Basic/Bearer/token/digest——scheme 与值一并吞，防吞词留值）
   s = s.replace(
-    /(--?(?:api[-_]?key|token|password|passwd|secret|credentials?)(?:[=:\s]))([^\s]+)/gi,
-    '$1[redacted]',
+    /(authorization\s*[=:]\s*)(basic|bearer|token|digest)(\s+)(\S+)/gi,
+    '$1$2$3[redacted]',
+  )
+  s = s.replace(/\b(bearer\s+)(\S+)/gi, '$1[redacted]') // 无 Authorization: 前缀的裸 Bearer
+  s = s.replace(/(authorization\s*[=:]\s*)("[^"]*"|\S+)/gi, '$1[redacted]') // 残余 opaque 值（引号形整体吞）
+  // 凭证旗标（含 X-Api-Key 头形；引号值整体吞）
+  s = s.replace(
+    /((?:--?|\b)(?:x-)?api[-_]?key|token|password|passwd|secret|credentials?)((?:\s*[=:]\s*)|\s+)("[^"]*"|\S+)/gi,
+    '$1$2[redacted]',
   )
   if (s.length > PREVIEW_MAX_CHARS) s = s.slice(0, PREVIEW_MAX_CHARS)
   return s
