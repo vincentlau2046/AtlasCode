@@ -4,6 +4,17 @@
 启动时抓取本文件缓存展示，见 `src/tui/utils/releaseNotes.ts`）。
 版本纪律：`0.1.x` 内自主递增，跨 `0.2`/`1.0` 需产品裁定。
 
+## v0.1.180（2026-12-25）
+
+**存储键卡 2：getAutoMemBase canonical 履行（并波收官）**（并波工单 v1.0 卡 2 + gate §七 @8c282839 采认放行段 L——合入面 tip 09ff40d1 核对一致；0.1.180 候→现版）。
+
+- **getAutoMemBase canonical 履行**：projectRoot 字面 → git-root canonical（同仓所有 worktree 共享一个记忆目录——TODO 销项；第二迁移面同策：惰性重键+30 天窗回退）。
+- **CT2 双副本同改**：realpath 入键（CT0 发现 1 双向销项——别名/realpath 入站同列互见，Trust 身份=列键身份收敛）。
+- **三代读链**：[canonical+单射]→[字面+单射]→[字面+lossy] newest-first 回退（禁递归+链序单测锁形；链级窗锚最新卡发布=2026-12-27T00:00Z）。
+- 双副本窗锚刷新（登记 1 字形-实码 gap 修形）+ 家族 63/63 GREEN + 最小 diff 2 文件。
+
+**破坏性变化**：行为面——memory 目录键 canonical 化（30 天窗内旧数据可读续接 0.1.179 窗语义）。
+
 ## v0.1.179（2026-12-25）
 
 **存储键卡 1：memory 单射化**（并波工单 v1.0 @cbb5d653 双签 + gate 采认 @56e217f8 放行段 L——合入面 tip ec1660fb 核对一致；0.1.179 候→现版）。
