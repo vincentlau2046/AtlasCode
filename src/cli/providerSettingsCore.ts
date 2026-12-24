@@ -518,6 +518,9 @@ export function readSettingsFileErrorsForView(): SettingsViewFileError[] {
     if (path === undefined) continue
     let content: string
     try {
+      // sync 读合法面：settings-read 单发进程读响应组装（runProviderSettingsRead
+      // 同步出口语义；identity.ts 头注同款豁免先例）。
+      // eslint-disable-next-line custom-rules/no-sync-fs
       content = fs.readFileSync(path, { encoding: 'utf8' })
     } catch (error) {
       const code = (error as { code?: string }).code
@@ -548,6 +551,9 @@ export function buildSettingsView(
   userSettings: Record<string, unknown> | undefined,
   deps?: SettingsViewDeps,
 ): SettingsView {
+  // sync realpath 合法面：SDD §CS1「realpath 归一 cwd」单发进程语义（identity.ts
+  // 同款豁免先例）。
+  // eslint-disable-next-line custom-rules/no-sync-fs
   const cwdRealpath = deps?.cwdRealpath ?? realpathSync(process.cwd())
   const defaultModel = deps?.defaultModel ?? null
   const policyTable = providersTableOf(settingsKeyForOrigin('policy', deps))
