@@ -44,6 +44,13 @@ import {
   resetSdkEventQueueForTesting,
 } from '../../src/engine/coordinator/tasks/sdkEventQueue.js'
 import {
+  forceCloseBackgroundTask,
+  resetBackgroundTaskRegistryForTesting,
+  setBackgroundTaskSpawnerForTesting,
+  spawnBackgroundTask,
+} from '../../src/engine/tools/bash/backgroundTaskRegistry.js'
+import type { ChildProcess } from 'child_process'
+import {
   resetHooksBootstrapEnv,
   setHooksBootstrapEnv,
 } from '../../src/hooks/bootstrap-env'
@@ -73,6 +80,8 @@ beforeEach(() => {
 afterEach(() => {
   resetRunEventsForTesting()
   resetSdkEventQueueForTesting()
+  resetBackgroundTaskRegistryForTesting()
+  setBackgroundTaskSpawnerForTesting(null)
   setIsInteractive(true)
   resetHooksBootstrapEnv()
   rmSync(workspace, { recursive: true, force: true })
@@ -221,5 +230,35 @@ describe('CR0-T09/T10/T11 枚举与边界', () => {
     setRunEventsEnabled(true)
     expect(emitRunEventTransition({ taskId: 'never-seen', status: 'completed' })).toBeUndefined()
     expect(drainSdkEvents().filter(e => (e as { subtype?: string }).subtype === 'run_event')).toHaveLength(0)
+  })
+
+  test('CR0-T12 Bash bg 注册表 running 沿覆盖（gate 必改 1）', () => {
+    setRunEventsEnabled(true)
+    // fake child（测试派生面同形——wireChild 监听 no-op，终态走 forceClose）
+    setBackgroundTaskSpawnerForTesting(
+      () =>
+        ({
+          pid: 4242,
+          on: () => {},
+          unref: () => {},
+          kill: () => {},
+        }) as unknown as ChildProcess,
+    )
+    const spawned = spawnBackgroundTask({ command: 'echo done', cwd: workspace })
+    let events = runEventsOf(drainSdkEvents() as unknown as Array<Record<string, unknown>>)
+    const running = events.find(
+      e => e['status'] === 'running' && e['description'] === 'echo done',
+    )
+    expect(running).toBeDefined()
+    expect(running!['kind']).toBe('shell')
+    expect(running!['run_id']).not.toBe(spawned.id) // 公开 ID ≠ 内部名
+    // 终态沿（同 run_id 回带——registry markTerminal → emitTaskTerminatedSdk 单点）
+    forceCloseBackgroundTask(spawned.id, 0)
+    events = runEventsOf(drainSdkEvents() as unknown as Array<Record<string, unknown>>)
+    const terminal = events.find(e => e['status'] === 'completed')
+    expect(terminal).toBeDefined()
+    expect(terminal!['run_id']).toBe(running!['run_id'])
+    expect(typeof terminal!['ended_at']).toBe('string')
+    expect(JSON.stringify(terminal)).not.toContain('output_file')
   })
 })

@@ -49,6 +49,7 @@ import { logForDebugging } from '../../../shared'
 import { getSessionId } from '../../../bootstrap'
 import { getAtlasTempDir } from '../../../permissions'
 import { emitTaskTerminatedSdk, enqueueSdkEvent } from '../../coordinator/tasks/sdkEventQueue'
+import { emitRunEventTransition } from '../../coordinator/tasks/runEvents'
 import { registerCleanup } from '../../coordinator/tasks/cleanupRegistry'
 
 /** 冻结落钉 a：输出读取上限（64KiB tail，truncated 可观测）。 */
@@ -159,6 +160,18 @@ function emitTaskStarted(t: BgTaskInternal): void {
     description: t.command,
     task_type: 'local_bash',
   })
+  // W46-CR CR0（gate 必改 1 修形）：running 迁移沿同站点挂邻位——Bash 后台
+  // 支委派本注册表（W-BGTASK-1 D2 唯一注册表，不经 coordinator registerTask），
+  // 主后台任务形 running 沿覆盖由此补齐。终态沿经 markTerminal →
+  // emitTaskTerminatedSdk 单点已通（无须动）；门在 runEvents 模块
+  //（disabled 零构造）。短完成任务进程存活窗内 running+terminal 双事件可见。
+  const runEvent = emitRunEventTransition({
+    taskId: t.id,
+    status: 'running',
+    kind: 'shell',
+    description: t.command,
+  })
+  if (runEvent !== undefined) enqueueSdkEvent(runEvent)
 }
 
 export function spawnBackgroundTask(input: {
