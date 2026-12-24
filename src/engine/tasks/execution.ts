@@ -43,6 +43,10 @@ export type TaskExecutionRecord = {
   owner: string
   status: 'running' | 'completed' | 'failed'
   turnId: string
+  /** 执行侧 session id（W45-CB CB0-2 additive optional——bind 时捕获落盘；
+   *  投影时注入否决：查询为异进程，getSessionId() 是查询方 session，注入即
+   *  误归属。旧形记录无此键，投影随缺席省略 = 字节面不破）。 */
+  sessionId?: string
   sequence: number
   createdAt: string
   updatedAt: string
@@ -56,6 +60,10 @@ export type BindTaskExecutionRequest = {
   turnId: string
   /** 宿主保证的 cwd realpath（print.ts 传 realpath(process.cwd())；缺省 = 列键）。 */
   cwdRealpath?: string
+  /** 执行侧 session id（W45-CB CB0-2——print.ts bind 站点传
+   *  getSessionEnv().getSessionId()（惰性捕获恒可得，fresh run 即终态 id）；
+   *  重绑路径 req ?? existing 保持。additive optional，旧调用面零改动。） */
+  sessionId?: string
 }
 
 export type BindTaskExecutionOutcome =
@@ -171,6 +179,9 @@ export async function bindTaskExecution(
     owner: req.executionId,
     status: 'running',
     turnId: req.turnId,
+    ...(req.sessionId !== undefined || existing?.sessionId !== undefined
+      ? { sessionId: req.sessionId ?? existing?.sessionId }
+      : {}),
     sequence: existing?.sequence ?? 0,
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
@@ -277,6 +288,7 @@ export function projectExecutionRecord(record: TaskExecutionRecord): Record<stri
     owner: record.owner,
     status: record.status,
     turn_id: record.turnId,
+    ...(record.sessionId !== undefined ? { session_id: record.sessionId } : {}),
     sequence: record.sequence,
     created_at: record.createdAt,
     updated_at: record.updatedAt,
