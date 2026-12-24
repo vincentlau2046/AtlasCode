@@ -547,11 +547,37 @@ export default tseslint.config(
   // 读核单源（判别序+白名单投影——SDD 钉件④ engine 店单源结构性排除）+
   // snapshot bounds 常量（D4 裁定同界复用）。纯函数域，零 bootstrap 拉桶
   //（trust-gate 经 permissionsTrustCore 同文件单源）。
+  // 存储键+CT2 卡 2（0.1.180 候，工单 @cbb5d653）扩边：迁移面③读键选择
+  // seam import engine/tasks/tasks getTasksDir（目录在场判定）+ kernel git
+  // findCanonicalGitRootLexical（gen2 词法键逐字节复现；kernel 域已在 cli
+  // 中央 allow）。消费文件头注同登记。
   {
     files: ["src/cli/handlers/tasksListCore.ts"],
     rules: {
       "boundaries/entry-point": scopedEntryPoint([
-        { target: "engine", allow: ["tasks/listRead.ts", "tasks/snapshot.ts"] },
+        {
+          target: "engine",
+          allow: ["tasks/listRead.ts", "tasks/snapshot.ts", "tasks/tasks.ts"],
+        },
+      ]),
+    },
+  },
+  // 存储键+CT2 卡 2（0.1.180 候，工单 @cbb5d653）：memory/paths getAutoMemBase
+  // canonical 履行（paths.ts:192 TODO 销项）——直连 engine/worktree/git
+  // findCanonicalGitRoot（CT2 realpath 形）。engine barrel 未导出 worktree
+  // 子模块，窄 spine 不加 re-export（permissionsCapabilitiesCore scoped 先例
+  // 同型）；B 波 git 依赖断开的豁免由本卡工单明令（canonical 履行=冻结面），
+  // 消费文件头注同登记。
+  {
+    files: ["src/memory/paths.ts"],
+    rules: {
+      "boundaries/element-types": [
+        "error",
+        { default: "disallow", rules: [{ from: "memory", allow: ["shared", "engine"] }] },
+      ],
+      "boundaries/entry-point": scopedEntryPoint([
+        { target: "shared", allow: ["index.ts", "env.ts", "debug.ts", "configDir.ts", "path.ts"] },
+        { target: "engine", allow: ["worktree/git.ts"] },
       ]),
     },
   },

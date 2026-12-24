@@ -267,18 +267,24 @@ export function autoMemMigrationWindowOpen(now: number = Date.now()): boolean {
 }
 
 /**
- * 旧 lossy 键目录名（迁移面①回退读源 = 0.1.179 前在役形，含超长哈希
- * 后缀分支——回退读必须逐字节复现旧形才能命中存量目录）。
+ * 旧 lossy 键目录名（三代链 gen3 = 0.1.179 前在役形 [字面+lossy]，含超长
+ * 哈希后缀分支——回退读必须逐字节复现旧形才能命中存量目录）。字面
+ * projectRoot（非 canonical——canonical 面是卡 2 才引入的键源）。与 engine
+ * 副本逐构件同构。
  */
 export function getAutoMemLegacyDirName(projectRoot?: string): string {
-  return sanitizePath(getAutoMemBase(projectRoot))
+  return sanitizePath(projectRoot ?? getProjectRoot())
 }
 
 /**
- * 过渡读回退（迁移面①，副作用零）：新键目录在场 → 新键（主）；窗内且
- * 新键缺席、旧 lossy 键目录在场 → 旧键（读得迁移前内容）；否则新键。
- * 只读判定（两次 existsSync），不建目录不写盘——写面恒走 getAutoMemPath
- * （新键自建 = 惰性重键）。now 参 = 时钟注入面（窗外回退关闭）。
+ * 过渡读回退（迁移面①②，副作用零）——三代读链（newest-first，链长=3
+ * 有界禁递归，写恒当前键；与 engine 副本逐构件同构）：
+ *   gen1 [canonical+单射] = projectKeyDirName(getAutoMemBase(root))（卡 2 当前写键）
+ *   gen2 [字面+单射]      = projectKeyDirName(root)（卡 1 era）
+ *   gen3 [字面+lossy]     = sanitizePath(root)（0.1.179 前）
+ * 链级窗以最新卡发布为锚（窗组合语义）：窗内 gen2/gen3 依序回退；窗外恒
+ * gen1。只读判定（existsSync），不建目录不写盘——写面恒走 getAutoMemPath。
+ * now 参=时钟注入面。
  */
 export function resolveAutoMemReadDir(
   projectRoot?: string,
@@ -288,20 +294,25 @@ export function resolveAutoMemReadDir(
   if (override) {
     return override
   }
+  const root = projectRoot ?? getProjectRoot()
   const projectsDir = join(getMemoryBaseDir(), 'projects')
-  const current = (
-    join(projectsDir, projectKeyDirName(getAutoMemBase(projectRoot)), AUTO_MEM_DIRNAME) + sep
-  ).normalize('NFC')
+  const dirOf = (dirName: string): string =>
+    (join(projectsDir, dirName, AUTO_MEM_DIRNAME) + sep).normalize('NFC')
+  const current = dirOf(projectKeyDirName(getAutoMemBase(root)))
   if (existsSync(current)) {
     return current
   }
   if (!autoMemMigrationWindowOpen(now)) {
     return current
   }
-  const legacy = (
-    join(projectsDir, getAutoMemLegacyDirName(projectRoot), AUTO_MEM_DIRNAME) + sep
-  ).normalize('NFC')
-  return existsSync(legacy) ? legacy : current
+  // 有界三代（禁递归）：gen2 → gen3
+  for (const dirName of [projectKeyDirName(root), sanitizePath(root)]) {
+    const dir = dirOf(dirName)
+    if (existsSync(dir)) {
+      return dir
+    }
+  }
+  return current
 }
 
 /**

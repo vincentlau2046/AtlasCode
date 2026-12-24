@@ -291,10 +291,20 @@ describe("getAutoMemPath 换装（新键面）", () => {
     expect(b).toContain(projectKeyDirName("/w/a_b"))
   })
 
-  test("恒等键 getAutoMemPath 目录名零变（存量恒等键 0.1.154 读侧落钉同形）", () => {
-    process.env.ATLAS_CONFIG_DIR = "/tmp/atlas-test-dualns"
-    // 恒等键=纯字母数字单分量（含 `/` 分隔符的路径恒非恒等→哈希形=迁移面①回退读覆盖）
-    expect(getAutoMemPath("myproject")).toContain("/projects/myproject/memory/")
+  test("恒等键 getAutoMemPath 目录名零变（非 git 域=卡 2 canonical 缺省回落面）", () => {
+    // 卡 2 起 base=canonical git root（git 仓成员键同源化到仓根——预期键变，
+    // 由三代读链 gen2 兜底）；恒等零变仅对非 git projectRoot 成立。chdir 到
+    // 非 git tmp 使相对名上探不命中仓根。
+    const cfg = mkdtempSync(join(tmpdir(), "atlas-ident-"))
+    const cwdRestore = process.cwd()
+    process.chdir(cfg)
+    try {
+      process.env.ATLAS_CONFIG_DIR = "/tmp/atlas-test-dualns"
+      expect(getAutoMemPath("myproject")).toContain("/projects/myproject/memory/")
+    } finally {
+      process.chdir(cwdRestore)
+      rmSync(cfg, { recursive: true, force: true })
+    }
   })
 })
 
