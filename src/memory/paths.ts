@@ -232,7 +232,7 @@ export const AUTO_MEM_MIGRATION_WINDOW_MS = 30 * 24 * 60 * 60 * 1000
  * 发布刷新全链回退有效期，lossy 末链承卡 2 锚=用户利益最大化）。时钟/版本
  * 注入隔离：消费与测试以 now 参显式注入，不读全局可变态。
  */
-export const AUTO_MEM_MIGRATION_ANCHOR_MS = Date.parse('2026-12-26T00:00:00Z')
+export const AUTO_MEM_MIGRATION_ANCHOR_MS = Date.parse('2026-12-27T00:00:00Z')
 
 export function autoMemMigrationWindowOpen(now: number = Date.now()): boolean {
   return now - AUTO_MEM_MIGRATION_ANCHOR_MS < AUTO_MEM_MIGRATION_WINDOW_MS

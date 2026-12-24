@@ -256,11 +256,12 @@ export const getAutoMemPath = memoize(
 export const AUTO_MEM_MIGRATION_WINDOW_MS = 30 * 24 * 60 * 60 * 1000
 
 /**
- * 链级窗锚 = 卡 1 发布时刻（工单登记 1：链级窗以最新卡发布为锚——卡 2
- * 发布时由卡 2 锚刷新全链回退有效期）。时钟/版本注入隔离：消费与测试以
+ * 链级窗锚 = 最新卡发布时刻（工单登记 1：链级窗以最新卡发布为锚——卡 2
+ * 发布刷新全链回退有效期，lossy 末链承卡 2 锚=用户利益最大化）。时钟/版本
+ * 注入隔离：消费与测试以
  * now 参显式注入，不读全局可变态。
  */
-export const AUTO_MEM_MIGRATION_ANCHOR_MS = Date.parse('2026-12-26T00:00:00Z')
+export const AUTO_MEM_MIGRATION_ANCHOR_MS = Date.parse('2026-12-27T00:00:00Z')
 
 export function autoMemMigrationWindowOpen(now: number = Date.now()): boolean {
   return now - AUTO_MEM_MIGRATION_ANCHOR_MS < AUTO_MEM_MIGRATION_WINDOW_MS
