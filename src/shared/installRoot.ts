@@ -2,9 +2,10 @@
  * 安装根自识别（W-ISS-B 格 1，issue #7①：TUI 面更新目标名单源化）。
  *
  * 自 process.argv[1] realpath 向上找「含 name 的最近 package.json」= 包根。
- * 零硬编码包名（self-identifying）——@atlasharness / @atlaswork 双 org 镜像
- * 纪律（同 tgz 仅 package.json name 行异）下，安装哪个 org 即派生哪个 org
- * 的更新目标名（in-place 语义），零特判零分支。
+ * 零硬编码包名（self-identifying）——安装哪个 org 即派生哪个 org 的更新
+ * 目标名（in-place 语义），零特判零分支。W44-CS §5-④（0.1.171 候）：单
+ * 组织发布 @atlaswork 唯一通道；≤0.1.170 的 @atlasharness 安装 = 终版
+ * （其 update 恒无更新，正确终态），0.1.171+ 查 @atlaswork 自然续链。
  *
  * 同源谱系（同为 argv[1] 上行 walk，去漂移归后续波——identity.ts 头注先例）：
  *   - engine/session/paths.ts getVersion（版本段）

@@ -6,8 +6,9 @@
  *    缓存** + timeout + 检查失败**静默**永不阻塞 session + `ATLAS_UPDATE_CHECK`
  *    env 覆盖 registry〔gate/沙箱可测面〕）；新版 → nudge「新版本 X 可用（当前 Y）」。
  *  - B-2 升级命令行（提示模式，默认）：nudge 携带可复制升级命令
- *    `npm install -g @atlasharness/atlascode --registry https://registry.npmjs.org`
- *    （registry 恒 npmjs = 0.1.43 npmmirror CN 只读坑教训固化）。
+ *    `npm install -g <安装根派生包名> --registry https://registry.npmjs.org`
+ *    （registry 恒 npmjs = 0.1.43 npmmirror CN 只读坑教训固化；0.1.171 起
+ *    派生名 = @atlaswork/atlascode 单组织）。
  *  - B-3 opt-in 自动升级（零默认行为）：`ATLAS_AUTO_UPDATE=1`（env）或
  *    `settings.autoUpdate` → 才后台自动装；**默认（未设）= 仅提示**（恒等锚）。
  *
@@ -47,8 +48,11 @@ export const UPDATE_NPM_REGISTRY = 'https://registry.npmjs.org'
 /**
  * 包 spec（W-ISS-B 格 1，issue #7①：安装根 package.json name 自识别派生——
  * 与 cli bin 面 updateHandler 同源 walk（shared/installRoot）；解析失败回落
- * identity PACKAGE_NAME（dev/异常态保守回落，行为面显文）。镜像纪律下
- * @atlaswork 安装自动派生 @atlaswork 目标名（in-place 语义，零特判）。
+ * identity PACKAGE_NAME（dev/异常态保守回落，行为面显文）。
+ * W44-CS §5-④（0.1.171 候）：单组织发布——@atlaswork 唯一通道（镜像纪律
+ * 废止）。两代安装源 update 语义：≤0.1.170 的 @atlasharness 安装 = 终版，
+ * 其 update 查 @atlasharness latest 恒无更新（正确终态，零迁移动作）；
+ * 0.1.171+ 安装查 @atlaswork 自然续链。in-place 派生语义零特判不变。
  * 与 MACRO.PACKAGE_URL 同源（tui/main.tsx polyfill 即取本常量）。
  */
 export const UPDATE_PKG_SPEC =
