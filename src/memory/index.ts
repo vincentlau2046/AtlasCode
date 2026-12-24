@@ -31,6 +31,17 @@ export {
   getAutoMemEntrypoint,
   isAutoMemPath,
 } from './paths'
+// 存储键单射化卡 1（@cbb5d653）：双命名空间键目录名（shared 单源）+ 迁移面①
+// 过渡读回退 seam（paths 域内定义）
+export { projectKeyDirName } from '../shared'
+export {
+  getAutoMemLegacyDirName,
+  resolveAutoMemReadDir,
+  getAutoMemEntrypointReadPath,
+  autoMemMigrationWindowOpen,
+  AUTO_MEM_MIGRATION_WINDOW_MS,
+  AUTO_MEM_MIGRATION_ANCHOR_MS,
+} from './paths'
 
 // 配置
 export { createMemoryConfig, autoMemoryEnabledFromEnv } from './config'

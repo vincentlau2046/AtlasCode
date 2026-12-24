@@ -1,3 +1,4 @@
+import { existsSync } from 'fs'
 import memoize from 'lodash-es/memoize.js'
 import { homedir } from 'os'
 import { isAbsolute, join, normalize, sep } from 'path'
@@ -9,7 +10,9 @@ import {
   isEnvTruthy,
 } from '../../kernel/utils/envUtils.js'
 import { findCanonicalGitRoot } from '../../kernel/utils/git.js'
-import { sanitizePath } from '../utils/path.js'
+import { projectKeyDirName, sanitizePath } from '../utils/path.js'
+// 测试/消费面经本副本取 shared 单源 helper（双副本同构换装直证面）
+export { projectKeyDirName }
 import {
   getInitialSettings,
   getSettingsForSource,
@@ -209,8 +212,9 @@ export function hasAutoMemPathOverride(): boolean {
  * the stable project root. Uses findCanonicalGitRoot so all worktrees of the
  * same repo share one auto-memory directory (anthropics/claude-code#24382).
  */
-function getAutoMemBase(): string {
-  return findCanonicalGitRoot(getProjectRoot()) ?? getProjectRoot()
+function getAutoMemBase(projectRoot?: string): string {
+  const root = projectRoot ?? getProjectRoot()
+  return findCanonicalGitRoot(root) ?? root
 }
 
 /**
@@ -237,11 +241,80 @@ export const getAutoMemPath = memoize(
     }
     const projectsDir = join(getMemoryBaseDir(), 'projects')
     return (
-      join(projectsDir, sanitizePath(getAutoMemBase()), AUTO_MEM_DIRNAME) + sep
+      join(projectsDir, projectKeyDirName(getAutoMemBase()), AUTO_MEM_DIRNAME) + sep
     ).normalize('NFC')
   },
   () => getProjectRoot(),
 )
+
+// ---------------------------------------------------------------------------
+// 迁移面①（存储键单射化卡 1，工单 @cbb5d653）——与 engine 副本
+// src/memory/paths.ts 逐构件同构（双副本同形换装；保真对树直证）。
+// ---------------------------------------------------------------------------
+
+/** 过渡窗常数（裁定②：30 天；文档钉=本注记 + 工单 §5②）。 */
+export const AUTO_MEM_MIGRATION_WINDOW_MS = 30 * 24 * 60 * 60 * 1000
+
+/**
+ * 链级窗锚 = 卡 1 发布时刻（工单登记 1：链级窗以最新卡发布为锚——卡 2
+ * 发布时由卡 2 锚刷新全链回退有效期）。时钟/版本注入隔离：消费与测试以
+ * now 参显式注入，不读全局可变态。
+ */
+export const AUTO_MEM_MIGRATION_ANCHOR_MS = Date.parse('2026-12-26T00:00:00Z')
+
+export function autoMemMigrationWindowOpen(now: number = Date.now()): boolean {
+  return now - AUTO_MEM_MIGRATION_ANCHOR_MS < AUTO_MEM_MIGRATION_WINDOW_MS
+}
+
+/**
+ * 旧 lossy 键目录名（迁移面①回退读源 = 0.1.179 前在役形，含超长哈希
+ * 后缀分支——回退读必须逐字节复现旧形才能命中存量目录）。
+ */
+export function getAutoMemLegacyDirName(projectRoot?: string): string {
+  return sanitizePath(getAutoMemBase(projectRoot))
+}
+
+/**
+ * 过渡读回退（迁移面①，副作用零）：新键目录在场 → 新键（主）；窗内且
+ * 新键缺席、旧 lossy 键目录在场 → 旧键（读得迁移前内容）；否则新键。
+ * 只读判定（两次 existsSync），不建目录不写盘——写面恒走 getAutoMemPath
+ * （新键自建 = 惰性重键）。now 参 = 时钟注入面（窗外回退关闭）。
+ */
+export function resolveAutoMemReadDir(
+  projectRoot?: string,
+  now: number = Date.now(),
+): string {
+  const override = getAutoMemPathOverride() ?? getAutoMemPathSetting()
+  if (override) {
+    return override
+  }
+  const projectsDir = join(getMemoryBaseDir(), 'projects')
+  const current = (
+    join(projectsDir, projectKeyDirName(getAutoMemBase(projectRoot)), AUTO_MEM_DIRNAME) + sep
+  ).normalize('NFC')
+  if (existsSync(current)) {
+    return current
+  }
+  if (!autoMemMigrationWindowOpen(now)) {
+    return current
+  }
+  const legacy = (
+    join(projectsDir, getAutoMemLegacyDirName(projectRoot), AUTO_MEM_DIRNAME) + sep
+  ).normalize('NFC')
+  return existsSync(legacy) ? legacy : current
+}
+
+/**
+ * entrypoint（MEMORY.md）内容读径 = 读回退目录直下（迁移面①内容注入接线
+ * 点：memoryFiles.ts 用户上下文注入面）。注意与 getAutoMemEntrypoint
+ * （提示文本/写面，恒新键）分立。
+ */
+export function getAutoMemEntrypointReadPath(
+  projectRoot?: string,
+  now: number = Date.now(),
+): string {
+  return resolveAutoMemReadDir(projectRoot, now) + AUTO_MEM_ENTRYPOINT_NAME
+}
 
 
 /**
