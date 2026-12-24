@@ -1465,6 +1465,11 @@ export async function runHeadless(
       const bind = await bindTaskExecution(resolveProjectConfigKey(cwdRealpath), {
         ...launch.req,
         cwdRealpath,
+        // W45-CB CB0-2（§5-② 最小 diff 形=落盘时补）：bind 时捕获执行侧
+        // session id 落盘（惰性捕获恒可得，fresh run 即终态 id）——投影时
+        // 注入否决（查询异进程 = 误归属查询方 session）。resume+bind 组合
+        // 为未定义面（bind 先于 resume 切换，捕获启动 id）——登记回执。
+        sessionId: getSessionEnv().getSessionId(),
       })
       if (bind.ok === false) {
         process.stderr.write(`task execution launch failed: ${bind.reason}\n`)

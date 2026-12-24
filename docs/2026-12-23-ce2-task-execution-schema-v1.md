@@ -104,3 +104,21 @@ atlas tasks executions list               --json --version-contract 1 [--cwd <di
 - `--json` 与 `--version-contract 1` 必带（tasks list 族同形）；列键 = `resolveProjectConfigKey(--cwd ?? process.cwd())`，宿主禁直读记录文件、禁自行推导列键（键推导单源在引擎）。
 - trust 门：**在查询面在场**（与 tasks 写面同族）——未信任/撤销 cfg → `{v:1,error:"scope_denied"}` **rc0 stdout JSON**（f4 发布件独立实测 0.1.170）；已授信 cfg 空列 → `{v:1,executions:[]}` rc0 自然空形。**两形分立，宿主判据 = 先判 error 字段（scope_denied → 授权问题）再判空列（无执行记录）**——不得以空数组承载未信任态。
 - 形别显文：**落盘记录 = camelCase**（TaskExecutionRecord：executionId/taskId/…，仅引擎读写，宿主禁直读）；**CLI stdout 投影 = snake_case**（projectExecutionRecord：execution_id/task_id/…，宿主唯一合法消费形）。
+
+## 8. 勘误 v1.1（D6 查询退出码与消费判据）
+
+> 本节 = SDD CB0-1 钉形（web-01x-settings-workbench §CB0，引用锚 PR head 96eb0cad）要求的勘误登记节。§5 正文〔订正 2026-12-23〕注记（e4512ba6，0.1.170 发布后 docs-only，宿主卡 3 实勘触发）已先行履行订正 substance；本节不改写 §1–§5 冻结历史段，仅引用归拢并钉消费判据。
+
+**D6 查询退出码（对 §5 订正后实形的确认）**：成功与业务失败均 **rc0** + stdout 恰一行 JSON；rc1 仅未预期内部异常（stderr 单行）；rc2 = usage。
+
+**消费判据（宿主唯一合法判形）**：rc0 只代表传输层成功——必须校验 `v===1` 且无 `error` 字段，方为查询成功；`{v:1,error:"<code>",...}` = 业务失败分立态（not_found / corrupt_record / unavailable / scope_denied / invalid_request，§5 失败枚举闭集）。**禁以退出码或空数组推断查询成功/未信任态**。
+
+## 9. additive 登记 v1.1（执行记录 session_id，W45-CB CB0-2）
+
+> 工单 docs/2026-12-24-w45-cb-ticket.md v1.0 §5-② 预裁形：查询投影缺 session_id → 最小 diff 补齐（落盘时补，非投影时注入——查询为异进程，投影时注入会误归属查询方 session id）。
+
+- **落盘记录**（§4，camelCase）：`TaskExecutionRecord` 增 additive optional `sessionId?: string`——bind 时捕获（print.ts 站点传 `getSessionEnv().getSessionId()`，惰性捕获恒可得；fresh run 即终态 id）；重绑路径 `req ?? existing` 保持。§1–§4 冻结字段零改动。
+- **查询投影**（§5，snake_case）：`projectExecutionRecord` 增 `session_id`（记录带 sessionId 时在场；旧形记录缺席省略 = 字节面不破）。投影键集 = §4 v1 冻结键集 ∪ `{session_id}`。
+- **事件族**（§3）：无改动——两事件经 sdkEventQueue drain 信封已携 `session_id`+`uuid`（信封层 `drainSdkEvents` 一级直证；0.1.170 起）。
+- **登记边界**：resume+bind 组合为未定义面（bind 站点先于 resume 块，捕获启动 id）——CE2 五旗标 launch 未定义该组合，不扩面处理。
+- **契约测试**：`tests/unit/taskExecutionCorrelation.test.ts`（CB0-T01～T07，正典号新编防漂移）。
