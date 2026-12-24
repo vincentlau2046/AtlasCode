@@ -34,6 +34,9 @@ import {
   sameRevision,
 } from '../providerSettingsCore'
 import { Fd3KeyError, readFd3Key } from '../fd3Key'
+// W44-CS CS1（0.1.171 候）：view.default_model_* 解析单源（capabilities
+// readModelFace 同源先例——cli 域 → modelprovider index 门面）。
+import { resolveModelConfigQuery } from '../../modelprovider'
 import {
   atomicWriteFileSync,
   getSettingsFilePathForSource,
@@ -379,7 +382,13 @@ function runProviderSettingsRead(key: Buffer): void {
   }
   let response: unknown
   try {
-    response = buildProviderSettingsReadResponse(key, userSettings)
+    // W44-CS CS1（0.1.171 候）：view.default_model_* 经模型解析单源
+    //（resolveModelConfigQuery effectiveDefault——`models resolve` 同源；
+    // 纯同步查询零网络）。builtin 理论位 → view 内映射 null。
+    const defaultModel = resolveModelConfigQuery({}).effectiveDefault
+    response = buildProviderSettingsReadResponse(key, userSettings, {
+      defaultModel,
+    })
   } catch (error) {
     if (error instanceof ProviderSettingsCorruptionError) {
       // D4：不可无损表达 → exit 1 stdout 空（禁伪造空表）
