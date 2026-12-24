@@ -144,6 +144,13 @@ async function binMain(): Promise<void> {
   // CAS + 引擎 tasks 域既有持久化路径——契约见 handlers/tasksWriteCore 头注
   // 红线五条）。其余 `tasks` 形维持现状（parse.ts/main.tsx 注册面承接）。
   if (argv[0] === 'tasks' && (argv[1] === 'create' || argv[1] === 'update')) {
+    // G-1/G-3 工单 v1.1 装配归位（f4 批复 2026-12-25）：hooks bootstrap
+    // 注入收敛组合根闭集成员 cli/hooksWiring（wireTasksCliHeadlessBootstrap
+    // 单窗口变体），本调用侧 = 装配触发点；tasksWriteCli = 纯进程出口。
+    const { wireTasksCliHeadlessBootstrap } = await import(
+      '../cli/hooksWiring.js'
+    )
+    wireTasksCliHeadlessBootstrap()
     const { dispatchTasksWrite } = await import(
       '../cli/handlers/tasksWriteCli.js'
     )

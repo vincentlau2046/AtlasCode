@@ -29,9 +29,39 @@ import {
 import {
   setHookConfigProvider,
   setHooksBootstrapEnv,
+  getHooksBootstrapEnv,
   setHookShellPort,
   type HookShellExecution,
 } from '../hooks'
+
+/**
+ * tasks CLI 写命令单窗口变体（G-1/G-3 工单 v1.1 装配归位，f4 批复
+ * 2026-12-25——原 tasksWriteCli.ts 内联装配迁此：bootstrap-env port
+ * setter 调用归位组合根 5 文件闭集成员，G-3 组合根唯一不变量履行）。
+ * 一次性 CLI 进程（atlascode/cli.ts tasks create|update 早拦截点 dispatch
+ * 前调用）：写核默认 runner 走引擎真实钩子执行器，其信任门按
+ * isNonInteractive 官方语义跳过钩子（SDK/headless = 信任隐式，taskHooks
+ * 注①「无配置源/信任门跳过 → { results: [] } 正常返回」）——引擎工具面
+ * 语义零变，CLI 面无钩子运行时上下文（session/transcript）不属拒绝路径。
+ * 已注入（宿主先到）不覆盖。与三窗口 wireCliHooksDeps 分立：单发命令无
+ * shell/config-provider 运行时需求，零多余装配。
+ */
+export function wireTasksCliHeadlessBootstrap(): void {
+  try {
+    getHooksBootstrapEnv()
+    return
+  } catch {
+    // 未注入 = 一次性 CLI 进程 → 落 headless 缺省注入
+  }
+  setHooksBootstrapEnv({
+    getSessionId: () => 'cli-headless',
+    getCwd: () => process.cwd(),
+    getTranscriptPath: () => '',
+    getMainThreadAgentType: () => undefined,
+    isNonInteractive: () => true,
+    hasTrustAccepted: () => true,
+  })
+}
 
 /**
  * headless 车道 hooks 三窗口接线（幂等；§8.14 推荐序

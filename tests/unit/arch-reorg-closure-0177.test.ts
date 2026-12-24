@@ -64,6 +64,38 @@ const STR1_DEEP_IMPORT_EXEMPT = new Set([
   // scopedEntryPoint 已同批登记。
   'src/engine/tasks/execution',
   'src/engine/tasks/execution.ts',
+  // G-1/G-3 工单 v1.1（2026-12-25，f4 §0 偏差批复）：回表欠账清偿——下列
+  // 9 文件 12 消费点在各波已由 eslint.config.mjs scopedEntryPoint 块登记
+  // 合法（早拦截 handlers 纯读核/纯函数深链，禁走 engine 桶 bootstrap
+  // 红线——tasksListCore:41 明钉），唯本测试 STR1 集未随波回表致 G-1 渐进
+  // 红。登记凭据 = eslint 既有 scoped 块（行号见 eslint.config.mjs 463/
+  // 481-491/540/546-560/617-633/667-674 各波批复）。字面清单回表 procedure
+  // ——fail-visible 拦截即回表，禁绕过；新增深 import 须同批双登记。
+  // permissionsCapabilitiesCore（capabilities 查询只读投影）：
+  'src/engine/session/load',
+  'src/engine/session/load.ts',
+  'src/engine/session/paths',
+  'src/engine/session/paths.ts',
+  'src/engine/session/env',
+  'src/engine/session/env.ts',
+  'src/engine/session/types',
+  'src/engine/session/types.ts',
+  // filePreviewArm（computeEditReplacement 纯函数）：
+  'src/engine/tools/files/fileEditUtils',
+  'src/engine/tools/files/fileEditUtils.ts',
+  // tasksWriteCore（写面核函数直消费，非装配语义）：
+  'src/engine/tasks/tasks',
+  'src/engine/tasks/tasks.ts',
+  // tasksListCore（读核 + getTasksDir 路径单源）：
+  'src/engine/tasks/listRead',
+  'src/engine/tasks/listRead.ts',
+  // changesListCore + filesCheckpointsCore（manifest 只读）：
+  'src/engine/files/checkpoints/checkpoints',
+  'src/engine/files/checkpoints/checkpoints.ts',
+  // hooksCore（执法谓词纯函数）：
+  'src/engine/config/hooksConfig',
+  'src/engine/config/hooksConfig.ts',
+  // goalCore（getProjectDir 只读）：
 ])
 
 // ── 仓库快照（模块级单次装载；--isolate 隔离进程 = 无跨文件泄漏）──
