@@ -36,10 +36,51 @@ import {
   type TrustCoreDeps,
 } from '../permissionsTrustCore.js'
 import { resolveProjectConfigKey } from '../../kernel/utils/configWriteCore.js'
+import { normalizePathForConfigKey } from '../../kernel/utils/pathKey.js'
+import { findCanonicalGitRootLexical } from '../../kernel/utils/git.js'
 import {
   readProjectTaskList,
 } from '../../engine/tasks/listRead.js'
+import { getTasksDir } from '../../engine/tasks/tasks.js'
 import { TASK_SNAPSHOT_MAX_BYTES } from '../../engine/tasks/snapshot.js'
+import { existsSync } from 'fs'
+import { resolve } from 'path'
+
+/**
+ * 存储键卡 2 迁移面③（工单 @cbb5d653）：tasks 列键 [realpath]→[字面] 两代
+ * 过渡读回退（与 memory 面①②同策、判据腿独立）。链级窗锚=卡 2 发布
+ * （2026-12-27T00:00Z）+ 窗常数 30 天；now 参=时钟注入隔离面。写恒当前键
+ * （tasksWriteCore 经 resolveProjectConfigKey CT2 realpath 形）——本 seam 仅
+ * 读面，旧字面键目录孤儿化保留只读。
+ */
+export const TASKS_MIGRATION_WINDOW_MS = 30 * 24 * 60 * 60 * 1000
+export const TASKS_MIGRATION_ANCHOR_MS = Date.parse('2026-12-27T00:00:00Z')
+
+export function tasksMigrationWindowOpen(now: number = Date.now()): boolean {
+  return now - TASKS_MIGRATION_ANCHOR_MS < TASKS_MIGRATION_WINDOW_MS
+}
+
+/**
+ * 列读键选择（两代 newest-first，有界禁递归）：gen1（realpath 键，当前写
+ * 键）目录在场或窗外 → gen1；窗内 gen1 缺席且 gen2（0.1.180 前词法 canonical
+ * 键，逐字节复现旧形）在场 → gen2；否则 gen1。副作用零（existsSync 判定）。
+ * 非 git cwd：键无 realpath 分歧 → gen1≡gen2。
+ */
+export function resolveTaskListReadKey(
+  cwd: string,
+  now: number = Date.now(),
+): string {
+  const current = resolveProjectConfigKey(cwd)
+  if (existsSync(getTasksDir(current)) || !tasksMigrationWindowOpen(now)) {
+    return current
+  }
+  const lexicalGitRoot = findCanonicalGitRootLexical(cwd)
+  const legacyKey = normalizePathForConfigKey(lexicalGitRoot ?? resolve(cwd))
+  if (legacyKey !== current && existsSync(getTasksDir(legacyKey))) {
+    return legacyKey
+  }
+  return current
+}
 
 export const TASKS_LIST_VERSION = '1'
 
@@ -150,7 +191,7 @@ export async function runTasksList(
   if (trust.status.effective !== true) {
     return { ok: false, code: 'scope_denied' }
   }
-  const read = await readProjectTaskList(resolveProjectConfigKey(args.cwd))
+  const read = await readProjectTaskList(resolveTaskListReadKey(args.cwd))
   if (read.kind === 'error') {
     return { ok: false, code: read.code, message: read.message }
   }

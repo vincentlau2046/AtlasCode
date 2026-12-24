@@ -9,8 +9,9 @@
  *     settings.autoMemoryEnabled 分支跳过（TODO: settings port 接线后恢复）。
  *   • bootstrap/state（getProjectRoot/getIsNonInteractiveSession）→ 改为 projectRoot
  *     参数（默认 process.cwd()），无隐藏 bootstrap 依赖。
- *   • utils/git（findCanonicalGitRoot）→ worktree 共享记忆目录逻辑暂缺，
- *     getAutoMemBase() 直接返回 projectRoot（TODO: git 域迁移后恢复 canonical root）。
+ *   • utils/git（findCanonicalGitRoot）→ 卡 2 已接线（engine/worktree/git，
+ *     CT2 realpath 形）：getAutoMemBase 返 canonical git root（worktree/别名
+ *     入站共享记忆目录，anthropics/claude-code#24382）。
  *   • lodash-es/memoize → 域本地 memoize（键 projectRoot）。
  *
  * env 优先级链（isAutoMemoryEnabled）：
@@ -24,12 +25,8 @@ import { existsSync } from 'fs'
 import { homedir } from 'os'
 import { isAbsolute, join, normalize, sep } from 'path'
 
-import {
-  isEnvDefinedFalsy,
-  isEnvTruthy,
-  projectKeyDirName,
-  sanitizePath,
-} from '../shared'
+import { isEnvDefinedFalsy, isEnvTruthy, projectKeyDirName, sanitizePath } from '../shared'
+import { findCanonicalGitRoot } from '../engine/worktree/git.js'
 import { getAtlasConfigHomeDir } from './envUtils'
 
 const AUTO_MEM_DIRNAME = 'memory'
@@ -189,14 +186,15 @@ function getAutoMemPathSetting(): string | undefined {
 // ---------------------------------------------------------------------------
 
 /**
- * 返回 auto-memory 目录基（用于 sanitize 的项目根）。
+ * 返回 auto-memory 目录基（用于键目录名推导的项目根）。
  *
- * B 波：findCanonicalGitRoot 依赖（utils/git）未收进，直接返回 projectRoot。
- * TODO: git 域迁移后恢复 canonical git root（同仓所有 worktree 共享一个记忆目录，
- * anthropics/claude-code#24382）。
+ * 卡 2（@cbb5d653）：canonical git root 履行（paths.ts:192 TODO 销项）——
+ * findCanonicalGitRoot（CT2 realpath 形）使同仓所有 worktree/别名入站共享
+ * 一个记忆目录（anthropics/claude-code#24382）；git 缺失回落 projectRoot。
+ * 迁移面②：三代读链兜存量（resolveAutoMemReadDir）。
  */
 function getAutoMemBase(projectRoot: string): string {
-  return projectRoot
+  return findCanonicalGitRoot(projectRoot) ?? projectRoot
 }
 
 /**
@@ -230,22 +228,23 @@ export const getAutoMemPath = memoizeOnProjectRoot(
 export const AUTO_MEM_MIGRATION_WINDOW_MS = 30 * 24 * 60 * 60 * 1000
 
 /**
- * 链级窗锚 = 卡 1 发布时刻（工单登记 1：链级窗以最新卡发布为锚——卡 2
- * 发布时由卡 2 锚刷新全链回退有效期）。时钟/版本注入隔离：消费与测试以
- * now 参显式注入，不读全局可变态。
+ * 链级窗锚 = 最新卡发布时刻（工单登记 1：链级窗以最新卡发布为锚——卡 2
+ * 发布刷新全链回退有效期，lossy 末链承卡 2 锚=用户利益最大化）。时钟/版本
+ * 注入隔离：消费与测试以 now 参显式注入，不读全局可变态。
  */
-export const AUTO_MEM_MIGRATION_ANCHOR_MS = Date.parse('2026-12-26T00:00:00Z')
+export const AUTO_MEM_MIGRATION_ANCHOR_MS = Date.parse('2026-12-27T00:00:00Z')
 
 export function autoMemMigrationWindowOpen(now: number = Date.now()): boolean {
   return now - AUTO_MEM_MIGRATION_ANCHOR_MS < AUTO_MEM_MIGRATION_WINDOW_MS
 }
 
 /**
- * 旧 lossy 键目录名（迁移面①回退读源 = 0.1.179 前在役形，含超长哈希
- * 后缀分支——回退读必须逐字节复现旧形才能命中存量目录）。
+ * 旧 lossy 键目录名（三代链 gen3 = 0.1.179 前在役形 [字面+lossy]，含超长
+ * 哈希后缀分支——回退读必须逐字节复现旧形才能命中存量目录）。字面
+ * projectRoot（非 canonical——canonical 面是卡 2 才引入的键源）。
  */
 export function getAutoMemLegacyDirName(projectRoot: string): string {
-  return sanitizePath(getAutoMemBase(projectRoot))
+  return sanitizePath(projectRoot)
 }
 
 function getAutoMemProjectsDir(): string {
@@ -253,10 +252,15 @@ function getAutoMemProjectsDir(): string {
 }
 
 /**
- * 过渡读回退（迁移面①，副作用零）：新键目录在场 → 新键（主）；窗内且
- * 新键缺席、旧 lossy 键目录在场 → 旧键（读得迁移前内容）；否则新键。
- * 只读判定（两次 existsSync），不建目录不写盘——写面恒走 getAutoMemPath
- * （新键自建 = 惰性重键）。now 参 = 时钟注入面（窗外回退关闭）。
+ * 过渡读回退（迁移面①②，副作用零）——三代读链（newest-first，链长=3
+ * 有界禁递归，写恒当前键）：
+ *   gen1 [canonical+单射] = projectKeyDirName(findCanonicalGitRoot(root))（卡 2 当前写键）
+ *   gen2 [字面+单射]      = projectKeyDirName(root)（卡 1 era）
+ *   gen3 [字面+lossy]     = sanitizePath(root)（0.1.179 前）
+ * 链级窗以最新卡发布为锚（窗组合语义）：窗内 gen2/gen3 依序回退（lossy
+ * 末链承卡 2 锚在证=窗组合腿）；窗外恒 gen1。只读判定（existsSync），不建
+ * 目录不写盘——写面恒走 getAutoMemPath（新键自建=惰性重键）。now 参=时钟
+ * 注入面。
  */
 export function resolveAutoMemReadDir(
   projectRoot?: string,
@@ -268,19 +272,23 @@ export function resolveAutoMemReadDir(
     return override
   }
   const projectsDir = getAutoMemProjectsDir()
-  const current = (
-    join(projectsDir, projectKeyDirName(getAutoMemBase(root)), AUTO_MEM_DIRNAME) + sep
-  ).normalize('NFC')
+  const dirOf = (dirName: string): string =>
+    (join(projectsDir, dirName, AUTO_MEM_DIRNAME) + sep).normalize('NFC')
+  const current = dirOf(projectKeyDirName(getAutoMemBase(root)))
   if (existsSync(current)) {
     return current
   }
   if (!autoMemMigrationWindowOpen(now)) {
     return current
   }
-  const legacy = (
-    join(projectsDir, getAutoMemLegacyDirName(root), AUTO_MEM_DIRNAME) + sep
-  ).normalize('NFC')
-  return existsSync(legacy) ? legacy : current
+  // 有界三代（禁递归）：gen2 → gen3
+  for (const dirName of [projectKeyDirName(root), sanitizePath(root)]) {
+    const dir = dirOf(dirName)
+    if (existsSync(dir)) {
+      return dir
+    }
+  }
+  return current
 }
 
 /**

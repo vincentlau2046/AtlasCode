@@ -194,9 +194,32 @@ const resolveCanonicalRoot = memoizeWithLRU(
  * Use this instead of findGitRoot for project-scoped state (auto-memory,
  * project config, agent memory) so worktrees share state with the main repo.
  */
+// CT2（@cbb5d653 卡 2）：realpath 解析入键推导（symlink 别名入站同键同列，
+// CT0 发现 1 销项）。LRU 与词法 resolveCanonicalRoot 分离（键面一致性）。
+const resolveCanonicalReal = memoizeWithLRU(
+  (gitRoot: string): string => {
+    const lexical = resolveCanonicalRoot(gitRoot)
+    try {
+      return realpathSync(lexical)
+    } catch {
+      // 词法回落（路径不可解析时保持 0.1.180 前行为）
+      return lexical
+    }
+  },
+  root => root,
+  50,
+)
+
+/**
+ * 0.1.180 前词法 canonical 形（CT2 前在役形，逐字节复现）——迁移面③ gen2
+ * 读源（tasks [字面键] 回退）与卡 2 判据对照面。禁新消费（写面恒
+ * findCanonicalGitRoot）。
+ */
+export const findCanonicalGitRootLexical = createFindCanonicalGitRootLexical()
+
 export const findCanonicalGitRoot = createFindCanonicalGitRoot()
 
-function createFindCanonicalGitRoot(): {
+function createFindCanonicalGitRootLexical(): {
   (startPath: string): string | null
   cache: typeof resolveCanonicalRoot.cache
 } {
@@ -208,6 +231,21 @@ function createFindCanonicalGitRoot(): {
     return resolveCanonicalRoot(root)
   }
   wrapper.cache = resolveCanonicalRoot.cache
+  return wrapper
+}
+
+function createFindCanonicalGitRoot(): {
+  (startPath: string): string | null
+  cache: typeof resolveCanonicalReal.cache
+} {
+  function wrapper(startPath: string): string | null {
+    const root = findGitRoot(startPath)
+    if (!root) {
+      return null
+    }
+    return resolveCanonicalReal(root)
+  }
+  wrapper.cache = resolveCanonicalReal.cache
   return wrapper
 }
 

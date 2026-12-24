@@ -282,8 +282,39 @@ export function findCanonicalGitRoot(startPath: string): string | null {
   if (cached !== undefined) {
     return cached
   }
+  // CT2（@cbb5d653 卡 2）：realpath 解析入键推导——symlink 别名入站与
+  // realpath 入站同键同列（CT0 发现 1 销项；trust/列键同源收敛，CE1 裁定 5
+  // 承接）。realpath 失败回落词法 canonical（词法形态仍可由
+  // findCanonicalGitRootLexical 取得=迁移面③ gen2 读源）。
+  const lexical = resolveCanonicalRoot(root)
+  let canonical = lexical
+  try {
+    canonical = realpathSync(lexical)
+  } catch {
+    // 词法回落（路径不可解析时保持 0.1.180 前行为）
+  }
+  canonicalRootCache.set(root, canonical)
+  return canonical
+}
+
+const canonicalRootLexicalCache = new Map<string, string>()
+
+/**
+ * 0.1.180 前词法 canonical 形（CT2 前在役形，逐字节复现）——迁移面③ gen2
+ * 读源（tasks [字面键] 回退）与卡 2 判据对照面。禁新消费（写面恒
+ * findCanonicalGitRoot）。
+ */
+export function findCanonicalGitRootLexical(startPath: string): string | null {
+  const root = findGitRoot(startPath)
+  if (!root) {
+    return null
+  }
+  const cached = canonicalRootLexicalCache.get(root)
+  if (cached !== undefined) {
+    return cached
+  }
   const resolved = resolveCanonicalRoot(root)
-  canonicalRootCache.set(root, resolved)
+  canonicalRootLexicalCache.set(root, resolved)
   return resolved
 }
 
