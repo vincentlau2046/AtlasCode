@@ -4,6 +4,17 @@
 启动时抓取本文件缓存展示，见 `src/tui/utils/releaseNotes.ts`）。
 版本纪律：`0.1.x` 内自主递增，跨 `0.2`/`1.0` 需产品裁定。
 
+## v0.1.176（2026-12-24）
+
+**W48-CX：零副作用只读命令族（五卡工单化末卡）**（工单 v1.0 @73de696e 双签（预审放行零必改）+ gate 终验 @ef711f92（两轮修形+安全 8 findings 闭环；CX-07 旁路面闭合活体）放行段 L——合入面 tip 92f726d1 核对一致；0.1.176 候→现版）。
+
+- **CX0 只读命令族**：goal 只读/context 恒 null+unavailable（禁推测值）/usage=tui 域 DEP-3 处置（自建 manifest-only 禁 cli→tui import）/memory 只读+CAS 字节域单源（CE2/CD1a 同族；create 仅 null 双向）/plugins·skills·hooks 三行表/goal condition 超限 truncated:true additive。
+- **CX-07 四域 argv 旁路收紧**：plugins install x/hooks enable x/skills run foo/context foo → 稳定 unsupported rc 非 0（活体逐字闭合）；hooksCore enabled 面 = hooksConfig.ts 双纯谓词消费（allowManagedHooksOnly 履行）。
+- **硬边界八零 + CX-01～08 判据面**：零写入/零网络/零推理/零目录创建/零进程/零持久/零推测/零旁路。
+- configDirLiteral 单源改形（ATLAS_CONFIG_DIR 派生族）。
+
+**破坏性变化**：无——只读命令族 additive；既有命令行为零变。
+
 ## v0.1.175（2026-12-24）
 
 **W47-CD 安全二轮修形收口版**（gate 判定单 §七 @96d26bf6 增量采认；v0.1.174 发布面漂移——合入后安全修形 22f17f4c 未及入版，本版即安全收口，0.1.174 随即 deprecate）。
