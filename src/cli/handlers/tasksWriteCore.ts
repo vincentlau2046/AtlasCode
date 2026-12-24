@@ -271,6 +271,27 @@ export type TasksWriteErrorCode =
   | 'hook_rejected'
   | 'storage_error'
 
+/**
+ * D6 封闭面显文（P1 rider 修形 B，f4 采认 2026-12-25 低-卫生级）：本域
+ * storage_error 为 bare catch 封闭面——内因被吞（「storage_error stderr
+ * 空」曾在发布件裸解包探针上伪装成引擎败因，root-cause 定谳 = bun 打包对
+ * createRequire 动态形不内联 × 裸解包布局 MODULE_NOT_FOUND，判定单 §九
+ * @e0f7f5d5）。ATLAS_DEBUG_STORAGE=1 时 stderr 单行内因输出（scope+错误
+ * 体）；默认恒静默——对外 JSON 契约零变。
+ */
+export function reportStorageDebug(scope: string, e: unknown): void {
+  if (process.env.ATLAS_DEBUG_STORAGE) {
+    console.error(`[storage-debug] ${scope}:`, e)
+  }
+}
+
+/** 显文站点名册（判别腿 L6 引用链全形锚——新增 catch 站点须同步登记）。 */
+export const _storageDebugScopes = [
+  'tasks.create.list',
+  'tasks.create.write',
+  'tasks.update.write',
+] as const
+
 export type TasksWriteOutcome =
   | { ok: true; receipt: Record<string, unknown> }
   | {
@@ -322,7 +343,8 @@ export async function runTasksCreate(
     let existing: Awaited<ReturnType<typeof listTasks>>
     try {
       existing = await listTasks(taskListId)
-    } catch {
+    } catch (e) {
+      reportStorageDebug('tasks.create.list', e)
       return { ok: false, code: 'storage_error' }
     }
     const ids = new Set(existing.map(t => t.id))
@@ -349,7 +371,8 @@ export async function runTasksCreate(
       },
       args.expectedRevision,
     )
-  } catch {
+  } catch (e) {
+    reportStorageDebug('tasks.create.write', e)
     return { ok: false, code: 'storage_error' }
   }
   if ('conflict' in created) {
@@ -442,7 +465,8 @@ export async function runTasksUpdate(
       updates,
       args.expectedRevision,
     )
-  } catch {
+  } catch (e) {
+    reportStorageDebug('tasks.update.write', e)
     return { ok: false, code: 'storage_error' }
   }
   if (outcome.ok === false) {

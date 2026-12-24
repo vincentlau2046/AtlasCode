@@ -16,7 +16,7 @@
  * 面 shell·swarm 波 / UDS Port 9）/ teammate 尾 3 AppState 函数裁（shell·
  * swarm 波自持，消费面浮现重裁 duck 化）/ collapse 本地 duck 不导出（UI 波
  * 需要时导出更名）/ directMemberMessage teamContext duck（组合根注真值）/
- * lockfile createRequire delta（Node ESM 正确路径））——预声明接缝非遗漏。
+ * lockfile createRequire delta（P1 修形 A 换装静态 import，2026-12-25））——预声明接缝非遗漏。
  * swarm 子树 7217L = C 桶 ③ shell·swarm 波 S-E2a–d（§8.66）已落顶层域
  * src/swarm（backends 进程执行 + inProcessRunner hub + permissionSync +
  * teamHelpers + spawn 族；UI JSX 族 → TUI 波）；UDS 5 站点族 → remote 波

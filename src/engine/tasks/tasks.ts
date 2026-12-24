@@ -32,7 +32,9 @@
  *     工具侧本地 4 值联合 + 守卫（S-D3 delta 登记）。
  *  ② 旧 `import * as lockfile from './lockfile.js'` namespace 面 → 新
  *     messaging 门面具名 `lock`（proper-lockfile 依赖 = E-7 S-7e 已落，
- *     createRequire 惰性加载先例；LOCK_OPTIONS 逐字保留）。
+ *     P1 修形 A 后访问器 = 静态 import 形（createRequire 动态形不内联
+ *     → 裸解包 MODULE_NOT_FOUND，判定单 §九 @e0f7f5d5）；LOCK_OPTIONS
+ *     逐字保留）。
  *  ③ 旧 slowOperations jsonStringify(task, null, 2) 3 参调用 → session/json
  *     门面 2 参 jsonStringify(task, 2)（replacer 槽裁，null replacer = 恒等，
  *     语义等价）。
