@@ -58,6 +58,18 @@ sha1sum t.tgz   # = packument dist.shasum 即 MATCH
 1. **canonical 文件名无 scope 前缀**：registry 上 tarball 存为 `@atlasharness/atlascode/-/atlascode-<v>.tgz`（**不带** `atlasharness-` scope 前缀）；npm publish 输出的本地 staging 文件名带 scope 前缀，直下恒 404（非传播延迟）。**一律取 packument `dist.tarball` 字段直下，勿自行拼 scope 前缀文件名。**
 2. **shasum 字段 = SHA-1**（npm `dist.shasum` 是 sha1，非 sha256）；比对用 `sha1sum`，勿用 `sha256sum`。
 
+## 直验三层形常置腿清单（W-RIPGREP-1 登记 1，2026-12-26；Atlas-reveiw 预审放行）
+
+直验三层形（① registry 件 vs tip 现建逐字节 cmp ② 特征字面 ③ 公开面实跑/B02 族）之外，以下**常置腿**随每版直验单实跑：
+
+| 腿 | 形 | 断言 |
+|---|---|---|
+| rg-L1 install 消费形 | npm/bun install 布局（node_modules 在场） | `tests/unit/sandbox-ripgrep-as3.test.ts` 定向全绿 + 安装布局 `@vscode/ripgrep-<platform>-<arch>/bin/rg` 在场（或 system rg 在场）；`ripgrepCommand().source ∈ {'path','vscode-ripgrep'}` |
+| rg-L2 裸解包仪器形 | tgz 裸解包（dist 孤立目录 + node，仪器册 0.5 形） | 公共命令 boot rc0 不阻（rg 缺席走 source='none' 优雅降级——`src/sandbox/ripgrep.ts:74` 动态 resolve 设计理据①「wrapper ESM 顶层 throw 拖垮启动」的反面活体证据）、无 stack-trace 级崩面；双缺错误面 `RipgrepMissingError` 断言由 canon 单测覆盖（setRipgrepResolutionForTest 双缺驱动） |
+
+- **设计边界（禁改面）**：`src/sandbox/ripgrep.ts:74` 动态 resolve = 0.1.44 根修裁定面（头注三理由在码）；静态 import / 内联二进制 / vendor 复活 = 否决备案（W-RIPGREP-1 工单 §1 方向 C）。
+- 此后各版 SRI 的 B02 活体节照此列腿实录（首例证据：`user-e2e/reports/r-20261226-wripgrep1-gate.md`）。
+
 ## 首个按规则 3 顺延的实例
 
 **0.1.27**：#3 渲染缺口（`FilePermissionDialog` 缺 verdict 行）在 gate lane 发现但已随 0.1.27 发出去（历史原因：当时 #3 判据软、INCONCLUSIVE-tolerant，未硬门禁）→ 按**规则 3** 顺延 **0.1.27.1** 闭环 + 发（生产 lane 对 0.1.27.1 跑，**不跑 0.1.27**）。**从 0.1.27.1 起规则 1–3 严格套。**
