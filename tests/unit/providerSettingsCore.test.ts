@@ -142,12 +142,14 @@ describe('extractProviderViews（D4/R02/R05）', () => {
       extractProviderViews({ providers: { a: { models: [{ name: 'x' }] } } }),
     ).toThrow(ProviderSettingsCorruptionError)
   })
-  test('同 Provider 重复模型 id → 损坏 exit 1 形（R05）', () => {
-    expect(() =>
-      extractProviderViews({
-        providers: { a: { models: [{ id: 'm' }, { id: 'm' }] } },
-      }),
-    ).toThrow(ProviderSettingsCorruptionError)
+  // W-PSREAD-1 B 形：重复 id corruption class 裁除——读面投影形状零变，重复条目两次诚实呈现
+  // （写面防再入由 parseUpdateRequest 既有门承担，见 psread1-lossless-diagnostics R4a）。
+  test('同 Provider 重复模型 id → 两次诚实呈现（W-PSREAD-1 B 形，旧 R05 corruption class 已裁）', () => {
+    const views = extractProviderViews({
+      providers: { a: { models: [{ id: 'm' }, { id: 'm' }] } },
+    })
+    expect(views).toHaveLength(1)
+    expect(views[0]!.models).toEqual(['m', 'm'])
   })
   test('providers 非对象 → 损坏', () => {
     expect(() => extractProviderViews({ providers: 'x' })).toThrow(

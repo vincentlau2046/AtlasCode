@@ -233,11 +233,14 @@ export function extractProviderViews(
             `provider '${id}' has a models entry without a string id`,
           )
         }
-        if (models.includes(mid)) {
-          throw new ProviderSettingsCorruptionError(
-            `provider '${id}' has duplicate model id '${mid}'`,
-          )
-        }
+        // W-PSREAD-1 B 形（工单 v1.0 @96f42931，F4 预审采）：去重复 id
+        // corruption class——原 `models.includes(mid) → throw` 单条重复
+        // id 整面砖化（爆炸半径失比）。投影形状零变（models 恒 string[]
+        // ，重复 id 两次诚实呈现=数组迭代消费面语义；AtlasWeb settings 面
+        // 对树核非破坏面）。D4 语义边界变更显文：duplicate id 从「不可
+        // 无损表达」改判「可表达」——D4 仅对真不可表达域触发（providers
+        // 非 object / models 非 array / 缺 string id，上方三类保留）。
+        // 写面防再入 = parseUpdateRequest duplicate 拒绝（C 形门，既有）。
         models.push(mid)
       }
     }

@@ -391,8 +391,14 @@ function runProviderSettingsRead(key: Buffer): void {
     })
   } catch (error) {
     if (error instanceof ProviderSettingsCorruptionError) {
-      // D4：不可无损表达 → exit 1 stdout 空（禁伪造空表）
-      providerSettingsInternalError('configuration cannot be represented losslessly')
+      // D4：不可无损表达 → exit 1 stdout 空（禁伪造空表）。
+      // W-PSREAD-1 A 形（工单 v1.0 @96f42931）：定位消息已存在于各
+      // corruption class（core :214/:219/:224/:230/:237）——原通用串覆盖
+      // 致用户零诊断路径（爆炸半径失比缺陷显文面）；传播既有 error.message
+      // 定位（exit 1 空 stdout 契约形不动，D4 语义保真）。
+      providerSettingsInternalError(
+        `configuration cannot be represented losslessly: ${error.message}`,
+      )
     }
     providerSettingsInternalError('read failed')
   }

@@ -1,0 +1,210 @@
+{
+  "model": "glm-5.3-flash",
+  "modelRoles": {
+    "small": {
+      "models": [
+        {
+          "model": "iff/glm-5.3-flash"
+        }
+      ],
+      "provider": "iff"
+    },
+    "fast": {
+      "models": [
+        {
+          "model": "iff/glm-5.3-flash"
+        }
+      ],
+      "provider": "iff"
+    },
+    "premium": {
+      "models": [
+        {
+          "model": "iff/glm-5.3-flash"
+        }
+      ],
+      "provider": "iff"
+    }
+  },
+  "defaultRole": "small",
+  "availableModels": [
+    "small",
+    "premium",
+    "fast"
+  ],
+  "effortLevel": "xhigh",
+  "effortByModel": {
+    "Qwen38-27B-TXT": "xhigh",
+    "deepseek-v4-pro-0813": "medium",
+    "deepseek-v4.1-flash": "medium",
+    "glm-5.3-flash": "xhigh",
+    "glm-5.3": "xhigh",
+    "ModelX": "high",
+    "modely": "low",
+    "glm-5": "xhigh"
+  },
+  "env": {
+    "DISABLE_AUTOUPDATER": "1"
+  },
+  "enabledPlugins": {
+    "frontend-design@claude-plugins-official": true,
+    "superpowers@claude-plugins-official": true,
+    "code-review@claude-plugins-official": true,
+    "context7@claude-plugins-official": true,
+    "claude-md-management@claude-plugins-official": true,
+    "feature-dev@claude-plugins-official": true,
+    "vercel@claude-plugins-official": true,
+    "security-guidance@claude-plugins-official": true,
+    "skill-creator@claude-plugins-official": true,
+    "playwright@claude-plugins-official": true,
+    "code-simplifier@claude-plugins-official": true,
+    "ascend-code-review@atlas-plugins": true,
+    "ascend-perf-optimize@atlas-plugins": true,
+    "ascend-precision-debug@atlas-plugins": true,
+    "ascend-runtime-debug@atlas-plugins": true,
+    "ascend-test-design@atlas-plugins": true,
+    "ascend-tiling-design@atlas-plugins": true,
+    "cannbot-aiss-tiling-solver@atlas-plugins": true,
+    "cannbot-catlass-op@atlas-plugins": true,
+    "cannbot-cuda2ascend-simt@atlas-plugins": true,
+    "cannbot-infra-skills@atlas-plugins": true,
+    "cannbot-model-infer@atlas-plugins": true,
+    "cannbot-ops-direct-invoke@atlas-plugins": true,
+    "cannbot-pypto-op-orchestrator@atlas-plugins": true,
+    "cannbot-tilelang-op@atlas-plugins": true,
+    "cannbot-triton-op-generator@atlas-plugins": true,
+    "common-deploy@atlas-plugins": true,
+    "common-infra-skills@atlas-plugins": true,
+    "common-migration@atlas-plugins": true,
+    "community-ascendc-op@atlas-plugins": true,
+    "community-catlass-op@atlas-plugins": true,
+    "community-triton-op@atlas-plugins": true,
+    "mindspeed-drivingsdk@atlas-plugins": true,
+    "mindstudio-ascendc-perf-optim@atlas-plugins": true,
+    "vllm-ascend@atlas-plugins": true,
+    "superdesign@claude-plugins-official": true,
+    "ascend-transformer-boost-skills@agent-skills": true
+  },
+  "extraKnownMarketplaces": {
+    "claude-plugins-official": {
+      "source": {
+        "source": "github",
+        "repo": "anthropics/claude-plugins-official"
+      }
+    }
+  },
+  "statusLine": {
+    "type": "command",
+    "command": "bash /home/vince/.atlas/statusline-command.sh"
+  },
+  "providers": {
+    "iff": {
+      "baseURL": "http://127.0.0.1:8999/v1",
+      "apiKey": "test-key-iff-sentinel",
+      "api": "openai-completions",
+      "defaultContextWindow": 256000,
+      "defaultMaxTokens": 32000,
+      "models": [
+        {
+          "id": "Qwen38-27B-TXT",
+          "name": "Qwen38-27B-TXT",
+          "contextWindow": 256000,
+          "maxTokens": 32000
+        },
+        {
+          "id": "glm-5.3-flash",
+          "name": "glm-5.3-flash",
+          "contextWindow": 256000,
+          "maxTokens": 32000
+        },
+        {
+          "id": "glm-5",
+          "name": "glm-5.3-NPU",
+          "contextWindow": 200000,
+          "maxTokens": 32000
+        },
+        {
+          "id": "deepseek-v4-pro-0813",
+          "name": "deepseek-v4-pro-0813",
+          "contextWindow": 1000000,
+          "maxTokens": 64000
+        },
+        {
+          "id": "glm-5.3",
+          "name": "glm-5.3",
+          "contextWindow": 256000,
+          "maxTokens": 32000
+        },
+        {
+          "id": "glm-5.3",
+          "name": "glm-5.3",
+          "contextWindow": 256000,
+          "maxTokens": 32000
+        },
+        {
+          "id": "fabric-lite",
+          "name": "small-model",
+          "contextWindow": 256000,
+          "maxTokens": 32000
+        },
+        {
+          "id": "fabric-flash",
+          "name": "fast-model",
+          "contextWindow": 256000,
+          "maxTokens": 32000
+        },
+        {
+          "id": "fabric-max",
+          "name": "premium-model",
+          "contextWindow": 256000,
+          "maxTokens": 32000
+        },
+        {
+          "id": "fabric-classifier",
+          "name": "classifier",
+          "contextWindow": 256000,
+          "maxTokens": 32000
+        },
+        {
+          "id": "deepseek-v4.1-flash",
+          "name": "deepseek-v4.1-flash",
+          "contextWindow": 512000,
+          "maxTokens": 32000
+        }
+      ]
+    },
+    "qianfan": {
+      "baseURL": "https://qianfan.baidubce.com/v2/tokenplan/personal",
+      "apiKey": "test-key-qianfan-sentinel",
+      "api": "openai-completions",
+      "defaultContextWindow": 256000,
+      "defaultMaxTokens": 32000,
+      "models": [
+        {
+          "id": "glm-5.3-flash",
+          "name": "glm-5.3-flash",
+          "contextWindow": 256000,
+          "maxTokens": 32000
+        },
+        {
+          "id": "glm-5.3",
+          "name": "glm-5.3",
+          "contextWindow": 256000,
+          "maxTokens": 32000
+        },
+        {
+          "id": "deepseek-v4.1-flash",
+          "name": "deepseek-v4.1-flash",
+          "contextWindow": 1000000,
+          "maxTokens": 64000
+        },
+        {
+          "id": "deepseek-v4-pro-0813",
+          "name": "deepseek-v4-pro-0813",
+          "contextWindow": 1000000,
+          "maxTokens": 64000
+        }
+      ]
+    }
+  }
+}
