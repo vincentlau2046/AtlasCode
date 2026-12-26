@@ -4,6 +4,14 @@
 启动时抓取本文件缓存展示，见 `src/tui/utils/releaseNotes.ts`）。
 版本纪律：`0.1.x` 内自主递增，跨 `0.2`/`1.0` 需产品裁定。
 
+## v0.1.181（2026-12-27）
+
+**W-PSREAD-1：settings-read 无损门定位显文 + 重复 id 可读化**（工单 v1.0 双签 @96f42931 + gate 判定单 @958cf987 采认合入 @da3de916；0.1.181 候→现版）。
+
+- **定位显文（A）**：D4 触发时 stderr 携带具体 corruption 定位（provider 名 + 重复 model id 等——传播既有 error.message）；原通用串覆盖致用户零诊断路径。
+- **重复 id 可读化（B）**：裁除 duplicate-id corruption class——models 恒 string[] 投影形状零变，重复 id 两次诚实呈现（单条重复 id 不再砖化整个 provider 设置读取面）；D4 仅对真不可表达域触发（语义边界变更落码显文）。
+- **写面防再入（C）**：settings-update 拒 duplicate-id 条目（0.1.152 契约既有件锁腿保持正形）。
+
 ## v0.1.180（2026-12-25）
 
 **存储键卡 2：getAutoMemBase canonical 履行（并波收官）**（并波工单 v1.0 卡 2 + gate §七 @8c282839 采认放行段 L——合入面 tip 09ff40d1 核对一致；0.1.180 候→现版）。
