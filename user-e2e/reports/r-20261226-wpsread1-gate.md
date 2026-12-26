@@ -1,4 +1,4 @@
-# W-PSREAD-1 gate 判定单（2026-12-27）
+# W-PSREAD-1 gate 判定单（2026-12-26）
 
 - 卡：W-PSREAD-1 settings-read 无损门定位显文+投影韧性（产品代码卡，常态流）
 - 工单：docs/2026-12-26-wpsread1-ticket.md v1.0（双签 @96f42931；预审 Atlas-reveiw 放行 A 主形+B 采+C 伴生+登记 1）
