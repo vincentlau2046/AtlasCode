@@ -43,6 +43,16 @@ async function binMain(): Promise<void> {
   // 在 loopDeps 读 ascendTools / compose 读 skills+prompt+executor）
   mountDomains()
   const argv = process.argv.slice(2)
+  if (argv[0] === 'turns' && ['get', 'capabilities'].includes(argv[1] ?? '')) {
+    const { queryTurns } = await import('../cli/webTurn')
+    try {
+      process.stdout.write(JSON.stringify(queryTurns(argv.slice(1))) + '\n')
+    } catch {
+      process.stderr.write('invalid_turn_query\n')
+      process.exitCode = 2
+    }
+    return
+  }
   if (hasDevFlag(argv)) {
     await runDevCli()
     return

@@ -78,6 +78,8 @@ export function buildAnsweredInput(
 }
 
 interface StreamJsonAskChannelDeps {
+  observe?(id: string, stage: import('./webTurn').AskStage, elapsed: number, alreadyClosed: boolean): Promise<void>
+  sourceClosed?(): boolean
   /** stdout 写入口（print.ts = structuredIO.write，单写者纪律随其出队泵）。 */
   write(message: Record<string, unknown>): Promise<void>
   /** 答案行源（print.ts = hub 视图；DI 注入便于单测）。 */
@@ -118,6 +120,10 @@ export class StreamJsonAskChannel {
     sessionId: string
   }): Promise<AskUserAnswer> {
     const askId = randomUUID()
+    const started = performance.now()
+    const closed = this.deps.sourceClosed?.() ?? false
+    const observe = (stage: import('./webTurn').AskStage) =>
+      this.deps.observe?.(askId, stage, Math.floor(performance.now() - started), closed)
     await this.deps.write({
       type: 'ask_user_request',
       v: 1,
@@ -126,11 +132,18 @@ export class StreamJsonAskChannel {
       questions: req.questions.map(q => ({ ...q })),
       session_id: req.sessionId,
     })
+    await observe('request_emitted')
     const questionTexts = req.questions.map(q => q.question)
     // pending-gated 消费窗：仅此处拉 stdin 行（C1-d 镜像）。
     for (;;) {
-      const line = await this.nextLine()
-      if (line === null) throw new AskStreamClosedError()
+      const line = await this.nextLine().catch(async error => {
+        await observe('channel_error')
+        throw error
+      })
+      if (line === null) {
+        await observe('stdin_eof')
+        throw new AskStreamClosedError()
+      }
       const trimmed = line.trim()
       if (trimmed === '') continue
       let parsed: unknown
@@ -148,7 +161,7 @@ export class StreamJsonAskChannel {
       // 反向分集 A（纵深；hub 已按 type 前置分派）：非答案行丢弃。
       if (rec['type'] !== 'ask_user_response') {
         this.warn(
-          `[ask-channel] non-ask_user_response line ignored (type=${String(rec['type'])})`,
+          `[ask-channel] non-ask_user_response line ignored`,
         )
         continue
       }
@@ -164,7 +177,7 @@ export class StreamJsonAskChannel {
       const extraKeys = Object.keys(rec).filter(k => !allowedKeys.has(k))
       if (extraKeys.length > 0) {
         this.warn(
-          `[ask-channel] answer with extra fields ignored (${extraKeys.join(',')})`,
+          `[ask-channel] answer with extra fields ignored`,
         )
         continue
       }
@@ -274,6 +287,7 @@ export class StreamJsonAskChannel {
       // 红线 3：一次性约束在答案侧——首个合格答案行即决（窗口随 return
       // 关闭）；本 ask_id 入 resolved 集合，迟到重复行 fail-closed。
       this.resolvedAskIds.add(askId)
+      await observe('response_consumed')
       return {
         answers,
         ...(annotations !== undefined ? { annotations } : {}),
@@ -326,6 +340,7 @@ export class StreamJsonLineHub {
   private readonly lineIterator: AsyncIterator<string>
   private lineBuffer = ''
   private sourceDone = false
+  get closed(): boolean { return this.sourceDone }
   /** source 拉取串行化锁：单源迭代器禁并发 next()（并发双窗下防一行两消费）。 */
   private pullChain: Promise<void> = Promise.resolve()
 
@@ -419,7 +434,7 @@ export class StreamJsonLineHub {
       }
       const target = this.views.find(view => view.accepted.has(type))
       if (target === undefined) {
-        this.warn(`[line-hub] line type with no registered channel ignored (type=${type})`)
+        this.warn(`[line-hub] line type with no registered channel ignored`)
         continue
       }
       if (target === requester) {

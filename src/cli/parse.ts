@@ -279,6 +279,12 @@ export function buildHeadlessOptions(
       .approvalChannel as HeadlessOptions['approvalChannel'],
     // W-P40-1 首卡 AC-06：--ask-channel 透传（组合校验在 -p action 启动期，
     // approval-channel C1-g 同型 fail-closed）。
+    webTurnId: options.webTurnId as string | undefined,
+    webRunId: options.webRunId as string | undefined,
+    askDiagnosticVersion: options.askDiagnosticVersion as string | undefined,
+    askEndVersion: options.askEndVersion as string | undefined,
+    askConsumedVersion: options.askConsumedVersion as string | undefined,
+    turnRecordVersion: options.turnRecordVersion as string | undefined,
     askChannel: options.askChannel as HeadlessOptions['askChannel'],
     maxTurns: options.maxTurns as HeadlessOptions['maxTurns'],
     model: options.model as HeadlessOptions['model'],
@@ -753,6 +759,12 @@ export function buildProgram(): CommanderCommand {
         .choices(['stream-json'])
         .hideHelp(),
     )
+    .addOption(new Option('--web-turn-id <value>').hideHelp())
+    .addOption(new Option('--web-run-id <value>').hideHelp())
+    .addOption(new Option('--ask-diagnostic-version <value>').hideHelp())
+    .addOption(new Option('--ask-end-version <value>').hideHelp())
+    .addOption(new Option('--ask-consumed-version <value>').hideHelp())
+    .addOption(new Option('--turn-record-version <value>').hideHelp())
     .addOption(
       new Option(
         '--ask-channel <channel>',

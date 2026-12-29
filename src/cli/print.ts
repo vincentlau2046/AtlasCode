@@ -295,7 +295,9 @@ import {
 
 // ── 选项面（dispatch 侧 program.args 映射 = S-C4 回填；本文件定契约）────
 
-export interface HeadlessOptions {
+import { checkWebTurnFlags, startWebTurn, type WebTurnFlags } from './webTurn'
+
+export interface HeadlessOptions extends WebTurnFlags {
   continue?: boolean
   resume?: string | boolean
   resumeSessionAt?: string
@@ -1415,6 +1417,8 @@ export async function runHeadless(
   // W-PRT-1 格 1（0.1.140）：headless run 计时锚——result duration_ms 数据源
   //（schema 必填；旧实 runHeadless 零计时面缺席）。函数体首执行点。
   const headlessStartedAt = Date.now()
+  const trackTurn = checkWebTurnFlags(options, typeof inputPrompt === 'string')
+  let webTurn: ReturnType<typeof startWebTurn> | undefined
   // N9-debug（user-e2e 1606 §7 项 6）：debug 面真 sink 初始化（幂等；
   // --debug/--debug-to-stderr/--debug-file 经 argv 扫描启用，未启用 = no-op）
   initDebugSink()
@@ -1644,6 +1648,8 @@ export async function runHeadless(
   const askChannel =
     options.askChannel === 'stream-json'
       ? new StreamJsonAskChannel({
+          sourceClosed: () => lineHub?.closed ?? false,
+          observe: async (...args) => { await webTurn?.observe(...args) },
           write: message =>
             structuredIO.write(message as unknown as StdoutMessage),
           input: (lineHub as StreamJsonLineHub).view(['ask_user_response']),
@@ -2195,6 +2201,10 @@ export async function runHeadless(
   // 切到被 resume 的会话），先捕获则 result/control 事件的 session_id 仍是启动随机
   // ID（r2 ID 漂移的残留面；转录写指针已由 resetSessionFilePointer 回挂，仅剩此常量）。
   const sessionId = getSessionEnv().getSessionId()
+  if (trackTurn) {
+    webTurn = startWebTurn(options, sessionId, event =>
+      structuredIO.write(event as unknown as StdoutMessage))
+  }
   // #240（cli-debug P3）：基线行 ① session 启动（resume 块后捕获 =
   // switch 后 ID，与 result 事件 session_id 同语义）
   logForDebugging(
@@ -2547,6 +2557,7 @@ export async function runHeadless(
     // drain 站点 ①：result 消息前 flush（SDK 事件先于 result 上流）
     await drainToOutput()
     await writeMessage(resultMessage)
+    if (!abortController.signal.aborted) webTurn?.finish(loopResult.terminated ? 'completed' : 'failed')
     return resultMessage
   }
 
@@ -2961,6 +2972,7 @@ export async function runHeadless(
           ? { modelMetadata: buildModelExecutionMetadata([]) }
           : {}),
       } as unknown as StdoutMessage)
+      if (!abortController.signal.aborted) webTurn?.finish('failed')
     } catch {
       // 错误 result 也写不出 → 继续关断
     }
