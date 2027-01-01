@@ -6735,3 +6735,11 @@ frontmatter yaml 回退无崩）。
 - **网络实况（本机国内线路）**：到 `registry.npmjs.org` 被中间层干扰——DNS 解到 `2406:cb42::/12`（运营商段），握手换无 SAN 拦截证（curl `ERR_TLS_CERT_ALTNAME_INVALID` / node ETIMEDOUT），但 GET API 路径间歇可用（校验期结束后 `registry.npmjs.org/@atlasharness/atlascode` 全文档 200）。PUT 上传路径不稳定 → 本地 publish 靠多轮重试窗口化成功。OIDC 通道（`publish.yml`，`18c3c73`）已备好为长期主通道，待 npm 2FA 配通（建 trusted publisher 需 2FA，用户当前配不了）后切主。
 - **生产 lane 验真**：mirror 未同步期 `atlas update`（默认 registry=npmmirror）会 no-op，故生产更新走权威源显式指定：`npm install -g @atlasharness/atlascode@0.1.2 --registry https://registry.npmjs.org`（仍经发布通道，仅显式指权威 registry）→ `~/.npm-global` 0.1.1→0.1.2。生产 `atlas` PTY 验真（临时目录，不碰开发仓）：无参起 TUI → 模型配置向导（IFF 网关预填）→ Enter×4 达 REPL 主屏 **`AtlasHarness v0.1.2`** banner + `Qwen38-27B-TXT with medium effort · API Usage Billing`（IFF 真网活）+ `⚡ Qwen38-27B-TXT · 🧠 med · ▶ Default` 状态条 + `❯` 光标，全渲染。三命令（atlas / atlascode / atlas code）中 atlas + code 已 PTY 坐实（atlascode 与 atlas 同 dist/cli.js 无参支，等价）。
 - **波终四件套**：tsc 0 / lint 0e/270w（基线）/ build 17.40MB（3817 模块）/ 全量 3108 pass·0 fail·7453 expect·191 files（零回归）。提交 `95636de`（G-1 全量 10 文件）+ `18c3c73`（publish.yml），均已 push，`merge-base --is-ancestor origin/master master` 对齐。
+
+### 8.75 AtlasCode 0.1.183 会话与任务执行联验
+
+本轮使用独立候选工作树。TUI 保留持久任务记录，执行结果与用户验收各自可见。旧会话按原工作区续接，历史查看和导出保留压缩边界前后的消息。终端输出显示可证的模型、工具、批准和中断事件。Web 停止时由单提示 CLI 清理已启动的前台 Bash 及派生进程。
+
+历史节点派生、回合补充及评审回执通过各自的能力协商。内置载体仍锁定 0.1.181，真实外部执行配对为 AtlasCode 0.1.183 与 AtlasWeb 0.1.58。恢复正文增量和 AC10、AC11 后续候选各有独立联验，CP1 与 AC06 自动权限恢复继续暂停。
+
+[发布前判定](../user-e2e/reports/r-20270101-session-parity-0183-gate.md)
