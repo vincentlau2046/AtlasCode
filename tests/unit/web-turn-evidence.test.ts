@@ -25,7 +25,7 @@ test('independent capability selection', async () => {
   for (const [key, expected] of [['askEndVersion', ['stdin_eof', 'channel_error']],
     ['askConsumedVersion', ['answer_consumed']], ['askDiagnosticVersion', ['stdin_eof', 'channel_error', 'response_consumed']]] as const) {
     const seen: unknown[] = []
-    const run = startWebTurn({ ...flags, [key]: '1' }, session, async e => { seen.push(e.reason ?? e.event) })
+    const run = await startWebTurn({ ...flags, [key]: '1' }, session, async e => { seen.push(e.reason ?? e.event) })
     for (const stage of ['stdin_eof', 'channel_error', 'response_consumed'] as const) {
       await run.observe(randomUUID(), stage, 1, false)
     }
@@ -33,22 +33,21 @@ test('independent capability selection', async () => {
   }
 })
 
-test('exclusive run, first terminal wins, missing or damaged evidence stays unknown', () => {
+test('exclusive run, first terminal wins, missing or damaged evidence stays unknown', async () => {
   const old = process.env.ATLAS_CONFIG_DIR
   const root = mkdtempSync(join(tmpdir(), 'atlas-turn-'))
   process.env.ATLAS_CONFIG_DIR = root
   try {
     const start = () => startWebTurn({ ...flags, turnRecordVersion: '1' }, session, async () => {})
-    const run = start()
-    expect(get()).toMatchObject({ status: 'unknown', terminal: false })
-    expect(() => start()).toThrow()
-    run.finish('failed')
-    run.finish('completed')
-    expect(get()).toMatchObject({ status: 'failed', terminal: true })
-    expect(get(randomUUID())).toMatchObject({ status: 'unknown' })
+    const run = await start()
+    expect(await get()).toMatchObject({ status: 'unknown', terminal: false })
+    await expect(start()).rejects.toThrow()
+    await Promise.all([run.finish('failed'), run.finish('completed')])
+    expect(await get()).toMatchObject({ status: 'failed', terminal: true })
+    expect(await get(randomUUID())).toMatchObject({ status: 'unknown' })
     const dir = join(root, 'turns-v1')
     writeFileSync(join(dir, readdirSync(dir)[0]!, 'terminal'), 'broken')
-    expect(get()).toMatchObject({ status: 'unknown' })
+    expect(await get()).toMatchObject({ status: 'unknown' })
   } finally {
     if (old === undefined) delete process.env.ATLAS_CONFIG_DIR
     else process.env.ATLAS_CONFIG_DIR = old

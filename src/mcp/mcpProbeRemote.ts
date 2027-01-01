@@ -141,7 +141,7 @@ async function postRpc(
         signal: abort.signal,
       })
     } catch {
-      if (abort.signal.aborted && performance.now() >= deadlineAt) {
+      if (abort.signal.aborted) {
         throw new RemoteTransportError('deadline', 'post deadline')
       }
       throw new RemoteTransportError('protocol', 'post failed')
@@ -198,6 +198,11 @@ async function postRpc(
       throw new RemoteTransportError('protocol', 'rpc error')
     }
     return { response: parsed.result, sessionId }
+  } catch (error) {
+    if (abort.signal.aborted && !(error instanceof RemoteTransportError)) {
+      throw new RemoteTransportError('deadline', 'post deadline')
+    }
+    throw error
   } finally {
     clearTimeout(timer)
   }
@@ -310,7 +315,7 @@ async function runLegacySse(
         signal: abort.signal,
       })
     } catch {
-      return { status: performance.now() >= deadlineAt ? 'timeout' : 'failed', tools: [] }
+      return classifyRemoteError(undefined, deadlineAt, abort.signal.aborted)
     }
     if (resp.status === 401 && resp.headers.has('www-authenticate')) {
       return { status: 'auth_required', tools: [] }
@@ -324,6 +329,8 @@ async function runLegacySse(
     let endpointResolve!: (v: string | null) => void
     const endpointPromise = new Promise<string | null>(resolve => {
       endpointResolve = resolve
+      if (abort.signal.aborted) resolve(null)
+      else abort.signal.addEventListener('abort', () => resolve(null), { once: true })
     })
     const pending = new Map<number, (value: unknown) => void>()
     const failing = new Map<number, () => void>()
@@ -369,15 +376,10 @@ async function runLegacySse(
     })()
     void stream // 后台消费（结果经 pending/failing 表与 endpointPromise 交付）
     // 等 endpoint（deadline 三态：超时 / 流错 / 流提前结束）
-    const endpoint = await Promise.race([
-      endpointPromise,
-      new Promise<null>(resolve =>
-        setTimeout(() => resolve(null), Math.max(0, deadlineAt - performance.now())),
-      ),
-    ])
+    const endpoint = await endpointPromise
     if (endpoint === null) {
-      if (streamError?.kind === 'protocol') return { status: 'failed', tools: [] }
-      return { status: performance.now() >= deadlineAt ? 'timeout' : 'failed', tools: [] }
+      // The deadline timer can fire before the fractional clock crosses deadlineAt.
+      return classifyRemoteError(streamError, deadlineAt, abort.signal.aborted)
     }
     // POST → endpoint（经同源校验）；响应从原流收（id 匹配）。
     const rpcOverSse = async (payload: { id?: number; method: string; params?: unknown }): Promise<unknown> => {
@@ -436,7 +438,7 @@ async function runLegacySse(
       if (ok instanceof RemoteTransportError) throw ok
       return ok
     } catch (error) {
-      return classifyRemoteError(error, deadlineAt)
+      return classifyRemoteError(error, deadlineAt, abort.signal.aborted)
     }
   } finally {
     clearTimeout(timer)
@@ -444,7 +446,7 @@ async function runLegacySse(
   }
 }
 
-function classifyRemoteError(error: unknown, deadlineAt: number): McpRemoteProbeResult {
+function classifyRemoteError(error: unknown, deadlineAt: number, deadlineFired = false): McpRemoteProbeResult {
   if (error instanceof RemoteTransportError) {
     switch (error.kind) {
       case 'auth':
@@ -455,7 +457,7 @@ function classifyRemoteError(error: unknown, deadlineAt: number): McpRemoteProbe
         return { status: 'failed', tools: [] }
     }
   }
-  return { status: performance.now() >= deadlineAt ? 'timeout' : 'failed', tools: [] }
+  return { status: deadlineFired || performance.now() >= deadlineAt ? 'timeout' : 'failed', tools: [] }
 }
 
 // ── 入口 ─────────────────────────────────────────────────────────────

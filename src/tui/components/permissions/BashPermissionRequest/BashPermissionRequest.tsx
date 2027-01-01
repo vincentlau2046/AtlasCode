@@ -448,7 +448,6 @@ function BashPermissionRequestInner({
         } // always show the full command
         )}
         </Text>
-        {!explainerState.visible && <Text dimColor>{toolUseConfirm.description}</Text>}
         <PermissionExplainerContent visible={explainerState.visible} promise={explainerState.promise} />
       </Box>
       {showPermissionDebug ? <>

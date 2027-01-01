@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto'
-import { mkdirSync, readFileSync, renameSync, writeFileSync, lstatSync } from 'node:fs'
+import { lstat, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { computeWorkspaceId } from '../permissions'
+import { getConfigDirName } from '../shared'
 
 export interface WebTurnFlags {
   webTurnId?: string
@@ -42,21 +43,21 @@ function binding(session_id: string, turn_id: string, run_id: string) {
 type Bind = ReturnType<typeof binding>
 export type WebTurnBinding = Bind
 function paths(bind: Bind) {
-  const root = join(process.env.ATLAS_CONFIG_DIR || join(homedir(), '.atlas'), 'turns-v1')
+  const root = join(process.env.ATLAS_CONFIG_DIR || join(homedir(), getConfigDirName()), 'turns-v1')
   const dir = join(root, createHash('sha256').update(JSON.stringify(bind)).digest('hex'))
   return { root, dir, file: join(dir, 'terminal') }
 }
 
 export type AskStage = 'request_emitted' | 'stdin_eof' | 'response_consumed' | 'channel_error'
-export function startWebTurn(flags: WebTurnFlags, session: string,
+export async function startWebTurn(flags: WebTurnFlags, session: string,
   send: (event: Record<string, unknown>) => Promise<void>) {
   const bind = binding(session, flags.webTurnId!, flags.webRunId!)
   const record = flags.turnRecordVersion ? paths(bind) : undefined
   if (record) {
-    mkdirSync(record.root, { recursive: true, mode: 0o700 })
-    if (!lstatSync(record.root).isDirectory()) throw new Error('invalid_turn_storage')
+    await mkdir(record.root, { recursive: true, mode: 0o700 })
+    if (!(await lstat(record.root)).isDirectory()) throw new Error('invalid_turn_storage')
     // Exclusive per-run reservation. Never reuse another invocation's result.
-    mkdirSync(record.dir, { mode: 0o700 })
+    await mkdir(record.dir, { mode: 0o700 })
   }
   let sequence = 0
   let finished = false
@@ -81,13 +82,13 @@ export function startWebTurn(flags: WebTurnFlags, session: string,
         })
       }
     },
-    finish(status: 'completed' | 'failed') {
+    async finish(status: 'completed' | 'failed') {
       if (!record || finished) return
       finished = true
       try {
         const tmp = join(record.dir, 'pending')
-        writeFileSync(tmp, status, { flag: 'wx', mode: 0o600 })
-        renameSync(tmp, record.file)
+        await writeFile(tmp, status, { flag: 'wx', mode: 0o600 })
+        await rename(tmp, record.file)
       } catch {
         process.stderr.write('[web-turn] terminal record unavailable\n')
       }
@@ -95,7 +96,7 @@ export function startWebTurn(flags: WebTurnFlags, session: string,
   }
 }
 
-export function queryTurns(args: string[]) {
+export async function queryTurns(args: string[]) {
   if (args.length === 2 && args[0] === 'capabilities' && args[1] === '--json') {
     return { v: 1, ask_diagnostic: 1, ask_end: 1, ask_consumed: 1, turn_record: 1, turn_steer: 1 }
   }
@@ -107,10 +108,10 @@ export function queryTurns(args: string[]) {
   const bind = binding(opt.get('--session-id')!, opt.get('--turn-id')!, opt.get('--run-id')!)
   const { root, dir, file } = paths(bind)
   try {
-    if (lstatSync(root).isDirectory() && lstatSync(dir).isDirectory()) {
-      const info = lstatSync(file)
+    if ((await lstat(root)).isDirectory() && (await lstat(dir)).isDirectory()) {
+      const info = await lstat(file)
       if (info.isFile() && info.size <= 9) {
-        const status = readFileSync(file, 'utf8')
+        const status = await readFile(file, 'utf8')
         if (status === 'completed' || status === 'failed') return { ...bind, status, terminal: true }
       }
     }

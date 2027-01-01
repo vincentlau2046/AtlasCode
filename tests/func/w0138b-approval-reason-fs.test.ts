@@ -14,6 +14,7 @@
  * 分层纪律：func 层真 spawn + 真 fs；假 gateway 仅限 modelprovider。
  */
 import { describe, test, expect, afterAll } from 'bun:test'
+import { createHash } from 'node:crypto'
 import {
   mkdtempSync,
   rmSync,
@@ -512,7 +513,7 @@ describe('W-0138B R4 回归腿（B-T01/02/03）+ deny 事件（B-T05）+ ask 规
   )
 
   test(
-    'B-T11 脱敏红线：approval_request 键集 = v2 冻结集 + reason（无规则原文/绝对路径）',
+    'B-T11 Write 审批仅含 v2 冻结字段、reason 和工作区内文件预览',
     async () => {
       const { ws, cfg } = freshDirs()
       const gw = makeFakeGateway({
@@ -531,7 +532,7 @@ describe('W-0138B R4 回归腿（B-T01/02/03）+ deny 事件（B-T05）+ ask 规
           | undefined
         expect(req).toBeDefined()
         const keys = Object.keys(req ?? {}).sort()
-        // v2 冻结集（0.1.154 七字段纪律 + rule_offer/purpose 可选）+ reason
+        // 保留封闭字段集。只有已版本化的 Write 文件预览可附加。
         const allowed = new Set([
           'type',
           'approval_id',
@@ -543,8 +544,20 @@ describe('W-0138B R4 回归腿（B-T01/02/03）+ deny 事件（B-T05）+ ask 规
           'rule_offer',
           'session_id',
           'reason',
+          'file_preview',
         ])
         for (const k of keys) expect(allowed.has(k)).toBe(true)
+        expect(req?.['file_preview']).toEqual({
+          v: 1,
+          operation: 'write',
+          path_display: 'marker.txt',
+          pre_sha256: 'absent',
+          content_state: 'complete',
+          post_sha256: createHash('sha256').update('hello').digest('hex'),
+          diff: '@@ -1,0 +1,1 @@\n+hello\n\\ No newline at end of file',
+          binary: false,
+        })
+        expect(JSON.stringify(req)).not.toContain(ws)
         // reason ∈ 四值闭集（policy_denied 分集禁入）
         expect(['ordinary_ask', 'explicit_ask', 'safety_check', 'unknown']).toContain(
           req?.['reason'],

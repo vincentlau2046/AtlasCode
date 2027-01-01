@@ -1492,7 +1492,7 @@ export async function runHeadless(
     process.exitCode = 2
     return
   }
-  let webTurn: ReturnType<typeof startWebTurn> | undefined
+  let webTurn: Awaited<ReturnType<typeof startWebTurn>> | undefined
   const steerInput = steerEnabled ? new TurnSteerInput() : undefined
   // N9-debug（user-e2e 1606 §7 项 6）：debug 面真 sink 初始化（幂等；
   // --debug/--debug-to-stderr/--debug-file 经 argv 扫描启用，未启用 = no-op）
@@ -1935,11 +1935,12 @@ export async function runHeadless(
   // 返回 → 进程自然退出）。旧 sigintHandler 附 gracefulShutdown(0)（持久化 +
   // force-exit）= 残留守〔进程生命周期/壳波〕，本支只落 abort 核心支。
   // dispatch.ts 主面 SIGINT handler 对 -p 早退不抢占（其头注本支核销后为真）。
-  process.on('SIGINT', () => {
+  const abortTurn = (): void => {
     if (!abortController.signal.aborted) {
       abortController.abort()
     }
-  })
+  }
+  process.on('SIGINT', abortTurn)
   // 0.1.94 W-D-B 段 M（f4 §14 硬条件 1，fail-visible 前移构建期）：todos
   // port 组装——本地 Map 内存载体（SDK lane 无全量 store 可挂，闭包载体
   // 即单源）。组装失败 = 构建期显式 throw（禁静默降级到窄 updater，否则
@@ -2339,7 +2340,7 @@ export async function runHeadless(
   // ID（r2 ID 漂移的残留面；转录写指针已由 resetSessionFilePointer 回挂，仅剩此常量）。
   const sessionId = getSessionEnv().getSessionId()
   if (trackTurn) {
-    webTurn = startWebTurn(options, sessionId, event =>
+    webTurn = await startWebTurn(options, sessionId, event =>
       structuredIO.write(event as unknown as StdoutMessage))
   }
   const turnSteer = steerInput && webTurn
@@ -2709,7 +2710,7 @@ export async function runHeadless(
     // drain 站点 ①：result 消息前 flush（SDK 事件先于 result 上流）
     await drainToOutput()
     await writeMessage(resultMessage)
-    if (!abortController.signal.aborted) webTurn?.finish(loopResult.terminated ? 'completed' : 'failed')
+    if (!abortController.signal.aborted) await webTurn?.finish(loopResult.terminated ? 'completed' : 'failed')
     return resultMessage
   }
 
@@ -2866,6 +2867,16 @@ export async function runHeadless(
   //（debug sink 落盘后）强制收进程；⑤ hard 判据「无孤儿循环」fail-closed。
   let teammateDrainRequested = 0
 
+  // The host sends SIGTERM to stop a single-prompt turn. Abort the engine so
+  // tools in their own process groups are reaped before the CLI exits.
+  let terminating = false
+  const terminateTurn = (): void => {
+    terminating = true
+    process.exitCode = 143
+    abortTurn()
+    if (!steerInput && (rawApprovalChannel || rawAskChannel)) process.stdin.destroy()
+  }
+  if (typeof inputPrompt === 'string') process.on('SIGTERM', terminateTurn)
   try {
     // W-ALLOWLIST-1（工单 §2-2）：生效主选拒绝不可绕行——显式引用（provider 形
     // = strictModelRef.model；角色别名 = 该角色 getRoleModels 池头含 env 臂）、
@@ -3155,7 +3166,7 @@ export async function runHeadless(
           ? { modelMetadata: buildModelExecutionMetadata([]) }
           : {}),
       } as unknown as StdoutMessage)
-      if (!abortController.signal.aborted) webTurn?.finish('failed')
+      if (!abortController.signal.aborted) await webTurn?.finish('failed')
     } catch {
       // 错误 result 也写不出 → 继续关断
     }
@@ -3188,8 +3199,10 @@ export async function runHeadless(
     // K3-B1（0.1.82）：错误退出同样触发 SessionEnd hooks（TUI gracefulShutdown
     // 全 reason 覆盖的对齐；fail-open 不改写 exitCode）
     await runHeadlessSessionEndHooks('other')
-    process.exitCode = 1
+    process.exitCode = terminating ? 143 : 1
   } finally {
+    process.off('SIGTERM', terminateTurn)
+    process.off('SIGINT', abortTurn)
     abortController.signal.removeEventListener('abort', cancelTurnSteer)
     steerInput?.close()
   }

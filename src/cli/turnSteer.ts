@@ -1,4 +1,3 @@
-import { realpathSync } from 'node:fs'
 import { computeWorkspaceId } from '../permissions'
 import type { Message } from '../shared'
 import type { WebTurnBinding } from './webTurn'
@@ -56,7 +55,7 @@ export class TurnSteer {
 
   private currentWorkspace(): boolean {
     try {
-      return computeWorkspaceId(realpathSync(process.cwd())) === this.binding.workspace_id
+      return computeWorkspaceId(process.cwd()) === this.binding.workspace_id
     } catch {
       return false
     }

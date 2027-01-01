@@ -64,7 +64,7 @@ async function binMain(): Promise<void> {
   if (argv[0] === 'turns' && ['get', 'capabilities'].includes(argv[1] ?? '')) {
     const { queryTurns } = await import('../cli/webTurn')
     try {
-      process.stdout.write(JSON.stringify(queryTurns(argv.slice(1))) + '\n')
+      process.stdout.write(JSON.stringify(await queryTurns(argv.slice(1))) + '\n')
     } catch {
       process.stderr.write('invalid_turn_query\n')
       process.exitCode = 2

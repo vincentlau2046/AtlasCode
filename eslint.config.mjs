@@ -469,10 +469,21 @@ export default tseslint.config(
     },
   },
   {
-    files: ["src/atlascode/web/runtimeDefault.ts"],
+    files: ["src/atlascode/web/runtimeDefault.ts", "src/atlascode/web/replayPaging.ts"],
     rules: {
       "boundaries/entry-point": scopedEntryPoint([
         { target: "engine", allow: ["index.ts", "session/readonly.ts"] },
+      ]),
+    },
+  },
+  // F6-PAGE declarations use the dependency-free types module so web consumers
+  // do not pull the shared barrel and its Node types into their build.
+  {
+    files: ["src/engine/session/types.ts"],
+    rules: {
+      "boundaries/entry-point": scopedEntryPoint([
+        { target: "shared", allow: ["index.ts", "env.ts", "debug.ts", "configDir.ts", "path.ts"] },
+        { target: "shared", allow: "types.ts", importKind: "type" },
       ]),
     },
   },
