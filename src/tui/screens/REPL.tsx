@@ -38,7 +38,7 @@ import { createFileStateCacheWithSizeLimit, mergeFileStateCaches, READ_FILE_STAT
 import { getOriginalCwd, getProjectRoot, getSessionId, switchSession, setCostStateForRestore } from 'src/bootstrap'
 import { updateLastInteractionTime, getLastInteractionTime, getTurnHookDurationMs, getTurnHookCount, resetTurnHookDuration, getTurnToolDurationMs, getTurnToolCount, resetTurnToolDuration, getTurnClassifierDurationMs, getTurnClassifierCount, resetTurnClassifierDuration } from 'src/tui/bootstrapState.js';
 import { asSessionId, asAgentId } from '../../kernel/types/ids.js';
-import { logForDebugging } from '../../kernel/utils/debug';
+import { isDebugMode, logForDebugging } from '../../kernel/utils/debug';
 import { QueryGuard } from '../utils/QueryGuard.js';
 import { isEnvTruthy } from '../../kernel/utils/envUtils.js';
 import { isAtlasDev } from '../../kernel/utils/atlasDev.js';
@@ -4457,7 +4457,7 @@ export function REPL({
       {feature('MESSAGE_ACTIONS') && isFullscreenEnvEnabled() && !disableMessageActions ? <MessageActionsKeybindings handlers={messageActionHandlers} isActive={cursor !== null} /> : null}
       <CancelRequestHandler {...cancelRequestProps} />
       <MCPConnectionManager key={remountKey} dynamicMcpConfig={dynamicMcpConfig} isStrictMcpConfig={strictMcpConfig}>
-        <FullscreenLayout scrollRef={scrollRef} overlay={toolPermissionOverlay} bottomFloat={<DebugPanel />} modal={centeredModal} modalScrollRef={modalScrollRef} dividerYRef={dividerYRef} hidePill={!!viewedAgentTask} hideSticky={!!viewedTeammateTask} newMessageCount={unseenDivider?.count ?? 0} onPillClick={() => {
+        <FullscreenLayout scrollRef={scrollRef} overlay={toolPermissionOverlay} bottomFloat={isDebugMode() ? <DebugPanel /> : undefined} modal={centeredModal} modalScrollRef={modalScrollRef} dividerYRef={dividerYRef} hidePill={!!viewedAgentTask} hideSticky={!!viewedTeammateTask} newMessageCount={unseenDivider?.count ?? 0} onPillClick={() => {
         setCursor(null);
         jumpToNew(scrollRef.current);
       }} scrollable={<>

@@ -1,21 +1,18 @@
 // DebugPanel 组件——调试事件面板
 // 17-TUI设计方案 §9.6：左下角固定区域，环形 buffer + useInterval 轮询
-// debug 密度档（ctrl+shift+b 第三态）激活时自动显示
+// 由全屏 REPL 在调试模式挂载。
 
 import * as React from 'react'
-import { Box, Text, useInterval } from '../../ink.js'
+import { Box, Text } from '../../ink.js'
 import { useSyncExternalStore } from 'react'
 import {
   subscribeToDebugEvents,
   getDebugEventSnapshot,
-  type DebugEvent,
 } from './debugEventBuffer.js'
 
 export function DebugPanel(): React.ReactNode {
   const events = useSyncExternalStore(subscribeToDebugEvents, getDebugEventSnapshot)
 
-  // debug 密度档已砍除（两态 compact/detailed），DebugPanel 暂不显示
-  // 保留组件骨架，后续若恢复 debug 态或改为 detailed 附加面板时复用
   if (events.length === 0) return null
 
   return (
