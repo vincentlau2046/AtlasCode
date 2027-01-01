@@ -5,7 +5,7 @@
  * 工具面解析 + 终态收集 + 兜底 general-purpose 定义。T-5c 补 loadAgentsDir /
  * builtInAgents / forkSubagent；T-5d 补 coordinator 提示词。
  */
-export { AgentTool } from './AgentTool'
+export { AgentTool, describeDirectBackgroundAgent } from './AgentTool'
 // 0.1.93 W-D-A（f4 批复五(a)）：spawn 触发点 seam（组合根接线面；PRT-2）
 export {
   setTeammateSpawnTrigger,

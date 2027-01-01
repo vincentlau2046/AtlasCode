@@ -12,10 +12,11 @@ type Props = {
   innerPaddingX?: number;
   workerBadge?: WorkerBadgeProps;
   titleRight?: React.ReactNode;
+  viewportHeight?: number;
   children: React.ReactNode;
 };
 export function PermissionDialog(t0) {
-  const $ = _c(15);
+  const $ = _c(17);
   const {
     title,
     subtitle,
@@ -24,6 +25,7 @@ export function PermissionDialog(t0) {
     innerPaddingX: t2,
     workerBadge,
     titleRight,
+    viewportHeight,
     children
   } = t0;
   const color = t1 === undefined ? "permission" : t1;
@@ -49,21 +51,24 @@ export function PermissionDialog(t0) {
     t4 = $[7];
   }
   let t5;
-  if ($[8] !== children || $[9] !== innerPaddingX) {
-    t5 = <Box flexDirection="column" paddingX={innerPaddingX}>{children}</Box>;
+  const constrained = viewportHeight !== undefined;
+  if ($[8] !== children || $[9] !== innerPaddingX || $[15] !== constrained) {
+    t5 = <Box flexDirection="column" paddingX={innerPaddingX} flexGrow={constrained ? 1 : undefined}>{children}</Box>;
     $[8] = children;
     $[9] = innerPaddingX;
     $[10] = t5;
+    $[15] = constrained;
   } else {
     t5 = $[10];
   }
   let t6;
-  if ($[11] !== color || $[12] !== t4 || $[13] !== t5) {
-    t6 = <Box flexDirection="column" borderStyle="round" borderColor={color} borderLeft={false} borderRight={false} borderBottom={false} marginTop={1}>{t4}{t5}</Box>;
+  if ($[11] !== color || $[12] !== t4 || $[13] !== t5 || $[16] !== viewportHeight) {
+    t6 = <Box flexDirection="column" borderStyle="round" borderColor={color} borderLeft={false} borderRight={false} borderBottom={false} marginTop={constrained ? 0 : 1} height={viewportHeight}>{t4}{t5}</Box>;
     $[11] = color;
     $[12] = t4;
     $[13] = t5;
     $[14] = t6;
+    $[16] = viewportHeight;
   } else {
     t6 = $[14];
   }

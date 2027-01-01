@@ -215,6 +215,7 @@ export const BashTool: Tool = {
     }
 
     if (input.run_in_background) {
+      ctx.onUnverifiedBashCleanup?.()
       // W-BGTASK-1（D2 统一注册）：后台支全权委托 backgroundTaskRegistry
       // （唯一运行时注册表：会话界/句柄/输出/终态 + task_started/终态 SDK
       // 事件 + registerCleanup 退出回收；冻结落钉 a/b 见注册表头注）。
@@ -236,6 +237,7 @@ export const BashTool: Tool = {
 
     return await new Promise<ToolResult<Out>>(resolve => {
       const ownProcessGroup = process.platform !== 'win32'
+      if (!ownProcessGroup) ctx.onUnverifiedBashCleanup?.()
       const child = spawn('bash', ['-c', input.command], {
         cwd,
         env: process.env,
@@ -267,6 +269,7 @@ export const BashTool: Tool = {
           }
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code !== 'ESRCH') {
+            ctx.onUnverifiedBashCleanup?.()
             logForDebugging('[BASH] process termination error: ' + String(error))
           }
         }
@@ -282,6 +285,15 @@ export const BashTool: Tool = {
       child.once('close', (code: number | null, signal: string | null) => {
         clearTimeout(timer)
         abortSignal?.removeEventListener('abort', stopForeground)
+        if (ctx.onUnverifiedBashCleanup && ownProcessGroup && !stopRequested && child.pid !== undefined) {
+          // A successful shell exit does not establish that its process group ended.
+          try {
+            process.kill(-child.pid, 0)
+            ctx.onUnverifiedBashCleanup()
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== 'ESRCH') ctx.onUnverifiedBashCleanup()
+          }
+        }
         if (spawnError) {
           resolve({
             data: { stdout, stderr: 'Error: ' + spawnError.message, exitCode: 127, interrupted: false },

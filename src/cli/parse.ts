@@ -75,6 +75,7 @@
  */
 import {
   Command as CommanderCommand,
+  CommanderError,
   InvalidArgumentError,
   Option,
 } from '@commander-js/extra-typings'
@@ -88,6 +89,12 @@ import { PERMISSION_MODES } from '../permissions'
 import { feature, isEnvTruthy, type ThinkingConfig } from '../shared'
 import { isUdsInboxEnabled } from '../remote'
 import type { AutoModeCritiqueOptions } from './handlers/autoMode'
+import { countToolActivityOptions, isToolActivityScopeValid, rejectToolActivity } from './toolActivityOptions'
+import {
+  countTurnActivityHistoryOptions, isTurnActivityHistoryScopeValid, rejectTurnActivityHistory, turnActivityHistoryOption,
+} from './turnActivityHistoryOptions'
+import { countArgvPromptOptions, isArgvPromptScopeValid, rejectArgvPrompt } from './argvPromptOptions'
+import { countWebUserMessageOptions, isWebUserMessageScopeValid, rejectWebUserMessage, webUserMessageOption } from './webUserMessageOptions'
 import type {
   McpAddJsonOptions,
   McpAddOptions,
@@ -282,11 +289,19 @@ export function buildHeadlessOptions(
     // approval-channel C1-g 同型 fail-closed）。
     webTurnId: options.webTurnId as string | undefined,
     webRunId: options.webRunId as string | undefined,
+    webUserMessageId: options.webUserMessageId as string | undefined,
     askDiagnosticVersion: options.askDiagnosticVersion as string | undefined,
     askEndVersion: options.askEndVersion as string | undefined,
     askConsumedVersion: options.askConsumedVersion as string | undefined,
     turnRecordVersion: options.turnRecordVersion as string | undefined,
+    toolActivityVersion: options.toolActivityVersion as string | undefined,
+    turnActivityHistoryVersion: options.turnActivityHistoryVersion as string | undefined,
+    argvPromptVersion: options.argvPromptVersion as string | undefined,
+    turnCancelRecordVersion: options.turnCancelRecordVersion as string | undefined,
     turnSteerVersion: options.turnSteerVersion as string | undefined,
+    turnTextDeltaVersion: options.turnTextDeltaVersion as string | undefined,
+    directAgentControlVersion: options.directAgentControlVersion as string | undefined,
+    agentApprovalPreviewVersion: options.agentApprovalPreviewVersion as string | undefined,
     askChannel: options.askChannel as HeadlessOptions['askChannel'],
     maxTurns: options.maxTurns as HeadlessOptions['maxTurns'],
     model: options.model as HeadlessOptions['model'],
@@ -366,6 +381,34 @@ async function mainActionSeam(
   prompt: string | undefined,
   options: Record<string, unknown>,
 ): Promise<void> {
+  if ((options.turnActivityHistoryVersion !== undefined || countTurnActivityHistoryOptions(process.argv.slice(2)) > 0) && (
+    !options.print || options.initOnly || options.worktree !== undefined || options.tmux !== undefined ||
+    !isTurnActivityHistoryScopeValid(prompt, options)
+  )) {
+    rejectTurnActivityHistory()
+    return
+  }
+  if ((options.webUserMessageId !== undefined || countWebUserMessageOptions(process.argv.slice(2)) > 0) && (
+    !options.print || options.initOnly || options.worktree !== undefined || options.tmux !== undefined ||
+    !isWebUserMessageScopeValid(prompt, options)
+  )) {
+    rejectWebUserMessage()
+    return
+  }
+  if ((options.argvPromptVersion !== undefined || countArgvPromptOptions(process.argv.slice(2)) > 0) && (
+    !options.print || options.initOnly || options.worktree !== undefined || options.tmux !== undefined ||
+    !isArgvPromptScopeValid(prompt, options)
+  )) {
+    rejectArgvPrompt()
+    return
+  }
+  if ((options.toolActivityVersion !== undefined || countToolActivityOptions(process.argv.slice(2)) > 0) && (
+    !options.print || options.initOnly || options.worktree !== undefined || options.tmux !== undefined ||
+    !isToolActivityScopeValid(prompt, options)
+  )) {
+    rejectToolActivity()
+    return
+  }
   // ── C9-2（0.1.79 W-C）：--restricted fold + bypass 拒门（须在 runCliSetup
   //    前——setup 读 settings 级联即受 restricted 剥源约束）。headless 面
   //    dangerouslySkipPermissions 在 options 上而 runCliSetup 只收
@@ -403,6 +446,35 @@ async function mainActionSeam(
     options.tmux !== undefined || options.inputFormat === 'stream-json'
   )) {
     process.stderr.write('Error: invalid_turn_steer_options\n')
+    process.exit(2)
+  }
+  if (options.turnCancelRecordVersion !== undefined && (
+    !options.print || options.initOnly || options.worktree !== undefined ||
+    options.tmux !== undefined || options.inputFormat === 'stream-json'
+  )) {
+    process.stderr.write('Error: invalid_turn_cancel_options\n')
+    process.exit(2)
+  }
+  if (options.turnTextDeltaVersion !== undefined && (
+    !options.print || options.initOnly || options.worktree !== undefined ||
+    options.tmux !== undefined || options.inputFormat === 'stream-json' ||
+    !prompt?.trim()
+  )) {
+    process.stderr.write('Error: invalid_turn_text_delta_options\n')
+    process.exit(2)
+  }
+  if (options.directAgentControlVersion !== undefined && (
+    !options.print || options.initOnly || options.worktree !== undefined ||
+    options.tmux !== undefined || options.inputFormat === 'stream-json' ||
+    !prompt?.trim()
+  )) {
+    process.stderr.write('Error: invalid_direct_agent_control_options\n')
+    process.exit(2)
+  }
+  if (options.agentApprovalPreviewVersion !== undefined && (
+    options.directAgentControlVersion !== '1' || options.approvalChannel !== 'stream-json'
+  )) {
+    process.stderr.write('Error: invalid_agent_approval_preview_options\n')
     process.exit(2)
   }
   if (options.initOnly) {
@@ -518,7 +590,10 @@ async function mainActionSeam(
     // 旧 void fire-and-forget delta 登记——新仓 main action 返回后自然退出）
     const { getInputPrompt } = await import('./dispatch')
     const { runHeadless } = await import('./print')
-    const inputPrompt = options.turnSteerVersion !== undefined
+    const inputPrompt = options.turnSteerVersion !== undefined || options.turnCancelRecordVersion !== undefined ||
+      options.turnTextDeltaVersion !== undefined || options.directAgentControlVersion !== undefined ||
+      options.toolActivityVersion !== undefined ||
+      options.argvPromptVersion !== undefined || options.webUserMessageId !== undefined
       ? prompt ?? ''
       : await getInputPrompt(prompt ?? '', inputFormat, Boolean(options.approvalChannel || options.askChannel))
     await runHeadless(inputPrompt, buildHeadlessOptions(options))
@@ -790,7 +865,15 @@ export function buildProgram(): CommanderCommand {
     .addOption(new Option('--ask-end-version <value>').hideHelp())
     .addOption(new Option('--ask-consumed-version <value>').hideHelp())
     .addOption(new Option('--turn-record-version <value>').hideHelp())
+    .addOption(new Option('--tool-activity-version <value>').hideHelp())
+    .addOption(new Option(turnActivityHistoryOption + ' <value>').hideHelp())
+    .addOption(new Option('--argv-prompt-version <value>').hideHelp())
+    .addOption(new Option(`${webUserMessageOption} <uuid>`).hideHelp())
+    .addOption(new Option('--turn-cancel-record-version <value>').hideHelp())
     .addOption(new Option('--turn-steer-version <value>').hideHelp())
+    .addOption(new Option('--turn-text-delta-version <value>').hideHelp())
+    .addOption(new Option('--direct-agent-control-version <value>').hideHelp())
+    .addOption(new Option('--agent-approval-preview-version <value>').hideHelp())
     .addOption(
       new Option(
         '--ask-channel <channel>',
@@ -1295,6 +1378,26 @@ export function registerInDomainSubcommands(program: CommanderCommand): void {
  */
 export async function runCli(): Promise<CommanderCommand> {
   const program = buildProgram()
+  const args = process.argv.slice(2)
+  const argvPromptRequested = countArgvPromptOptions(args) > 0
+  const toolActivityRequested = countToolActivityOptions(args) > 0
+  const activityHistoryRequested = countTurnActivityHistoryOptions(args) > 0
+  const webUserMessageRequested = countWebUserMessageOptions(args) > 0
+  if (argvPromptRequested || toolActivityRequested || activityHistoryRequested || webUserMessageRequested) {
+    // Versioned single-prompt launches have no subcommands, even if a value resembles a deep link.
+    program.allowExcessArguments(false)
+    program.exitOverride()
+    try {
+      await program.parseAsync(process.argv)
+    } catch (error) {
+      if (!(error instanceof CommanderError)) throw error
+      if (activityHistoryRequested) rejectTurnActivityHistory()
+      else if (webUserMessageRequested) rejectWebUserMessage()
+      else if (argvPromptRequested) rejectArgvPrompt()
+      else rejectToolActivity()
+    }
+    return program
+  }
 
   // -p/--print mode: skip subcommand registration（旧仓注释逐字保真：
   // cc:// URLs 由 main() 预解析块改写（新仓该块域外裁登记），argv 检查安全）

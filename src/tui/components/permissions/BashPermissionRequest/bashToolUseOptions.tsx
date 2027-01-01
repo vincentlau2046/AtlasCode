@@ -43,7 +43,8 @@ export function bashToolUseOptions({
   onEditablePrefixChange,
   // 2026-10-04 issule 工单 Task A2：第 4 选项 = auto mode（caller 经
   // isAutoModeOptionVisible(toolPermissionContext) 计算后传入）
-  showAutoModeOption = false
+  showAutoModeOption = false,
+  compactDescription = false
 }: {
   suggestions?: PermissionUpdate[];
   decisionReason?: PermissionDecisionReason;
@@ -62,6 +63,7 @@ export function bashToolUseOptions({
   onEditablePrefixChange?: (value: string) => void;
   /** 2026-10-04 issule 工单 Task A2: show the 4th "auto mode" option. */
   showAutoModeOption?: boolean;
+  compactDescription?: boolean;
 }): OptionWithDescription<BashToolUseOption>[] {
   const options: OptionWithDescription<BashToolUseOption>[] = [];
   if (yesInputMode) {
@@ -122,7 +124,9 @@ export function bashToolUseOptions({
   if (showAutoModeOption) {
     options.push({
       label: 'Enable automode',
-      description: 'Switch this session to auto mode; this request is re-checked by the auto gate',
+      description: compactDescription
+        ? 'Switches this session and rechecks the request'
+        : 'Switch this session to auto mode; this request is re-checked by the auto gate',
       value: 'yes-auto-mode'
     });
   }

@@ -51,7 +51,11 @@ export type TaskExecutionRecord = {
   createdAt: string
   updatedAt: string
   result?: { final_status: 'completed' | 'failed'; revision_after: number }
-  interactive?: { outcome?: 'completed' | 'failed' | 'interrupted' }
+  interactive?: {
+    outcome?: 'completed' | 'failed' | 'interrupted'
+    /** Fixed TUI diagnostic code. Never stores provider or tool error text. */
+    failureReason?: 'start_failed' | 'deferred_tool' | 'empty_response' | 'turn_limit' | 'turn_error'
+  }
 }
 
 export type BindTaskExecutionRequest = {

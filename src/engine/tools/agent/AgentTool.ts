@@ -49,9 +49,11 @@ import {
 } from './agentToolUtils'
 import { AGENT_TOOL_NAME, MAX_WORKER_SPAWN_DEPTH } from './constants'
 import { getPrompt } from './prompt'
-import { runAgent, runAsyncAgentLifecycle } from './runAgent'
+import { runAgent, runAsyncAgentLifecycle, type RunAgentArgs } from './runAgent'
 import { isCoordinatorMode } from '../../coordinator'
 import type { PermissionGate } from '../../pipeline'
+import type { DirectAgentControlPort } from '../../ports/directAgentControl'
+import type { ToolActivityObserver } from '../../ports/toolActivity'
 import { getTaskOutputPath } from '../../../task'
 import { enqueueAgentNotification } from '../../coordinator/tasks/localAgentTask'
 import { isEnvTruthy } from '../../../shared'
@@ -175,6 +177,15 @@ interface AgentToolCallContext {
   spawnDepth?: number
   /** 权限门（F1，§8.52 A2）：父 loop 门 → 子 loop 同门执行（runAgent 透传）。 */
   checkPermission?: PermissionGate
+  directAgentControl?: DirectAgentControlPort
+  directAgentReadTools?: {
+    tools: Tools
+    observe: (agentId: string) => ToolActivityObserver
+    context: (signal: AbortSignal) => object
+    permission: (signal: AbortSignal) => PermissionGate
+    hooks: RunAgentArgs['hooks']
+    modelPolicyGate: RunAgentArgs['modelPolicyGate']
+  }
 }
 
 /** 未知 type 回落 general-purpose 语义但保留请求 type 名 + 自定义 whenToUse（旧仓 resolveAgentDefinition 同义）。 */
@@ -191,6 +202,31 @@ function resolveAgentDefinition(
     whenToUse: 'Custom agent type: ' + subagentType,
   }
 }
+
+const DIRECT_APPROVAL_KEYS = new Set(['description', 'prompt', 'subagent_type', 'model', 'run_in_background'])
+
+/** Resolve a reviewable direct Agent using the same background and model defaults as dispatch. */
+export function describeDirectBackgroundAgent(input: object) {
+  if (Reflect.ownKeys(input).some(key => typeof key !== 'string' || !DIRECT_APPROVAL_KEYS.has(key))) return
+  const agent = input as AgentToolInput
+  if (typeof agent.description !== 'string' || typeof agent.prompt !== 'string' ||
+      (agent.run_in_background !== undefined && typeof agent.run_in_background !== 'boolean') ||
+      !shouldRunInBackground(agent.run_in_background) ||
+      (agent.model !== undefined && !['premium', 'fast', 'small'].includes(agent.model))) return
+  const definition = agent.subagent_type === undefined
+    ? GENERAL_PURPOSE_AGENT
+    : getBuiltInAgents().find(candidate => candidate.agentType === agent.subagent_type)
+  if (!definition) return
+  return {
+    agent_type: definition.agentType,
+    // The direct headless tool context inherits the AgentTool's small role.
+    model_role: agent.model ?? definition.model ?? DIRECT_AGENT_DEFAULT_PARENT_ROLE,
+    model_source: agent.model !== undefined ? 'requested' as const
+      : definition.model !== undefined ? 'agent_default' as const : 'inherited' as const,
+  }
+}
+
+const DIRECT_AGENT_DEFAULT_PARENT_ROLE: ModelRole = 'small'
 
 /** Form A teammate spawn 内核（AgentTool.call teammate 分支消费）：
  * 组态检索 → prompt 组装 → trigger → 成员注册。roster 缺成员 = 退化面
@@ -375,7 +411,7 @@ export const AgentTool: Tool = {
       }
     }
 
-    const parentRole: ModelRole = ctx.parentRole ?? 'small'
+    const parentRole = ctx.parentRole ?? DIRECT_AGENT_DEFAULT_PARENT_ROLE
     const modelProvider: ModelProvider = ctx.modelProvider ?? getModelProvider()
 
     // 内建注册表遍历（T-5c）：未知 type 回落 general-purpose（保留请求 type 名）。
@@ -401,7 +437,9 @@ export const AgentTool: Tool = {
       const outputFile = getTaskOutputPath(agentId)
       // 后台跑子代理到终态 + 投递完成/失败通知（既有通知链消费，零新建队列）。
       // R4：promise 经 trackBackgroundAgent 追踪——headless/-p 进程退出前 drain。
-      const bgPromise = runAsyncAgentLifecycle({
+      const runBackground = (signal: AbortSignal | undefined, managed: boolean,
+        child?: Pick<RunAgentArgs, 'tools' | 'toolContext' | 'hooks' | 'modelPolicyGate' |
+          'checkPermission' | 'observeToolActivity'>) => runAsyncAgentLifecycle({
         agentDefinition,
         prompt: input.prompt,
         tools: resolvedTools,
@@ -410,10 +448,30 @@ export const AgentTool: Tool = {
         overrideRole: input.model,
         agentId,
         spawnDepth: childSpawnDepth,
-        signal: ctx.signal,
+        signal,
         checkPermission: ctx.checkPermission,
         description: input.description,
-      }).catch((err) => {
+        managed,
+        ...child,
+      })
+      const execution = ctx.directAgentControl
+        ? ctx.directAgentControl.launch({
+            id: agentId,
+            name: typeof input.description === 'string' ? input.description : agentDefinition.agentType,
+          }, signal => {
+            const direct = ctx.directAgentReadTools
+            const child = direct && {
+              tools: resolveAgentTools(agentDefinition, direct.tools).resolvedTools,
+              toolContext: direct.context(signal),
+              checkPermission: direct.permission(signal),
+              hooks: direct.hooks,
+              modelPolicyGate: direct.modelPolicyGate,
+              observeToolActivity: direct.observe(agentId),
+            }
+            return runBackground(signal, true, child)
+          })
+        : runBackground(ctx.signal, false)
+      const bgPromise = execution.catch((err) => {
         // 最终兜底：runAsyncAgentLifecycle 自身异常（通知构造失败等）→
         // 再试一次 bare 通知（防静默丢失）。
         enqueueAgentNotification({

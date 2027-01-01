@@ -52,8 +52,10 @@
  */
 import type { Message, Tools } from '../../../shared'
 import type { ModelProvider, ModelRole } from '../../../modelprovider'
-import { queryAgentLoop, type AgentLoopResult } from '../../query'
+import { queryAgentLoop, type AgentLoopDeps, type AgentLoopResult } from '../../query'
 import type { PermissionGate } from '../../pipeline'
+import type { AgentCompletionFailure, DirectAgentOutcome } from '../../ports/directAgentControl'
+import type { ToolActivityObserver } from '../../ports/toolActivity'
 import type { AgentDefinition } from './agentDefinition'
 import { finalizeAgentTool, type AgentToolResult } from './agentToolUtils'
 import { enqueueAgentNotification } from '../../coordinator/tasks/localAgentTask'
@@ -74,6 +76,9 @@ export interface RunAgentArgs {
   /** coordinator spawn 深度（透传 getSystemPrompt 条件渲染 fan-out 子句）。 */
   spawnDepth?: number
   signal?: AbortSignal
+  observeToolActivity?: ToolActivityObserver
+  hooks?: AgentLoopDeps['hooks']
+  modelPolicyGate?: AgentLoopDeps['modelPolicyGate']
   /** fork 子代理上下文（T-5c fork 路径；本版保留参数，孤儿 tool_use 过滤残留守）。 */
   forkContextMessages?: Message[]
   /**
@@ -110,6 +115,7 @@ export interface RunAgentResult {
   /** 是否自然终止（false = 被 maxTurns 截断）。 */
   terminated: boolean
   turns: number
+  completionFailure?: AgentCompletionFailure
 }
 
 /** 模型 role 解析（旧仓 getAgentModel 优先级裁剪：override > agentDef > parent）。 */
@@ -139,6 +145,9 @@ export async function runAgent(args: RunAgentArgs): Promise<RunAgentResult> {
     forkContextMessages,
     checkPermission,
     toolContext,
+    observeToolActivity,
+    hooks,
+    modelPolicyGate,
     onMessage,
   } = args
 
@@ -160,6 +169,9 @@ export async function runAgent(args: RunAgentArgs): Promise<RunAgentResult> {
       signal,
       checkPermission,
       toolContext,
+      observeToolActivity,
+      hooks,
+      modelPolicyGate,
       // 0.1.94 C-3（f4 §13①）：onMessage 经 round_end 事件派生逐条回调
       //（assistant 先、tool_result 族按序；未设 = emit 缺省 no-op 零变更）。
       emit: onMessage
@@ -179,11 +191,17 @@ export async function runAgent(args: RunAgentArgs): Promise<RunAgentResult> {
     startTime,
   })
 
+  let completionFailure: AgentCompletionFailure | undefined
+  if (loopResult.deferred) completionFailure = 'deferred'
+  else if (loopResult.emptyTerminated) completionFailure = 'empty_response'
+  else if (!loopResult.terminated) completionFailure = 'turn_limit'
+  else if (loopResult.lastRound?.stopReason === 'max_tokens') completionFailure = 'output_limit'
   return {
     result,
     messages: loopResult.messages,
     terminated: loopResult.terminated,
     turns: loopResult.turns,
+    ...(completionFailure ? { completionFailure } : {}),
   }
 }
 
@@ -204,6 +222,8 @@ export interface RunAsyncAgentLifecycleArgs extends RunAgentArgs {
   description: string
   /** toolUseId（通知 <tool-use-id> 承载，pipeline 透传）。 */
   toolUseId?: string
+  /** The scoped headless caller requires an evidenced terminal outcome. */
+  managed?: boolean
 }
 
 /**
@@ -251,7 +271,7 @@ export function wrapPermissionGateForBackground(
  */
 export async function runAsyncAgentLifecycle(
   args: RunAsyncAgentLifecycleArgs,
-): Promise<void> {
+): Promise<DirectAgentOutcome> {
   const { description, toolUseId, signal, agentId } = args
   // Q3-3: 包装权限门——后台子代理 ask 裁定 → needs_input 信号（非静默/非自动拒绝）。
   // verdict 原样 fail-closed 返回（agent 不挂起）；needs_input 通知经既有通知链投递。
@@ -268,10 +288,23 @@ export async function runAsyncAgentLifecycle(
     },
   )
   try {
-    const { result } = await runAgent({
+    const { result, completionFailure } = await runAgent({
       ...args,
       checkPermission: wrappedCheckPermission,
     })
+    if (args.managed) {
+      signal?.throwIfAborted()
+      if (completionFailure) {
+        enqueueAgentNotification({
+          taskId: agentId,
+          description,
+          status: 'failed',
+          error: completionFailure,
+          ...(toolUseId ? { toolUseId } : {}),
+        })
+        return { status: 'failed', reason: completionFailure }
+      }
+    }
     const finalMessage = result.content
       .map((b) => b.text)
       .join('')
@@ -287,6 +320,7 @@ export async function runAsyncAgentLifecycle(
       },
       ...(toolUseId ? { toolUseId } : {}),
     })
+    return { status: 'completed' }
   } catch (err) {
     if (signal?.aborted) {
       enqueueAgentNotification({
@@ -295,7 +329,7 @@ export async function runAsyncAgentLifecycle(
         status: 'killed',
         ...(toolUseId ? { toolUseId } : {}),
       })
-      return
+      return { status: 'cancelled' }
     }
     enqueueAgentNotification({
       taskId: agentId,
@@ -304,5 +338,6 @@ export async function runAsyncAgentLifecycle(
       error: err instanceof Error ? err.message : String(err),
       ...(toolUseId ? { toolUseId } : {}),
     })
+    return { status: 'failed', reason: 'execution_error' }
   }
 }

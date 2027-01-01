@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { realpath } from 'node:fs/promises'
 import { getSessionId } from 'src/bootstrap'
-import { listExecutionRecords, readExecutionRecord, writeInteractiveExecutionRecord, type TaskExecutionRecord } from 'src/engine'
+import { listExecutionRecords, readExecutionRecord, writeInteractiveExecutionRecord, type AgentLoopResult, type TaskExecutionRecord } from 'src/engine'
 import {
   claimInteractiveTask, getTaskListId, notifyTasksUpdated, sanitizePathComponent, settleInteractiveTask,
 } from '../../kernel/utils/tasks.js'
@@ -17,10 +17,28 @@ export type TaskTurnRequest = {
 }
 
 type TaskTurnOutcome = 'completed' | 'failed' | 'interrupted'
+type TaskTurnFailure = NonNullable<TaskExecutionRecord['interactive']>['failureReason']
 
 const liveExecutions = new Set<string>()
 
-async function finishRecordedTurn(record: TaskExecutionRecord, outcome: TaskTurnOutcome): Promise<void> {
+export function resolveTaskTurnConclusion(
+  result: Pick<AgentLoopResult, 'terminated' | 'emptyTerminated' | 'deferred'> | undefined,
+  interrupted: boolean,
+  errored: boolean,
+): { outcome: TaskTurnOutcome; failureReason?: TaskTurnFailure } {
+  if (interrupted) return { outcome: 'interrupted' }
+  if (result?.deferred) return { outcome: 'failed', failureReason: 'deferred_tool' }
+  if (result?.emptyTerminated) return { outcome: 'failed', failureReason: 'empty_response' }
+  if (result?.terminated) return { outcome: 'completed' }
+  if (result) return { outcome: 'failed', failureReason: 'turn_limit' }
+  return errored ? { outcome: 'failed', failureReason: 'turn_error' } : { outcome: 'failed' }
+}
+
+async function finishRecordedTurn(
+  record: TaskExecutionRecord,
+  outcome: TaskTurnOutcome,
+  failureReason?: TaskTurnFailure,
+): Promise<void> {
   const storageId = sanitizePathComponent(record.taskListId)
   try {
     await settleInteractiveTask(record.taskListId, record.taskId, record.executionId, async revision => {
@@ -34,7 +52,7 @@ async function finishRecordedTurn(record: TaskExecutionRecord, outcome: TaskTurn
       await writeInteractiveExecutionRecord(storageId, {
         ...saved,
         status,
-        interactive: { outcome },
+        interactive: { outcome, ...(outcome === 'failed' && failureReason !== undefined ? { failureReason } : {}) },
         sequence: saved.sequence + 1,
         updatedAt: new Date().toISOString(),
         result: { final_status: status, revision_after: revision },
@@ -71,11 +89,14 @@ export async function startTaskTurn(request: TaskTurnRequest) {
       recorded = true
     })
     liveExecutions.add(executionId)
-    return { task, finish: (outcome: TaskTurnOutcome) => finishRecordedTurn(record, outcome) }
+    return {
+      task,
+      finish: (outcome: TaskTurnOutcome, failureReason?: TaskTurnFailure) => finishRecordedTurn(record, outcome, failureReason),
+    }
   } catch (error) {
     if (recorded) {
       try {
-        await finishRecordedTurn(record, 'failed')
+        await finishRecordedTurn(record, 'failed', 'start_failed')
       } catch (cleanupError) {
         throw new AggregateError([error, cleanupError], `Task #${request.taskId} could not start and its execution needs verification.`)
       }

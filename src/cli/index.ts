@@ -69,6 +69,10 @@ export {
 } from './parse'
 export { getInputPrompt, main } from './dispatch'
 export { hasDevFlag, runDevCli } from './dev'
+export { countToolActivityOptions, rejectToolActivity } from './toolActivityOptions'
+export { countTurnActivityHistoryOptions, rejectTurnActivityHistory } from './turnActivityHistoryOptions'
+export { countArgvPromptOptions, rejectArgvPrompt } from './argvPromptOptions'
+export { countWebUserMessageOptions, rejectWebUserMessage } from './webUserMessageOptions'
 
 // ── S-C3: headless 本体 + structuredIO 模块 ────────────────────────
 export { ndjsonSafeStringify } from './ndjsonSafeStringify'

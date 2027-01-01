@@ -46,6 +46,8 @@ import type {
 // （engine/tools/files/userMessage.ts 单一事实源；InDomainUserMessage 加性扩面
 // sourceToolUseId 关联源 tool_use）。
 import { createUserMessage, type InDomainUserMessage } from '../tools/files/userMessage'
+import type { ToolActivityHandle, ToolActivityObserver } from '../ports/toolActivity'
+import { didBuiltinShellFail } from '../tools/toolActivityTools'
 import { classifyToolError } from './errorClassification'
 // wave0190 任务 B：repeat-tool 连击建议守（锁面批注 §5.2；型 + 工厂）
 import type { RepeatToolCallTracker } from './repeatToolReminder'
@@ -282,6 +284,7 @@ export interface ToolHooks {
 
 export interface PipelineDeps {
   tools: Tools
+  observeToolActivity?: ToolActivityObserver
   checkPermission?: PermissionGate
   hooks?: ToolHooks
   /** 中止信号（T-4c）：透传给 tool.call 第 2 参 context = { signal }（不改 shared Tool.call 契约）。 */
@@ -470,6 +473,32 @@ export async function executeToolUse(
     }
   }
 
+  const report = deps.observeToolActivity && observeSafely(() => deps.observeToolActivity?.(tool))
+  const activity = report ? { report, invoked: false } : undefined
+  const outcome = await executeResolvedToolUse(tu, assistantMsg, deps, tool, activity)
+  if (activity && !activity.invoked) {
+    if (outcome.deferred) observeSafely(() => activity.report.settled('deferred'))
+    else if (outcome.isError) observeSafely(() => activity.report.settled('not_started'))
+  }
+  return outcome
+}
+
+function observeSafely<T>(observe: () => T): T | undefined {
+  try {
+    return observe()
+  } catch {
+    // Public activity is optional diagnostics and cannot change execution.
+    return undefined
+  }
+}
+
+async function executeResolvedToolUse(
+  tu: ToolUseBlock,
+  assistantMsg: AssistantMessage,
+  deps: PipelineDeps,
+  tool: Tool,
+  activity: { report: ToolActivityHandle; invoked: boolean } | undefined,
+): Promise<ToolExecutionOutcome> {
   // R6（P0）：工具调用 context = 桥面（TUI ToolUseContext，未注入 = 窄 spine）+
   // engine 运行字段（signal/checkPermission 优先——F1 子代理门透传契约权威）。
   // validateInput 与 call 共用同一 context（旧仓双处传全量 toolUseContext 语义）。
@@ -637,7 +666,14 @@ export async function executeToolUse(
     // C4-3（0.1.79 W-C）：onToolHeartbeat 注入时周期发「进行中」心跳（渲染层
     // 长工具冻结态消解）；未注入 = 直接调用，零开销恒等。C5-3 组合：armed 时心跳
     // 包裹体在 race continuation 内继续跑 → 转后台期间心跳不断（spinner 持「仍在运行」）。
-    const callTool = () => tool.call(callInput, toolCallContext, undefined, assistantMsg)
+    const callTool = () => {
+      if (deps.observeToolActivity) deps.signal?.throwIfAborted()
+      if (activity) {
+        activity.invoked = true
+        observeSafely(() => activity.report.started(callInput))
+      }
+      return tool.call(callInput, toolCallContext, undefined, assistantMsg)
+    }
     const withHeartbeat = () =>
       deps.onToolHeartbeat
         ? runWithToolHeartbeat(
@@ -722,6 +758,10 @@ export async function executeToolUse(
         supplemental = undefined
       }
     }
+    if (activity?.invoked) {
+      const failed = isError || block.is_error || didBuiltinShellFail(tool, res.data)
+      observeSafely(() => activity.report.settled(failed ? 'failed' : 'succeeded'))
+    }
   } catch (error) {
     // 0.1.104 格 3/格 5（lock-face 必答 4）：仅 guard 自身哨兵 abort（deadline
     // 到期）才替换为结构化 TOOL_TIMEOUT isError tool_result；外层 abort
@@ -757,6 +797,9 @@ export async function executeToolUse(
     }
       isError = true
       toolUseResult = errorText
+    }
+    if (activity?.invoked && (!deps.signal?.aborted || toolTimeout?.isTimeoutAbort())) {
+      observeSafely(() => activity.report.settled('failed'))
     }
   }
 

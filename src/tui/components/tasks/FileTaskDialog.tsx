@@ -36,6 +36,7 @@ import type { ExitState } from '../../hooks/useExitOnCtrlCDWithKeybindings.js'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
 import { useSearchInput } from '../../hooks/useSearchInput.js'
 import { TaskForm, type TaskEditBase, type TaskText } from './TaskForm.js'
+import { TaskRunHistory } from './TaskRunHistory.js'
 import { getTaskAppearance } from '../../utils/taskAppearance.js'
 import { isLiveTaskTurn, listInteractiveTaskTurns, releaseFinishedTaskTurn, type TaskTurnRequest } from '../../utils/taskTurns.js'
 
@@ -71,6 +72,7 @@ export function FileTaskDialog({ onDone, onCompleteTask, onSaveTask, onRunTask }
   const [filter, setFilter] = useState<StatusFilter>('all')
   const [selectedId, setSelectedId] = useState<string | undefined>()
   const [detailTaskId, setDetailTaskId] = useState<string | undefined>()
+  const [history, setHistory] = useState<{ taskId: string; executionId?: string }>()
   const [searching, setSearching] = useState(false)
   const [appliedQuery, setAppliedQuery] = useState('')
   const [editor, setEditor] = useState<{ editBase?: TaskEditBase }>()
@@ -234,6 +236,14 @@ export function FileTaskDialog({ onDone, onCompleteTask, onSaveTask, onRunTask }
   const pageStart = Math.floor(selectedIndex / pageSize) * pageSize
   const visibleTasks = filteredTasks.slice(pageStart, pageStart + pageSize)
   const detailTask = Array.isArray(tasks) ? tasks.find(task => task.id === detailTaskId) : undefined
+  const historyTaskId = history?.taskId
+  const historyTask = history && Array.isArray(tasks) ? tasks.find(task => task.id === historyTaskId) : undefined
+  const attempts = useMemo(
+    () => historyTaskId === undefined ? [] : executions?.filter(record => record.taskId === historyTaskId) ?? [],
+    [executions, historyTaskId],
+  )
+  const chosenAttempt = attempts.findIndex(record => record.executionId === history?.executionId)
+  const attemptIndex = chosenAttempt >= 0 ? chosenAttempt : attempts.length - 1
   const lastExecution = executions?.findLast(record => record.taskId === detailTaskId)
   const releasable = executions?.find(record => record.taskId === detailTaskId &&
     record.owner === detailTask?.owner && record.interactive?.outcome && record.status !== 'running')
@@ -273,7 +283,7 @@ export function FileTaskDialog({ onDone, onCompleteTask, onSaveTask, onRunTask }
       'confirm:next': () => setSelectedId((filteredTasks[selectedIndex + 1] ?? filteredTasks[0])?.id),
       'confirm:yes': () => setDetailTaskId(selectedTask?.id),
     },
-    { context: 'Confirmation', isActive: !searching && !editor && !run && detailTaskId === undefined },
+    { context: 'Confirmation', isActive: !searching && !editor && !run && !history && detailTaskId === undefined },
   )
   useKeybindings(
     { 'confirm:yes': () => { if (run) onRunTask(run.request) } },
@@ -284,8 +294,22 @@ export function FileTaskDialog({ onDone, onCompleteTask, onSaveTask, onRunTask }
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
       if (searching || editor || run || openingEditor.current) return
+      if (history) {
+        if (!e.ctrl && !e.meta && !e.superKey && (e.key === 'up' || e.key === 'down')) {
+          e.preventDefault()
+          const next = attempts[attemptIndex + (e.key === 'up' ? 1 : -1)]
+          if (next) setHistory({ taskId: history.taskId, executionId: next.executionId })
+        }
+        return
+      }
       if (!e.ctrl && !e.meta && !e.superKey) {
         const task = detailTaskId === undefined ? selectedTask : detailTask
+        if (e.key === 'h' && task) {
+          e.preventDefault()
+          setActionError(undefined)
+          setHistory({ taskId: task.id })
+          return
+        }
         if (e.key === 'r' && task) {
           e.preventDefault()
           void prepareRun(task.id)
@@ -344,10 +368,14 @@ export function FileTaskDialog({ onDone, onCompleteTask, onSaveTask, onRunTask }
         }
       }
     },
-    [completeTask, detailTask, detailTaskId, editor, filteredTasks, openEditor, pageSize, prepareRun, releasable, releaseClaim, run, searching, selectedIndex, selectedTask],
+    [attemptIndex, attempts, completeTask, detailTask, detailTaskId, editor, filteredTasks, history, openEditor, pageSize, prepareRun, releasable, releaseClaim, run, searching, selectedIndex, selectedTask],
   )
 
   const handleCancel = useCallback(() => {
+    if (history) {
+      setHistory(undefined)
+      return
+    }
     if (run) {
       setRun(undefined)
       return
@@ -357,7 +385,7 @@ export function FileTaskDialog({ onDone, onCompleteTask, onSaveTask, onRunTask }
       return
     }
     onDone('File task list dismissed', { display: 'system' })
-  }, [detailTaskId, onDone, run])
+  }, [detailTaskId, history, onDone, run])
 
   // Render filter tab bar
   const filterTabs = (
@@ -386,6 +414,7 @@ export function FileTaskDialog({ onDone, onCompleteTask, onSaveTask, onRunTask }
     <KeyboardShortcutHint key="add" shortcut="a" action="add" />,
     <KeyboardShortcutHint key="edit" shortcut="e" action="edit" />,
     <KeyboardShortcutHint key="run" shortcut="r" action="run" />,
+    <KeyboardShortcutHint key="history" shortcut="h" action="runs" />,
     <KeyboardShortcutHint key="esc" shortcut="Esc" action="close" />,
   ]
 
@@ -399,8 +428,15 @@ export function FileTaskDialog({ onDone, onCompleteTask, onSaveTask, onRunTask }
     if (run) {
       return <Byline><KeyboardShortcutHint shortcut="Enter" action="run" /><KeyboardShortcutHint shortcut="Esc" action="cancel" /></Byline>
     }
+    if (history) {
+      return <Byline>
+        {attempts.length > 1 && <KeyboardShortcutHint shortcut="↓/↑" action="older/newer" />}
+        <KeyboardShortcutHint shortcut="Esc" action="back" />
+      </Byline>
+    }
     if (detailTaskId !== undefined) {
       return <Byline>
+        {detailTask && <KeyboardShortcutHint shortcut="h" action="runs" />}
         {detailTask?.status === 'pending' && !detailTask.owner && <KeyboardShortcutHint shortcut="r" action="run" />}
         {releasable && <KeyboardShortcutHint shortcut="u" action="release finished run" />}
         <KeyboardShortcutHint shortcut="Esc" action="back" />
@@ -409,7 +445,7 @@ export function FileTaskDialog({ onDone, onCompleteTask, onSaveTask, onRunTask }
     if (columns <= 80) {
       return (
         <Box flexDirection="column">
-          <Text dimColor>↑/↓ select · ←/→ filter · Enter view</Text>
+          <Text dimColor>↑/↓ select · ←/→ filter · Enter view · h runs</Text>
           <Text dimColor>/ search · a add · e edit · r run · x complete · Esc close</Text>
         </Box>
       )
@@ -420,8 +456,8 @@ export function FileTaskDialog({ onDone, onCompleteTask, onSaveTask, onRunTask }
   return (
     <Box flexDirection="column" tabIndex={0} autoFocus onKeyDown={handleKeyDown}>
       <Dialog
-        title="File tasks"
-        subtitle={editor || run ? undefined : filterTabs}
+        title={history ? 'Run history' : 'File tasks'}
+        subtitle={editor || run || history ? undefined : filterTabs}
         onCancel={handleCancel}
         isCancelActive={!searching && !editor}
         hideInputGuide={!!editor}
@@ -449,6 +485,14 @@ export function FileTaskDialog({ onDone, onCompleteTask, onSaveTask, onRunTask }
             {run.task.description && <Text dimColor>{run.task.description.split('\n').slice(0, Math.max(1, rows - 10)).join('\n')}</Text>}
             <Text>Uses this session’s tools and permission mode. Mark complete after verification.</Text>
           </Box>
+        ) : history ? (
+          historyTask ? <TaskRunHistory
+            task={historyTask}
+            attempt={attempts[attemptIndex]}
+            index={attemptIndex}
+            total={attempts.length}
+            unavailable={!executions}
+          /> : <Text dimColor>Task #{history.taskId} is no longer available.</Text>
         ) : detailTaskId !== undefined ? (
           detailTask && Array.isArray(tasks)
             ? <TaskDetail task={detailTask} allTasks={tasks} execution={lastExecution} executionUnavailable={!executions} />

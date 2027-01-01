@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { getSessionId } from '../../src/bootstrap/index.js'
 import {
   claimInteractiveTask,
   createTask,
@@ -12,6 +13,7 @@ import {
   TaskEditConflictError,
   updateTask,
 } from '../../src/kernel/utils/tasks.js'
+import { listInteractiveTaskTurns, resolveTaskTurnConclusion, startTaskTurn } from '../../src/tui/utils/taskTurns.js'
 
 test('TUI edit keeps its original task list and rejects a changed revision or text', async () => {
   const configDir = await mkdtemp(join(tmpdir(), 'atlas-tui-task-edit-'))
@@ -83,6 +85,48 @@ test('task execution claims once and late settlement cannot release the next own
   } finally {
     if (previousConfigDir === undefined) delete process.env.ATLAS_CONFIG_DIR
     else process.env.ATLAS_CONFIG_DIR = previousConfigDir
+    await rm(configDir, { recursive: true, force: true })
+  }
+})
+
+test('a successful retry preserves the earlier failed run and leaves task completion to the user', async () => {
+  const configDir = await mkdtemp(join(tmpdir(), 'atlas-tui-run-history-'))
+  const previousConfigDir = process.env.ATLAS_CONFIG_DIR
+  const previousList = process.env.ATLAS_TASK_LIST_ID
+  const listId = 'run-history'
+  process.env.ATLAS_CONFIG_DIR = configDir
+  process.env.ATLAS_TASK_LIST_ID = listId
+  try {
+    const subject = 'Run checks'
+    const description = ''
+    const taskId = await createTask(listId, { subject, description, status: 'pending', blocks: [], blockedBy: [] })
+    const session = { cwd: await realpath(process.cwd()), sessionId: getSessionId(), listId }
+    async function start() {
+      return startTaskTurn({
+        ...session, taskId, subject, description,
+        revision: await readTaskListRevision(listId),
+      })
+    }
+
+    const first = await start()
+    const failure = resolveTaskTurnConclusion(undefined, false, true)
+    await first.finish(failure.outcome, failure.failureReason)
+    const [firstRecord] = await listInteractiveTaskTurns(listId)
+    expect(firstRecord).toMatchObject({ taskId, status: 'failed', interactive: { outcome: 'failed', failureReason: 'turn_error' } })
+
+    const second = await start()
+    await second.finish('completed')
+    const history = await listInteractiveTaskTurns(listId)
+    expect(history).toHaveLength(2)
+    expect(history.find(record => record.executionId === firstRecord!.executionId)).toEqual(firstRecord)
+    expect(history.find(record => record.executionId !== firstRecord!.executionId)).toMatchObject({ taskId, status: 'completed', interactive: { outcome: 'completed' } })
+    expect(await getTask(listId, taskId)).toMatchObject({ status: 'pending' })
+    expect((await getTask(listId, taskId))?.owner).toBeUndefined()
+  } finally {
+    if (previousConfigDir === undefined) delete process.env.ATLAS_CONFIG_DIR
+    else process.env.ATLAS_CONFIG_DIR = previousConfigDir
+    if (previousList === undefined) delete process.env.ATLAS_TASK_LIST_ID
+    else process.env.ATLAS_TASK_LIST_ID = previousList
     await rm(configDir, { recursive: true, force: true })
   }
 })

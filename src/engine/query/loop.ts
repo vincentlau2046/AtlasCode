@@ -85,6 +85,7 @@ import {
 } from '../pipeline/repeatToolReminder'
 import type { McpToolBackgroundedInfo } from '../pipeline/mcpAutoBackground'
 import type { ToolHeartbeatInfo } from '../pipeline/toolHeartbeat'
+import type { ToolActivityObserver } from '../ports/toolActivity'
 import {
   autoCompactIfNeeded,
   buildPostCompactMessages,
@@ -230,6 +231,9 @@ export type AgentLoopEvent =
 export interface AgentLoopDeps {
   modelProvider: ModelProvider
   role: ModelRole
+  observeToolActivity?: ToolActivityObserver
+  /** Observe a main-round model request attempt without enabling stream events. */
+  onModelRequest?: () => void
   /**
    * W3-3b（§8.74.15）：会话级主模型 pin（getRoleModels(role, sessionModel)
    * 池头语义——会话主模型优先，失败回落角色池；未注入 = 角色池原行为
@@ -245,6 +249,8 @@ export interface AgentLoopDeps {
    * 适配层注入；headless print.ts 不注入 = 现状零变化。
    */
   emit?: (event: AgentLoopEvent) => void
+  /** End the turn on an incomplete provider stream before executing tools. */
+  requireStreamStop?: boolean
   /**
    * 0.1.93b RF-T2（f4 §11 批复 2026-11-09 + §12 修形批复 @98c7e34d）：轮末
    * awaited 钩子——round_end emit 之后、下轮 round_start 之前逐轮 await。
@@ -552,6 +558,7 @@ export async function queryOneRound(
     onStreamDelta: deps.emit
       ? (delta: StreamDelta) => deps.emit!({ type: 'stream_delta', delta })
       : undefined,
+    requireStreamStop: deps.requireStreamStop,
   }
   // loop-robustness 缺口②（#262）：回合级有界恢复——provider 内部 3 次重试预算
   // 耗尽仍抛「可重试模型错误」（5xx 风暴 / 网关持续抖动）→ withTurnRecovery 有界
@@ -561,6 +568,7 @@ export async function queryOneRound(
   let sentWithSteer = false
   const chat = () => {
     sentWithSteer = steer !== undefined && steer.isCurrent() && !deps.signal?.aborted
+    if (!deps.signal?.aborted) deps.onModelRequest?.()
     return deps.modelProvider.chat(sentWithSteer
       ? { ...chatArgs, messages: [...messages, ...steer!.messages] }
       : chatArgs)
@@ -590,20 +598,34 @@ export async function queryOneRound(
     })
   }
   // 首次空响应再试 1 次（瞬时 0/0 恢复面；signal aborted 即止，不追加挂起调用）。
-  if (isEmptyContent(assistantContent) && !deps.signal?.aborted) {
+  if (isEmptyContent(assistantContent) && !deps.signal?.aborted &&
+      !(deps.requireStreamStop && resp.message.stop_reason === 'interrupted')) {
     // 空内容重发同样走回合级恢复（同一 5xx 故障类；首发已成功仅内容为空，
     // 本次重发若撞网关抖动仍受 withTurnRecovery 兜底）。
     const retried = await withTurnRecovery(chat, {
       signal: deps.signal,
     })
     const retriedContent: unknown[] = retried.message.content ?? []
-    if (!isEmptyContent(retriedContent)) {
+    if (!isEmptyContent(retriedContent) ||
+        (deps.requireStreamStop && retried.message.stop_reason === 'interrupted')) {
       resp = retried
       assistantContent = retriedContent
     }
   }
+  if (deps.requireStreamStop && (resp.message.stop_reason === 'interrupted' || deps.signal?.aborted)) {
+    // Preserve the public partial response for recovery without persisting
+    // incomplete tool calls that the next request could treat as pending.
+    resp.message = {
+      ...resp.message,
+      stop_reason: 'interrupted',
+      content: resp.message.content.filter(block =>
+        block?.type === 'text' && block.text !== PROVIDER_EMPTY_CONTENT_PLACEHOLDER),
+    }
+    assistantContent = resp.message.content
+  }
   const empty = isEmptyContent(assistantContent)
-  const appliedSteer = steer && sentWithSteer && !empty && !deps.signal?.aborted
+  const appliedSteer = steer && sentWithSteer && !empty && !deps.signal?.aborted &&
+    !(deps.requireStreamStop && resp.message.stop_reason === 'interrupted')
   if (appliedSteer) steer.applied()
   const confirmedInput = appliedSteer ? [...messages, ...steer.messages] : messages
   const assistantMsg: AssistantMessage = {
@@ -624,6 +646,7 @@ export async function queryOneRound(
   const outcomes = await runToolBatch(toolUses, assistantMsg, {
     tools,
     signal: deps.signal,
+    observeToolActivity: deps.observeToolActivity,
     // E-4 S-4d：权限门透传（queryOneRound→runToolBatch 唯一点；F1 已落 S-E1
     // （§8.52 A2）：子代理面经 runAgent checkPermission 透传同门执行）
     checkPermission: deps.checkPermission,
@@ -1115,6 +1138,10 @@ export async function queryAgentLoop(
       // ——「SDK 事件先于后续消息上流」既有语义保持。拒绝沿 await 传播
       // （fail-visible，禁吞）。未注入 = await undefined 零开销恒等锚。
       await deps.afterRound?.()
+      if (deps.requireStreamStop) {
+        deps.signal?.throwIfAborted()
+        if (lastRound.stopReason === 'interrupted') throw new Error('model_stream_interrupted')
+      }
       break
     }
     if (lastRound.deferred) {

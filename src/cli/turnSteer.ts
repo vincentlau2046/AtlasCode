@@ -170,6 +170,9 @@ export class TurnSteerInput {
   private ended = false
   private listening = false
   private receive?: (value: Record<string, unknown>) => void
+  private onSourceClosed?: () => void
+
+  constructor(private readonly closeOnOversizedFrame = false) {}
 
   get closed(): boolean { return this.ended }
 
@@ -193,19 +196,25 @@ export class TurnSteerInput {
     }
   }
 
-  start(receive: (value: Record<string, unknown>) => void): void {
+  start(receive: (value: Record<string, unknown>) => void, onSourceClosed?: () => void): void {
     if (this.ended || this.listening) return
+    this.onSourceClosed = onSourceClosed
     const stdin = process.stdin
     if (stdin.readableEnded || stdin.destroyed) {
-      this.close()
+      this.sourceClosed()
       return
     }
     this.receive = receive
     this.listening = true
-    stdin.on('end', this.close)
-    stdin.on('close', this.close)
-    stdin.on('error', this.close)
+    stdin.on('end', this.sourceClosed)
+    stdin.on('close', this.sourceClosed)
+    stdin.on('error', this.sourceClosed)
     stdin.on('data', this.onData)
+  }
+
+  private readonly sourceClosed = (): void => {
+    this.close()
+    this.onSourceClosed?.()
   }
 
   readonly close = (): void => {
@@ -215,9 +224,9 @@ export class TurnSteerInput {
       const stdin = process.stdin
       stdin.pause()
       stdin.off('data', this.onData)
-      stdin.off('end', this.close)
-      stdin.off('close', this.close)
-      stdin.off('error', this.close)
+      stdin.off('end', this.sourceClosed)
+      stdin.off('close', this.sourceClosed)
+      stdin.off('error', this.sourceClosed)
       process.stdout.off('drain', this.resumeInput)
     }
     for (const view of this.views) {
@@ -242,6 +251,12 @@ export class TurnSteerInput {
       const end = newline < 0 ? bytes.length : newline
       if (!this.oversized) {
         if (this.frameSize + end - offset > this.frame.length) {
+          if (this.closeOnOversizedFrame) {
+            process.stderr.write('[control-input] oversized stdin frame closed\n')
+            this.cancel()
+            this.onSourceClosed?.()
+            return
+          }
           this.oversized = true
         } else {
           bytes.copy(this.frame, this.frameSize, offset, end)
@@ -253,6 +268,7 @@ export class TurnSteerInput {
         process.stderr.write('[turn-steer] oversized stdin frame ignored\n')
       } else {
         this.route(this.frame.toString('utf8', 0, this.frameSize))
+        if (this.ended) return
       }
       this.oversized = false
       this.frameSize = 0
@@ -269,7 +285,7 @@ export class TurnSteerInput {
     try { parsed = JSON.parse(line) } catch { return }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return
     const value = parsed as Record<string, unknown>
-    if (value.type === 'turn_steer') {
+    if (value.type === 'turn_steer' || value.type === 'turn_cancel_request' || value.type === 'direct_agent_control') {
       this.receive?.(value)
       return
     }

@@ -278,6 +278,7 @@ export {
 export { LEGACY_TOOL_NAME_ALIASES } from './legacyToolNameAliases'
 export {
   AgentTool,
+  describeDirectBackgroundAgent,
   runAgent,
   runAsyncAgentLifecycle,
   wrapPermissionGateForBackground,

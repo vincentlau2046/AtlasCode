@@ -62,5 +62,6 @@ export type BashToolUseContext = {
   getAppState(): { toolPermissionContext: ToolPermissionContext }
   abortController: { signal: AbortSignal }
   signal?: AbortSignal
+  onUnverifiedBashCleanup?: () => void
   options: { isNonInteractiveSession: boolean; cwd?: string }
 }

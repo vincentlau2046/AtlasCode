@@ -53,6 +53,34 @@ export function renderableSearchText(msg: RenderableMessage): string {
   return result
 }
 
+/** Match a lowercased literal against visible text and return its original snippet. */
+export function renderableSearchSnippet(
+  msg: RenderableMessage,
+  lowercaseNeedle: string,
+): string | undefined {
+  const text = computeSearchText(msg)
+  const folded = text.toLowerCase()
+  let start = folded.indexOf(lowercaseNeedle)
+  if (start === -1) return undefined
+
+  if (folded.length !== text.length) {
+    // Whole-string lowercasing above preserves contextual mappings such as final
+    // sigma. Here only widths matter. A hit inside an expansion belongs to its
+    // source character (for example, the combining dot produced by İ).
+    let remaining = start
+    start = 0
+    for (const codePoint of text) {
+      const width = codePoint.toLowerCase().length
+      if (remaining < width) break
+      remaining -= width
+      start += codePoint.length
+    }
+  }
+
+  // 512 code points need at most 1024 UTF-16 units. Bound the conversion first.
+  return Array.from(text.slice(start, start + 1024)).slice(0, 512).join('')
+}
+
 function computeSearchText(msg: RenderableMessage): string {
   let raw = ''
   switch (msg.type) {

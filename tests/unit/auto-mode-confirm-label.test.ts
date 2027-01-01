@@ -36,6 +36,17 @@ describe('A3 automode option label — shell builders', () => {
     expect(options.some(o => o.label === 'Auto mode')).toBe(false);
   });
 
+  test('bash: the fullscreen description fits without changing approval choices', () => {
+    const options = bashToolUseOptions({
+      onRejectFeedbackChange: noop,
+      onAcceptFeedbackChange: noop,
+      showAutoModeOption: true,
+      compactDescription: true
+    });
+    expect(options.map(option => option.value)).toEqual(['yes', 'yes-auto-mode', 'no']);
+    expect(options[1]?.description).toBe('Switches this session and rechecks the request');
+  });
+
   test('powershell: showAutoModeOption=true 输出 Enable automode（value yes-auto-mode）', () => {
     const options = powershellToolUseOptions({
       onRejectFeedbackChange: noop,

@@ -11,6 +11,7 @@ const reviewRequestSchema = z.strictObject({
     !/[:\\\p{Cc}]/u.test(path) && path.split('/').every(part => part && part !== '.' && part !== '..'),
   ),
   expected_sha256: z.string().regex(/^[a-fA-F0-9]{64}$/).transform(hash => hash.toLowerCase()),
+  user_message_id_version: z.literal(1).optional(),
 })
 
 export type ReviewRequest = z.infer<typeof reviewRequestSchema>

@@ -60,6 +60,7 @@ import type { PromptInputMode, QueuedCommand, VimMode } from '../types/textInput
 import { MessageSelector, selectableUserMessagesFilter, messagesAfterAreOnlySynthetic } from '../components/MessageSelector.js';
 import { useIdeLogging } from '../hooks/useIdeLogging.js';
 import { PermissionRequest, type ToolUseConfirm } from '../components/permissions/PermissionRequest.js';
+import { PermissionReviewContext } from '../components/permissions/PermissionReviewContext.js';
 import { ElicitationDialog } from '../components/mcp/ElicitationDialog.js';
 import { PromptDialog } from '../components/hooks/PromptDialog.js';
 import type { PromptRequest, PromptResponse } from '../types/hooks.js';
@@ -160,7 +161,7 @@ import { useMailboxBridge } from '../hooks/useMailboxBridge.js';
 import { queryCheckpoint, logQueryProfileReport } from '../utils/queryProfiler.js';
 import type { Message as MessageType, UserMessage, ProgressMessage, HookResultMessage, PartialCompactDirection } from '../../kernel/types/message.js';
 import { queryEngineLoopStream, type AgentLoopResult, type EngineLoopStreamEvent } from 'src/tui/loopEvents';
-import { startTaskTurn, type TaskTurnRequest } from '../utils/taskTurns.js';
+import { resolveTaskTurnConclusion, startTaskTurn, type TaskTurnRequest } from '../utils/taskTurns.js';
 import { buildReplLoopParams } from 'src/tui/replLoopDeps';
 import type { McpToolBackgroundedInfo } from 'src/tui/loopEvents';
 import { mergeClients, useMergedClients } from '../hooks/useMergedClients.js';
@@ -880,6 +881,16 @@ export function REPL({
   // Ref to the fullscreen layout's scroll box for keyboard scrolling.
   // Null when fullscreen mode is disabled (ref never attached).
   const scrollRef = useRef<ScrollBoxHandle>(null);
+  const permissionReviewRef = useRef<ScrollBoxHandle>(null);
+  const [compactPermissionReviewActive, setCompactReviewActive] = useState(false);
+  const permissionReview = useMemo(() => ({
+    scrollRef: permissionReviewRef,
+    reveal: () => scrollRef.current?.scrollToBottom(),
+    setCompactReviewActive,
+  }), []);
+  const keybindingScrollRef = useMemo(() => ({
+    get current() { return permissionReviewRef.current ?? scrollRef.current; },
+  }), []);
   // Separate ref for the modal slot's inner ScrollBox — passed through
   // FullscreenLayout → ModalContext so Tabs can attach it to its own
   // ScrollBox for tall content (e.g. /status's MCP-server list). NOT
@@ -2764,6 +2775,7 @@ export function REPL({
     }
     let taskExecution: Awaited<ReturnType<typeof startTaskTurn>> | undefined;
     let loopResult: AgentLoopResult | undefined;
+    let taskTurnErrored = false;
     try {
       // isLoading is derived from queryGuard — tryStart() above already
       // transitioned dispatching→running, so no setter call needed here.
@@ -2833,6 +2845,7 @@ export function REPL({
       loopResult = await onQueryImpl(latestMessages, newMessages, abortController, shouldQuery, additionalAllowedTools, mainLoopModelParam, thisGeneration, effort);
     } catch (error) {
       if (queryGuard.generation !== thisGeneration || isUserCancellationError(abortController.signal, error)) return;
+      taskTurnErrored = taskExecution !== undefined;
       // R1（P0 静默终止，异常面）：turn 异常原为 unhandled rejection（原 try/finally
       // 无 catch）→ 用户只见 spinner 停、无错误行、无落盘 = 主诉「无响应」。出用户
       // 可见错误行 + logError 留痕；finally 仍跑清理（resetLoadingState / onTurnComplete）。
@@ -2848,11 +2861,9 @@ export function REPL({
     } finally {
       if (taskExecution) {
         const { task } = taskExecution;
-        const outcome = abortController.signal.aborted ? 'interrupted'
-          : loopResult?.terminated && !loopResult.emptyTerminated && !loopResult.deferred ? 'completed'
-            : 'failed';
+        const { outcome, failureReason } = resolveTaskTurnConclusion(loopResult, abortController.signal.aborted, taskTurnErrored);
         try {
-          await taskExecution.finish(outcome);
+          await taskExecution.finish(outcome, failureReason);
           const result = outcome === 'completed' ? 'run finished. Verify it in /tasklist.' : `run ${outcome}. See /tasklist.`;
           if (taskTurn?.sessionId === getSessionId()) {
             setMessages(prev => [...prev, {
@@ -4411,7 +4422,7 @@ export function REPL({
   // agent — displayedMessages is a different array there, and onAgentSubmit
   // doesn't use the placeholder anyway.
   const placeholderText = userInputOnProcessing && !viewedAgentTask && displayedMessages.length <= userInputBaselineRef.current ? userInputOnProcessing : undefined;
-  const toolPermissionOverlay = focusedInputDialog === 'tool-permission' ? <PermissionRequest key={toolUseConfirmQueue[0]?.toolUseID} onDone={() => setToolUseConfirmQueue(([_, ...tail]) => tail)} onReject={handleQueuedCommandOnCancel} toolUseConfirm={toolUseConfirmQueue[0]!} toolUseContext={getToolUseContext(messages, messages, abortController ?? createAbortController(), mainLoopModel)} verbose={verbose} workerBadge={toolUseConfirmQueue[0]?.workerBadge} setStickyFooter={isFullscreenEnvEnabled() ? setPermissionStickyFooter : undefined} /> : null;
+  const toolPermissionOverlay = focusedInputDialog === 'tool-permission' ? <PermissionReviewContext value={isFullscreenEnvEnabled() ? permissionReview : null}><PermissionRequest key={toolUseConfirmQueue[0]?.toolUseID} onDone={() => setToolUseConfirmQueue(([_, ...tail]) => tail)} onReject={handleQueuedCommandOnCancel} toolUseConfirm={toolUseConfirmQueue[0]!} toolUseContext={getToolUseContext(messages, messages, abortController ?? createAbortController(), mainLoopModel)} verbose={verbose} workerBadge={toolUseConfirmQueue[0]?.workerBadge} setStickyFooter={isFullscreenEnvEnabled() ? setPermissionStickyFooter : undefined} /></PermissionReviewContext> : null;
 
   // In fullscreen, ALL local-jsx slash commands float in the modal slot —
   // FullscreenLayout wraps them in an absolute-positioned bottom-anchored
@@ -4449,11 +4460,11 @@ export function REPL({
           ctrl+c-with-selection copies instead of cancelling the active task.
           Its raw useInput handler only stops propagation when a selection
           exists — without one, ctrl+c falls through to CancelRequestHandler.
-          PgUp/PgDn/wheel always scroll the transcript behind the modal —
-          the modal's inner ScrollBox is not keyboard-driven. onScroll
+          PgUp/PgDn/wheel scroll the transcript behind a modal unless a
+          compact permission review owns its own scroll area. onScroll
           stays suppressed while a modal is showing so scroll doesn't
           stamp divider/pill state. */}
-      <ScrollKeybindingHandler scrollRef={scrollRef} isActive={isFullscreenEnvEnabled() && (centeredModal != null || !focusedInputDialog || focusedInputDialog === 'tool-permission')} onScroll={centeredModal || toolPermissionOverlay || viewedAgentTask ? undefined : composedOnScroll} />
+      <ScrollKeybindingHandler scrollRef={keybindingScrollRef} isActive={isFullscreenEnvEnabled() && (centeredModal != null || !focusedInputDialog || focusedInputDialog === 'tool-permission')} onScroll={centeredModal || toolPermissionOverlay || viewedAgentTask ? undefined : composedOnScroll} />
       {feature('MESSAGE_ACTIONS') && isFullscreenEnvEnabled() && !disableMessageActions ? <MessageActionsKeybindings handlers={messageActionHandlers} isActive={cursor !== null} /> : null}
       <CancelRequestHandler {...cancelRequestProps} />
       <MCPConnectionManager key={remountKey} dynamicMcpConfig={dynamicMcpConfig} isStrictMcpConfig={strictMcpConfig}>
@@ -4494,7 +4505,7 @@ export function REPL({
                 {toolJSX?.isLocalJSXCommand && toolJSX.isImmediate && !toolJsxCentered && <Box flexDirection="column" width="100%">
                       {toolJSX.jsx}
                     </Box>}
-                {!showSpinner && !toolJSX?.isLocalJSXCommand && showExpandedTodos && tasksV2 && tasksV2.length > 0 && <Box width="100%" flexDirection="column">
+                {!compactPermissionReviewActive && !showSpinner && !toolJSX?.isLocalJSXCommand && showExpandedTodos && tasksV2 && tasksV2.length > 0 && <Box width="100%" flexDirection="column">
                       <TaskListV2 tasks={tasksV2} isStandalone={true} />
                     </Box>}
                 {focusedInputDialog === 'sandbox-permission' && <SandboxPermissionRequest key={sandboxPermissionRequestQueue[0]!.hostPattern.host} hostPattern={sandboxPermissionRequestQueue[0]!.hostPattern} onUserResponse={(response: {

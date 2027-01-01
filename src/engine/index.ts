@@ -78,6 +78,8 @@ export {
   type McpToolBackgroundedInfo,
 } from './pipeline'
 export { EngineState, type StateUpdater } from './state'
+export type { ToolActivityObserver, ToolActivityTerminal } from './ports/toolActivity'
+export { getToolActivityCategory, type ToolActivityCategory } from './tools/toolActivityTools'
 export {
   createMcpTools,
   findMcpServerConnection,
@@ -152,6 +154,7 @@ export type {
   McpToolDescriptor,
   MCPServerConnection,
 } from './ports/mcpClient'
+export type { DirectAgentControlPort, DirectAgentOutcome } from './ports/directAgentControl'
 // M3-S1（D-3 Ascend 独立实施波）：domain-mount 四元挂载 port（charter Port 3，
 // PRT-1 承重）— DomainPackage 类型 + registerDomainMount/getDomainMount holder
 export {
@@ -162,6 +165,7 @@ export {
 } from './ports/domainMount'
 export {
   AgentTool,
+  describeDirectBackgroundAgent,
   runAgent,
   runAsyncAgentLifecycle,
   wrapPermissionGateForBackground,

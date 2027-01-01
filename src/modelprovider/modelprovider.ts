@@ -491,6 +491,7 @@ export interface ModelProvider {
     // delta 类事件，返回完整 assistant message = Promise 契约不变）；未传 =
     // 非流式路径零行为（headless / 测试 fixture / 非 TUI 调用方恒等锚）。
     onStreamDelta?: (delta: StreamDelta) => void
+    requireStreamStop?: boolean
   }): Promise<{
     type: 'assistant'
     uuid: string
@@ -626,6 +627,7 @@ export class OpenAIProvider implements ModelProvider {
     // 推理前逐候选检查（工单 §3 modelprovider 行）。
     modelPolicyGate?: ModelPolicyGate
     onStreamDelta?: (delta: StreamDelta) => void
+    requireStreamStop?: boolean
   }) {
     // 0.1.70 G-1：onStreamDelta 传入面 = 流式路径（per-token delta 转发，
     // 复用 streamOneAttempt 单一事实源）；未传面 = 下方非流式路径原样
@@ -806,6 +808,7 @@ export class OpenAIProvider implements ModelProvider {
     // 推理前逐候选检查（工单 §3 modelprovider 行）。
     modelPolicyGate?: ModelPolicyGate
     onStreamDelta?: (delta: StreamDelta) => void
+    requireStreamStop?: boolean
   }) {
     const refs = getRoleModels(args.role, args.sessionModel, args.fallbackModel)
     if (refs.length === 0) {
@@ -882,6 +885,7 @@ export class OpenAIProvider implements ModelProvider {
             args.signal,
             attempt,
             this.maxRetriesPerModel,
+            args.requireStreamStop,
           )) {
             const t = (ev as { type?: string }).type
             // 0.1.70 G-1 定项②：逐 delta 同步回调（yield 点内调用不阻塞流；
@@ -1025,6 +1029,7 @@ export class OpenAIProvider implements ModelProvider {
     signal?: AbortSignal,
     attempt = 0,
     totalRetries = 3,
+    requireStreamStop = false,
   ): AsyncGenerator<StreamEvent | Record<string, unknown>, StreamAttemptOutcome> {
     const stopWait = startLlmWaitHeartbeat(entry.modelId, attempt, totalRetries)
     let stream: any
@@ -1107,6 +1112,10 @@ export class OpenAIProvider implements ModelProvider {
       streamError = err
     }
 
+    if (requireStreamStop && (finishReason === null || signal?.aborted ||
+        (toolCalls.size > 0 && (finishReason === 'length' || finishReason === 'content_filter')))) {
+      streamError ??= new Error('model_stream_interrupted')
+    }
     if (streamError !== null) {
       // 0.1.58 C4-1（CC 2.1.199）：流中途错误（5xx / 断流）→ 已产出内容时保留
       // partial 为 assistant 轮次内容（interrupted 语义标记——模型可见上下文不丢

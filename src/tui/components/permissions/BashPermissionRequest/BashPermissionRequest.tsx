@@ -1,8 +1,10 @@
 import { c as _c } from "react/compiler-runtime";
 import { feature } from 'src/shared';
 import figures from 'figures';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useTerminalSize } from '../../../hooks/useTerminalSize.js';
 import { Box, Text, useTheme } from '../../../ink.js';
+import ScrollBox from '../../../ink/components/ScrollBox.js';
 import { useKeybinding } from '../../../keybindings/useKeybinding.js';
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../../services/analytics/growthbook.js';
 import { useAppState, useSetAppState } from '../../../state/AppState.js';
@@ -26,6 +28,7 @@ import { PermissionDecisionDebugInfo } from '../PermissionDecisionDebugInfo.js';
 import { PermissionDialog } from '../PermissionDialog.js';
 import { PermissionExplainerContent, usePermissionExplainerUI } from '../PermissionExplanation.js';
 import type { PermissionRequestProps } from '../PermissionRequest.js';
+import { PermissionReviewContext } from '../PermissionReviewContext.js';
 import { PermissionRuleExplanation } from '../PermissionRuleExplanation.js';
 import { verdictLine } from '../permissionVerdict.js';
 import { setUserApproval } from '../../../utils/userApprovals.js';
@@ -150,6 +153,20 @@ function BashPermissionRequestInner({
   description?: string;
 }): React.ReactNode {
   const [theme] = useTheme();
+  const { rows, columns } = useTerminalSize();
+  const review = useContext(PermissionReviewContext);
+  // Keep the approval choices on screen when the transcript cannot fit the review.
+  const compactReview = rows < 22 ? review : null;
+  useLayoutEffect(() => {
+    if (!compactReview) return;
+    compactReview.setCompactReviewActive(true);
+    return () => compactReview.setCompactReviewActive(false);
+  }, [compactReview]);
+  useLayoutEffect(() => {
+    if (!compactReview) return;
+    compactReview.reveal();
+    compactReview.scrollRef.current?.scrollTo(0);
+  }, [compactReview, rows, columns]);
   const toolPermissionContext = useAppState(s => s.toolPermissionContext);
   // 2026-10-04 issule 工单 Task A2：auto mode 第 4 选项发布切模用
   const setAppState = useSetAppState();
@@ -312,8 +329,9 @@ function BashPermissionRequestInner({
     editablePrefix,
     onEditablePrefixChange,
     // 2026-10-04 issule 工单 Task A2：第 4 选项 = auto mode
-    showAutoModeOption: isAutoModeOptionVisible(toolPermissionContext)
-  }), [toolUseConfirm, classifierDescription, initialClassifierDescriptionEmpty, existingAllowDescriptions, yesInputMode, noInputMode, editablePrefix, onEditablePrefixChange, toolPermissionContext]);
+    showAutoModeOption: isAutoModeOptionVisible(toolPermissionContext),
+    compactDescription: review !== null
+  }), [toolUseConfirm, classifierDescription, initialClassifierDescriptionEmpty, existingAllowDescriptions, yesInputMode, noInputMode, editablePrefix, onEditablePrefixChange, toolPermissionContext, review]);
 
   // Toggle permission debug info with keybinding
   const handleToggleDebug = useCallback(() => {
@@ -436,8 +454,7 @@ function BashPermissionRequestInner({
             {'"'}
           </Text>}
       </Text> : toolUseConfirm.classifierCheckInProgress ? <ClassifierCheckingSubtitle /> : classifierWasChecking ? <Text dimColor>Requires manual approval</Text> : undefined : undefined;
-  return <PermissionDialog workerBadge={workerBadge} title={sandboxingEnabled_0 && !isSandboxed_0 ? 'Bash command (unsandboxed)' : 'Bash command'} subtitle={classifierSubtitle}>
-      <Box flexDirection="column" paddingX={2} paddingY={1}>
+  const commandPreview = <>
         <Text dimColor={explainerState.visible}>
           {BashTool.renderToolUseMessage({
           command,
@@ -449,16 +466,25 @@ function BashPermissionRequestInner({
         )}
         </Text>
         <PermissionExplainerContent visible={explainerState.visible} promise={explainerState.promise} />
-      </Box>
+      </>;
+  const permissionDetails = <>
+      {verdictLineText !== null && <Text dimColor>{verdictLineText}</Text>}
+      <PermissionRuleExplanation permissionResult={toolUseConfirm.permissionResult} toolType="command" />
+    </>;
+  return <PermissionDialog workerBadge={workerBadge} title={sandboxingEnabled_0 && !isSandboxed_0 ? 'Bash command (unsandboxed)' : 'Bash command'} subtitle={classifierSubtitle} viewportHeight={compactReview ? Math.max(1, rows - 1) : undefined}>
+      {compactReview ? <ScrollBox ref={compactReview.scrollRef} flexDirection="column" flexGrow={1} flexShrink={1} minHeight={1}>
+          {commandPreview}
+          {showPermissionDebug ? <PermissionDecisionDebugInfo permissionResult={toolUseConfirm.permissionResult} toolName="Bash" /> : permissionDetails}
+        </ScrollBox> : <Box flexDirection="column" paddingX={2} paddingY={1}>{commandPreview}</Box>}
       {showPermissionDebug ? <>
-          <PermissionDecisionDebugInfo permissionResult={toolUseConfirm.permissionResult} toolName="Bash" />
-          {toolUseContext.options.debug && <Box justifyContent="flex-end" marginTop={1}>
+          {!compactReview && <PermissionDecisionDebugInfo permissionResult={toolUseConfirm.permissionResult} toolName="Bash" />}
+          {compactReview && <Text dimColor>PgUp/PgDn review · Ctrl+D hide debug info</Text>}
+          {!compactReview && toolUseContext.options.debug && <Box justifyContent="flex-end" marginTop={1}>
               <Text dimColor>Ctrl-D to hide debug info</Text>
             </Box>}
         </> : <>
-          <Box flexDirection="column">
-            {verdictLineText !== null && <Text dimColor>{verdictLineText}</Text>}
-            <PermissionRuleExplanation permissionResult={toolUseConfirm.permissionResult} toolType="command" />
+          <Box flexDirection="column" flexShrink={compactReview ? 0 : undefined}>
+            {!compactReview && permissionDetails}
             {destructiveWarning_0 && <Box marginBottom={1}>
                 <Text color="warning" dimColor={feature('BASH_CLASSIFIER') ? toolUseConfirm.classifierAutoApproved : false}>
                   {destructiveWarning_0}
@@ -473,13 +499,13 @@ function BashPermissionRequestInner({
         }} onCancel={() => setShowAutoModeConfirm(false)} /> : <Select options={feature('BASH_CLASSIFIER') ? toolUseConfirm.classifierAutoApproved ? options.map(o => ({
           ...o,
           disabled: true
-        })) : options : options} isDisabled={feature('BASH_CLASSIFIER') ? toolUseConfirm.classifierAutoApproved : false} inlineDescriptions onChange={onSelect} onCancel={() => handleCancel()} onFocus={handleFocus} onInputModeToggle={handleInputModeToggle} />}
+        })) : options : options} isDisabled={feature('BASH_CLASSIFIER') ? toolUseConfirm.classifierAutoApproved : false} layout={review ? 'compact-vertical' : 'compact'} inlineDescriptions={!review} onChange={onSelect} onCancel={() => handleCancel()} onFocus={handleFocus} onInputModeToggle={handleInputModeToggle} />}
           </Box>
-          <Box justifyContent="space-between" marginTop={1}>
-            <Text dimColor>
-              Esc to cancel
-              {(focusedOption === 'yes' && !yesInputMode || focusedOption === 'no' && !noInputMode) && ' · Tab to amend'}
-              {explainerState.enabled && ` · ctrl+e to ${explainerState.visible ? 'hide' : 'explain'}`}
+          <Box justifyContent="space-between" marginTop={compactReview ? 0 : 1} flexShrink={0}>
+            <Text dimColor wrap={compactReview ? 'truncate-end' : 'wrap'}>
+              {compactReview ? 'PgUp/PgDn review · Esc cancel' : 'Esc to cancel'}
+              {(focusedOption === 'yes' && !yesInputMode || focusedOption === 'no' && !noInputMode) && (compactReview ? ' · Tab amend' : ' · Tab to amend')}
+              {explainerState.enabled && ` · ctrl+e ${compactReview ? '' : 'to '}${explainerState.visible ? 'hide' : 'explain'}`}
             </Text>
             {toolUseContext.options.debug && <Text dimColor>Ctrl+d to show debug info</Text>}
           </Box>

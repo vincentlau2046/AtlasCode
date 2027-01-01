@@ -79,8 +79,9 @@
  *     getRoleModel 角色映射 + getProviderContextWindow 压缩阈值面）。
  */
 import { randomUUID } from 'crypto'
-import { readFile } from 'node:fs/promises'
-import { join, resolve } from 'path'
+import type { Stats } from 'node:fs'
+import { lstat, readFile, realpath } from 'node:fs/promises'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'path'
 import { isSessionPersistenceDisabled } from '../bootstrap'
 // 0.1.120 件 2：USD 计费面首建（D1 解除）——src/cost 独立域（钉 i），
 // 模型名归一强复用 K1-B① stripProviderPrefix（在 pricing.ts 内）。
@@ -98,6 +99,8 @@ import {
   type Tools,
 } from '../shared'
 import {
+  AskUserQuestionTool,
+  BashTool,
   getBaseToolEntities,
   compactConversation,
   // 0.1.91 C-6 锁面裁定①：keepRecent 保留段定参单一事实源（TUI agentLoopDeps
@@ -108,6 +111,8 @@ import {
   // autoCompactWindow off 档位 → merged.autoCompactDisabled → enabled 门）
   getAutoCompactEnvOverrides,
   getInitialSettings,
+  getHooksConfigFromSnapshot,
+  hasPendingBackgroundAgents,
   mergeAutoCompactOverrides,
   createAgentLoopDeps,
   createAbortController,
@@ -307,8 +312,24 @@ import {
 
 import { checkWebTurnFlags, startWebTurn, type WebTurnFlags } from './webTurn'
 import { serializeTurnControl, TurnSteer, TurnSteerInput } from './turnSteer'
+import { TurnCancel } from './turnCancel'
+import { createTurnTextDelta } from './turnTextDelta'
+import { DirectAgentControl } from './directAgentControl'
+import { buildAgentApprovalPreview, readAgentApprovalWorkspace } from './agentApprovalPreview'
+import { isToolActivityScopeValid, rejectToolActivity } from './toolActivityOptions'
+import { createToolActivity, selectDirectAgentReadTools } from './toolActivity'
+import { startTurnActivityHistory } from './turnActivityHistory'
+import { isTurnActivityHistoryScopeValid, rejectTurnActivityHistory } from './turnActivityHistoryOptions'
+import { isArgvPromptScopeValid, rejectArgvPrompt } from './argvPromptOptions'
+import { reserveWebUserMessage } from './webUserMessage'
+import { isWebUserMessageScopeValid, rejectWebUserMessage, WebUserMessageError } from './webUserMessageOptions'
 
 export interface HeadlessOptions extends WebTurnFlags {
+  argvPromptVersion?: string
+  webUserMessageId?: string
+  turnActivityHistoryVersion?: string
+  directAgentControlVersion?: string
+  agentApprovalPreviewVersion?: string
   webReviewRequest?: string
   continue?: boolean
   resume?: string | boolean
@@ -759,12 +780,12 @@ async function* fromArray<T>(items: readonly T[]): AsyncGenerator<T> {
 }
 
 /** headless 用户消息构造（旧 createUserMessage 最小面：type/role/content/uuid/timestamp 不变量）。 */
-function makeUserMessage(text: string): Message {
+function makeUserMessage(text: string, uuid: string = randomUUID()): Message {
   return {
     type: 'user',
     role: 'user',
     message: { role: 'user', content: text },
-    uuid: randomUUID(),
+    uuid,
     timestamp: String(Date.now()),
   }
 }
@@ -968,7 +989,7 @@ export function handleControlRequestLocal(
  * result.result 恒 ""（-p text 面 stdout 空 / stream-json result.result 空）；
  * 双形状提取由 tests/unit/cli-headless-result-text.test.ts（H-1..H-4）锁定。
  */
-export function extractFinalAssistantText(loopResult: AgentLoopResult): string {
+export function extractFinalAssistantText(loopResult: Pick<AgentLoopResult, 'messages'>): string {
   const contentOf = (m: AgentLoopResult['messages'][number]): unknown => {
     const msg = m.message as { content?: unknown } | undefined
     return m.content !== undefined ? m.content : msg?.content
@@ -1239,13 +1260,14 @@ export async function reEvaluateDeferredToolCalls(params: {
    * options.isNonInteractiveSession））。
    */
   toolContext?: object
+  observeToolActivity?: AgentLoopDeps['observeToolActivity']
 }): Promise<{
   suspended: boolean
   deferred?: DeferredToolUsePayload
   messages: Message[]
 }> {
-  const { conversation, toolUseId, tools, toolHooks, checkPermission, signal, toolContext } =
-    params
+  const { conversation, toolUseId, tools, toolHooks, checkPermission, signal, toolContext,
+    observeToolActivity } = params
 
   let tu: ToolUseBlock | undefined
   let assistantMsg: AssistantMessage | undefined
@@ -1292,6 +1314,7 @@ export async function reEvaluateDeferredToolCalls(params: {
 
   const outcome = await executeToolUse(tu, assistantMsg, {
     tools,
+    observeToolActivity,
     hooks: toolHooks,
     checkPermission,
     // 执行 context 桥（回归修）：同常路径 runToolBatch 透传面（loop.ts L415-425
@@ -1422,10 +1445,96 @@ export function resolveHeadlessTpc(
   return createDontAskTpc()
 }
 
+function canPersistBoundUserMessage(options: HeadlessOptions): boolean {
+  return !options.disablePersistence && !isSessionPersistenceDisabled() &&
+    !isEnvTruthy(process.env.ATLAS_SKIP_PROMPT_HISTORY) &&
+    (process.env.NODE_ENV !== 'test' || isEnvTruthy(process.env.TEST_ENABLE_SESSION_PERSISTENCE)) &&
+    getSettingsWithErrors().settings.cleanupPeriodDays !== 0
+}
+
 export async function runHeadless(
   inputPrompt: string | AsyncIterable<string>,
   options: HeadlessOptions,
 ): Promise<void> {
+  if (options.turnActivityHistoryVersion !== undefined && !isTurnActivityHistoryScopeValid(inputPrompt, options)) {
+    rejectTurnActivityHistory()
+    return
+  }
+  if (options.webUserMessageId === undefined) return runHeadlessTurn(inputPrompt, options)
+  if (!isWebUserMessageScopeValid(inputPrompt, options) || !canPersistBoundUserMessage(options)) {
+    rejectWebUserMessage()
+    return
+  }
+  try {
+    checkWebTurnFlags(options, true)
+  } catch {
+    rejectWebUserMessage()
+    return
+  }
+
+  let reserved: Awaited<ReturnType<typeof reserveWebUserMessage>>
+  try {
+    reserved = await reserveWebUserMessage(options.webUserMessageId, typeof options.resume === 'string' ? options.resume : undefined)
+  } catch (error) {
+    rejectWebUserMessage(error instanceof WebUserMessageError ? error.reason : 'web_user_message_session_unavailable')
+    return
+  }
+  try {
+    await runHeadlessTurn(inputPrompt, options, reserved)
+  } catch (error) {
+    if (!(error instanceof WebUserMessageError)) throw error
+    rejectWebUserMessage(error.reason)
+  } finally {
+    await reserved.release()
+  }
+}
+
+async function runHeadlessTurn(
+  inputPrompt: string | AsyncIterable<string>,
+  options: HeadlessOptions,
+  webUserMessage?: Awaited<ReturnType<typeof reserveWebUserMessage>>,
+): Promise<void> {
+  const argvPromptEnabled = options.argvPromptVersion !== undefined
+  if (argvPromptEnabled && !isArgvPromptScopeValid(inputPrompt, options)) {
+    rejectArgvPrompt()
+    return
+  }
+  const toolActivityEnabled = options.toolActivityVersion !== undefined
+  if (toolActivityEnabled && !isToolActivityScopeValid(inputPrompt, options)) {
+    rejectToolActivity()
+    return
+  }
+  const textDeltaEnabled = options.turnTextDeltaVersion !== undefined
+  if (textDeltaEnabled && (
+    options.turnTextDeltaVersion !== '1' || options.turnRecordVersion !== '1' ||
+    typeof inputPrompt !== 'string' || !inputPrompt.trim() ||
+    options.outputFormat !== 'stream-json' || !options.verbose ||
+    options.rewindFiles !== undefined
+  )) {
+    process.stderr.write('Error: invalid_turn_text_delta_options\n')
+    process.exitCode = 2
+    return
+  }
+  const agentControlEnabled = options.directAgentControlVersion !== undefined
+  const agentApprovalEnabled = options.agentApprovalPreviewVersion !== undefined
+  if (agentApprovalEnabled && (
+    options.agentApprovalPreviewVersion !== '1' || options.directAgentControlVersion !== '1' ||
+    options.approvalChannel !== 'stream-json'
+  )) {
+    process.stderr.write('Error: invalid_agent_approval_preview_options\n')
+    process.exitCode = 2
+    return
+  }
+  if (agentControlEnabled && (
+    options.directAgentControlVersion !== '1' || options.turnRecordVersion !== '1' ||
+    typeof inputPrompt !== 'string' || !inputPrompt.trim() ||
+    options.outputFormat !== 'stream-json' || !options.verbose ||
+    options.rewindFiles !== undefined || options.webReviewRequest !== undefined
+  )) {
+    process.stderr.write('Error: invalid_direct_agent_control_options\n')
+    process.exitCode = 2
+    return
+  }
   let historyFork: Awaited<ReturnType<typeof prepareHistoryFork>> | undefined
   if (options.resumeSessionAt !== undefined) {
     if (!options.resume) {
@@ -1459,6 +1568,7 @@ export async function runHeadless(
     }
   }
   const reviewRequest = options.webReviewRequest === undefined ? undefined : parseReviewRequest(options.webReviewRequest)
+  const bindReviewUserMessage = reviewRequest?.user_message_id_version === 1
   if (options.webReviewRequest !== undefined && (
     !reviewRequest || typeof inputPrompt !== 'string' || !inputPrompt.trim() ||
     options.outputFormat !== 'stream-json' || !options.verbose || options.continue ||
@@ -1473,6 +1583,17 @@ export async function runHeadless(
   //（schema 必填；旧实 runHeadless 零计时面缺席）。函数体首执行点。
   const headlessStartedAt = Date.now()
   const steerEnabled = options.turnSteerVersion !== undefined
+  const cancelEnabled = options.turnCancelRecordVersion !== undefined
+  if (cancelEnabled && (
+    options.turnCancelRecordVersion !== '1' || options.turnRecordVersion !== '1' ||
+    typeof inputPrompt !== 'string' || !inputPrompt.trim() ||
+    options.outputFormat !== 'stream-json' || !options.verbose ||
+    options.rewindFiles || reviewRequest || options.taskExecutionVersion !== undefined
+  )) {
+    process.stderr.write('Error: invalid_turn_cancel_options\n')
+    process.exitCode = 2
+    return
+  }
   if (steerEnabled && (
     options.turnSteerVersion !== '1' || options.turnRecordVersion !== '1' ||
     typeof inputPrompt !== 'string' || !inputPrompt.trim() ||
@@ -1487,13 +1608,37 @@ export async function runHeadless(
   try {
     trackTurn = checkWebTurnFlags(options, typeof inputPrompt === 'string')
   } catch (error) {
-    if (!steerEnabled) throw error
-    process.stderr.write('Error: invalid_turn_steer_options\n')
+    if (toolActivityEnabled) {
+      rejectToolActivity()
+      return
+    }
+    if (!steerEnabled && !cancelEnabled && !textDeltaEnabled && !agentControlEnabled) throw error
+    const invalidOptions = textDeltaEnabled ? 'invalid_turn_text_delta_options'
+      : cancelEnabled ? 'invalid_turn_cancel_options'
+      : agentControlEnabled ? 'invalid_direct_agent_control_options' : 'invalid_turn_steer_options'
+    process.stderr.write(`Error: ${invalidOptions}\n`)
     process.exitCode = 2
     return
   }
+  let scopedResumeSnapshot: Awaited<ReturnType<typeof readResumedMessages>>
+  if (webUserMessage && typeof options.resume === 'string') {
+    try {
+      // Validate the same transcript snapshot used below before claiming tasks or starting MCP.
+      scopedResumeSnapshot = await readResumedMessages(options)
+      if (!scopedResumeSnapshot || findDeferredToolUseState(scopedResumeSnapshot.conversation)) {
+        throw new WebUserMessageError('web_user_message_session_unavailable')
+      }
+    } catch (error) {
+      if (error instanceof WebUserMessageError) throw error
+      throw new WebUserMessageError('web_user_message_session_unavailable')
+    }
+  }
   let webTurn: Awaited<ReturnType<typeof startWebTurn>> | undefined
-  const steerInput = steerEnabled ? new TurnSteerInput() : undefined
+  const controlInput = steerEnabled || cancelEnabled || agentControlEnabled || argvPromptEnabled
+    ? new TurnSteerInput(argvPromptEnabled)
+    : undefined
+  let cancelCleanupUnverified = false
+  const markCancelCleanupUnverified = (): void => { cancelCleanupUnverified = true }
   // N9-debug（user-e2e 1606 §7 项 6）：debug 面真 sink 初始化（幂等；
   // --debug/--debug-to-stderr/--debug-file 经 argv 扫描启用，未启用 = no-op）
   initDebugSink()
@@ -1642,21 +1787,42 @@ export async function runHeadless(
 
   let reviewEvidence: ReviewWriteEvidence | undefined
   let reviewConversation: Message[] | undefined
+  let reviewResumeIdentity: Stats | undefined
+  let reviewUserMessage: { id: string; verify: () => Promise<boolean> } | undefined
+  let reviewModelRequested = false
   let reviewReceiptSent = false
-  const emitReviewReceipt = async (receipt: ReturnType<typeof reviewReceipt>): Promise<void> => {
+  const emitReviewReceipt = async (receipt: ReturnType<typeof reviewReceipt>, userMessageId?: string): Promise<void> => {
     if (reviewReceiptSent) return
     reviewReceiptSent = true
     if (reviewEvidence) reviewEvidence.settled = true
-    await structuredIO.write(receipt as unknown as StdoutMessage)
+    const event = userMessageId ? { ...receipt, user_message_id: userMessageId } : receipt
+    await structuredIO.write(event as unknown as StdoutMessage)
+  }
+  const emitFinishedReview = async (succeeded: boolean): Promise<void> => {
+    if (!reviewRequest || !reviewEvidence || reviewReceiptSent) return
+    const earned = reviewModelRequested ? reviewUserMessage : undefined
+    // Settle the writer immediately. Read back the user line before hashing the
+    // final review target so proof collection cannot stale the file evidence.
+    reviewEvidence.settled = true
+    const userMessageId = earned && await earned.verify() ? earned.id : undefined
+    await emitReviewReceipt(finishReview(reviewRequest, reviewEvidence, succeeded), userMessageId)
   }
   if (reviewRequest) {
-    let rejected = false
-    if (options.resume !== undefined) {
+    let rejected = bindReviewUserMessage && (
+      !canPersistBoundUserMessage(options) || options.replayUserMessages === true ||
+      (options.resume ?? options.customSessionId) !== reviewRequest.session_id ||
+      (options.customSessionId !== undefined && options.customSessionId !== reviewRequest.session_id)
+    )
+    if (!rejected && options.resume !== undefined) {
       if (options.resume !== reviewRequest.session_id) {
         rejected = true
       } else {
         try {
-          reviewConversation = await loadResumedMessages(options)
+          const snapshot = bindReviewUserMessage
+            ? await readResumedMessages(options, true)
+            : scopedResumeSnapshot
+          reviewResumeIdentity = snapshot?.scopedResume?.identity
+          reviewConversation = await loadResumedMessages(options, snapshot)
           rejected = reviewConversation.length === 0 || !!findDeferredToolUseState(reviewConversation)
         } catch {
           rejected = true
@@ -1742,7 +1908,7 @@ export async function runHeadless(
   // 审批面零触碰：StreamJsonApprovalChannel 代码零改，仅输入源换成 hub
   // 过滤视图（新组合 = 本卡新增面；单审批通道在役 = 无 hub 直连逐字不变）。
   const lineHub =
-    steerInput ?? (options.askChannel === 'stream-json'
+    controlInput ?? (options.askChannel === 'stream-json'
       ? new StreamJsonLineHub(process.stdin, line =>
           process.stderr.write(`${line}\n`),
         )
@@ -1914,7 +2080,7 @@ export async function runHeadless(
     )
   }
   const abortController = createAbortController()
-  const approvalChannel = steerInput && rawApprovalChannel
+  const approvalChannel = controlInput && rawApprovalChannel
     ? { requestApproval: serializeTurnControl(
         (input: Parameters<StreamJsonApprovalChannel['requestApproval']>[0]) =>
           rawApprovalChannel.requestApproval(input),
@@ -1922,7 +2088,7 @@ export async function runHeadless(
         () => new ApprovalStreamClosedError(),
       ) }
     : rawApprovalChannel
-  const askChannel = steerInput && rawAskChannel
+  const askChannel = controlInput && rawAskChannel
     ? { requestAnswers: serializeTurnControl(
         (input: Parameters<StreamJsonAskChannel['requestAnswers']>[0]) =>
           rawAskChannel.requestAnswers(input),
@@ -2008,13 +2174,13 @@ export async function runHeadless(
   // W3（0.1.156 候）：autoDecide = 显式 Auto 模式（run 级常量；routePermissionVerdict
   // 闭包读取——ask 层交分类器，审批通道/SDK prompt 路由封禁）。
   const autoDecide = options.permissionMode === 'auto'
+  const activePermissionGate = (): PermissionGate => createPermissionGate(tpcRef.current, {
+    getAppState: () => ({ toolPermissionContext: tpcRef.current }),
+  })
   const routePermissionVerdict: PermissionGate = async (tool, input) => {
     // 单次重建门（createPermissionGate 决策体单一事实源；构建点读
     // tpcRef.current = 活 TPC，工具面 getAppState 活读）
-    const gate = createPermissionGate(tpcRef.current, {
-      getAppState: () => ({ toolPermissionContext: tpcRef.current }),
-    })
-    const verdict = await gate(tool, input)
+    const verdict = await activePermissionGate()(tool, input)
     // W-0138B（0.1.157 候）：approval_denied 事件（SDD §2.3）——引擎侧硬
     // 拒回执。发射点 = gate 裁定原始态（本站点唯一无歧义：审批通道 deny /
     // auto 分类器 deny / SDK prompt deny 均为下游车道改写后的新 verdict，
@@ -2079,7 +2245,7 @@ export async function runHeadless(
     // default 路行为保真；前置支 settle 与既有分支共用同一结算函数，预注③
     // 禁第二套臂构造）。闭包捕获本裁决调用的 tool/input/verdict。
     const settleApprovalViaChannel = async (): Promise<
-      | { allowed: true; writeBinding?: { expectedPreSha256: string } }
+      | { allowed: true; updatedInput?: unknown; writeBinding?: { expectedPreSha256: string } }
       | { allowed: false; reason: string }
     > => {
       // 0.1.129 C1-b（呈批书 §1）：审批通道分支先于 SDK prompt 路由（C1-g
@@ -2087,6 +2253,10 @@ export async function runHeadless(
       // / denied→deny / expired→deny(reason=expired) / EOF(closed)→deny
       //（fail-closed 零悬挂——C1-e 超时唯一权威 = kernel，本通道零独立超时）。
       const toolName = (tool as { name: string }).name
+      const scopedAgent = agentApprovalEnabled && toolName === 'Agent'
+      const agentBinding = scopedAgent ? webTurn?.binding : undefined
+      const agentWorkspace = agentBinding ? await readAgentApprovalWorkspace(agentBinding) : undefined
+      const agentReview = agentBinding && agentWorkspace ? buildAgentApprovalPreview(input, agentBinding) : undefined
       // W-P40-3 AC-05：plan 臂组装（kind==='plan' 时——tool input.plan 提交
       // 版为 content 源 + planDomain 只读窥视身份面 peekPlanSlug〔禁铸造〕；
       // 组装异常臂整弃 = 键缺席，digest 面 unavailable/unknown fail-closed
@@ -2134,16 +2304,18 @@ export async function runHeadless(
       // W4：Always 候选组装（仅 default 模式合格工具面；channel 内
       // digest.state==='complete' fail-closed 门兜底——组装失败不阻断审批）。
       let ruleOffer: RuleOffer | undefined
-      try {
-        ruleOffer = await assembleRuleOffer({
-          toolName,
-          toolInput: (input ?? {}) as Record<string, unknown>,
-          sessionId: getSessionEnv().getSessionId(),
-        })
-      } catch (offerError) {
-        logForDebugging(
-          `[approval-rules] offer assembly skipped: ${offerError instanceof Error ? offerError.message : String(offerError)}`,
-        )
+      if (!scopedAgent) {
+        try {
+          ruleOffer = await assembleRuleOffer({
+            toolName,
+            toolInput: (input ?? {}) as Record<string, unknown>,
+            sessionId: getSessionEnv().getSessionId(),
+          })
+        } catch (offerError) {
+          logForDebugging(
+            `[approval-rules] offer assembly skipped: ${offerError instanceof Error ? offerError.message : String(offerError)}`,
+          )
+        }
       }
       try {
         const decision = await approvalChannel.requestApproval({
@@ -2156,11 +2328,26 @@ export async function runHeadless(
           // W47-CD CD0：file_preview 臂（Write/Edit 组装面；缺席 = fail-closed
           // 兜底形——Write/Edit 恒 unavailable/sensitive，approved 经通用门映射 deny）
           filePreviewArm,
+          ...(scopedAgent ? { agentPreview: agentReview?.arm ?? false } : {}),
           // W-0138B（§2.2 映射 primary）：dr 缺失→ordinary_ask / rule ask→
           // explicit_ask / safetyCheck→safety_check / 在场其他→unknown。
           reason: mapAskReason(verdict),
         })
         if (decision === 'approved') {
+          if (scopedAgent) {
+            const workspace = agentBinding ? await readAgentApprovalWorkspace(agentBinding) : undefined
+            const current = agentBinding ? buildAgentApprovalPreview(input, agentBinding) : undefined
+            if (abortController.signal.aborted || !agentBinding || !agentReview || !current ||
+                !workspace || workspace !== agentWorkspace ||
+                agentBinding.session_id !== getSessionEnv().getSessionId() ||
+                current.arm.input_sha256 !== agentReview.arm.input_sha256 ||
+                current.arm.model_role !== agentReview.arm.model_role ||
+                current.arm.model_source !== agentReview.arm.model_source ||
+                current.arm.agent_type !== agentReview.arm.agent_type) {
+              return { allowed: false, reason: 'Agent approval context changed' }
+            }
+            return { allowed: true, updatedInput: agentReview.snapshot }
+          }
           // W47-CD CD0/CD1a：approved 文件决策 → 写入绑定（SDD §CD0c-3——
           // writeBinding 随 GateVerdict 下行，写入期 CAS 消费；complete 态
           // 且 pre_sha256 可用才设——'absent' 哨兵 = 新文件绑定同样有效）。
@@ -2305,16 +2492,24 @@ export async function runHeadless(
   // wrapper（格 3 收口）：路由裁定后记账——allowed===false 全量入册（含
   // 直拒面最终 return verdict 分支），verdict 本体逐字透传（行为零变更）。
   const checkPermission: PermissionGate = async (tool, input, callContext) => {
+    if (cancelEnabled && abortController.signal.aborted) return { allowed: false, reason: 'turn_cancelled' }
     // W2（0.1.156 候）：0.1.154 首工具惰性回执已裁——v1 站点上移至 loop
     // 装配前（上方 permission_mode/permission_mode_failed  emission；零
     // 工具轮也发）。本 gate 只保留裁定 + 记账职责。
     // W3：autoDecide 闭包常量（run 级）——gate 保持 PermissionGate 签名。
     const verdict = await routePermissionVerdict(tool, input)
+    if (cancelEnabled && abortController.signal.aborted) return { allowed: false, reason: 'turn_cancelled' }
+    if (cancelEnabled && verdict.allowed &&
+        tool.call !== AskUserQuestionTool.call &&
+        (tool.call !== BashTool.call || tool.timeoutMs !== undefined)) {
+      markCancelCleanupUnverified()
+    }
     if (verdict.allowed === false) {
       permissionDenials.push({
         tool_name: (tool as { name: string }).name,
         tool_use_id: callContext?.toolUseId ?? '',
         tool_input:
+          !(agentApprovalEnabled && tool.name === 'Agent') &&
           input !== null && typeof input === 'object' && !Array.isArray(input)
             ? (input as Record<string, unknown>)
             : {},
@@ -2332,7 +2527,12 @@ export async function runHeadless(
   // ── 初始消息（session 域 resume 面 + 首 prompt）──
   let conversation: Message[] = historyFork?.messages ?? reviewConversation ?? []
   if (!historyFork && reviewConversation === undefined && (typeof options.resume === 'string' || options.continue)) {
-    conversation = await loadResumedMessages(options)
+    try {
+      conversation = await loadResumedMessages(options, scopedResumeSnapshot)
+    } catch (error) {
+      if (webUserMessage) throw new WebUserMessageError('web_user_message_session_unavailable')
+      throw error
+    }
   }
   // P0-B（0405 core-2）：sessionId 捕获必须在 resume 块之后——loadResumedMessages
   // 内 processResumedConversation 会 switchSession(resumedId)（engine session env
@@ -2340,15 +2540,35 @@ export async function runHeadless(
   // ID（r2 ID 漂移的残留面；转录写指针已由 resetSessionFilePointer 回挂，仅剩此常量）。
   const sessionId = getSessionEnv().getSessionId()
   if (trackTurn) {
-    webTurn = await startWebTurn(options, sessionId, event =>
-      structuredIO.write(event as unknown as StdoutMessage))
+    try {
+      webTurn = await startWebTurn(options, sessionId, event =>
+        structuredIO.write(event as unknown as StdoutMessage))
+    } catch (error) {
+      if (webUserMessage) throw new WebUserMessageError('web_user_message_session_unavailable')
+      throw error
+    }
   }
-  const turnSteer = steerInput && webTurn
+  const turnSteer = steerEnabled && webTurn
     ? new TurnSteer(webTurn.binding, abortController.signal, event =>
         structuredIO.write(event as unknown as StdoutMessage))
     : undefined
-  const cancelTurnSteer = (): void => {
-    steerInput?.cancel()
+  const turnCancel = cancelEnabled && webTurn
+    ? new TurnCancel(webTurn.binding, event =>
+        structuredIO.write(event as unknown as StdoutMessage))
+    : undefined
+  let activityHistory: Awaited<ReturnType<typeof startTurnActivityHistory>>
+  const sendActivity = (event: Record<string, unknown>): Promise<void> => {
+    activityHistory?.observe(event)
+    return structuredIO.write(event as unknown as StdoutMessage)
+  }
+  const directAgents = agentControlEnabled && webTurn
+    ? new DirectAgentControl(webTurn.binding, abortController.signal, sendActivity)
+    : undefined
+  const toolActivity = toolActivityEnabled && webTurn
+    ? createToolActivity(webTurn.binding, process.cwd(), sendActivity)
+    : undefined
+  const cancelTurnControl = (): void => {
+    controlInput?.cancel()
     turnSteer?.finish('turn_cancelled')
   }
   // #240（cli-debug P3）：基线行 ① session 启动（resume 块后捕获 =
@@ -2423,7 +2643,7 @@ export async function runHeadless(
       effective: effectiveReceipt,
     } as unknown as StdoutMessage)
   }
-  if (typeof inputPrompt === 'string' && inputPrompt.trim() !== '') {
+  if (!webUserMessage && !bindReviewUserMessage && typeof inputPrompt === 'string' && inputPrompt.trim() !== '') {
     conversation.push(makeUserMessage(inputPrompt))
   }
 
@@ -2503,6 +2723,7 @@ export async function runHeadless(
     // SDK prompt 路由门（createPermissionGate 单次重建 + canUseTool ask 路由，
     // 构建点读活 TPC）——覆写构建器 ③ 缺省体
     checkPermission,
+    observeToolActivity: toolActivity?.main,
     // 工具执行 context 桥（0.1.52 生产 lane 回归修，R6 headless 等价）：
     // 常路径 runToolBatch 透传（loop.ts 同槽）→ tool.call 第 2 参 = 全 context
     // （abortController + 活 TPC getAppState + isNonInteractiveSession 面）——
@@ -2510,7 +2731,31 @@ export async function runHeadless(
     // 单实例 = 活 TPC getter 调用时读 tpcRef.current（活态语义不变）；
     // abortController 单跑单例稳定。makeCtx 定义在 canUseTool 块（上方），
     // 闭包依赖 abortController/tpcRef 均已构建（序合法）。
-    toolContext: makeCtx(),
+    toolContext: {
+      ...makeCtx(),
+      ...(cancelEnabled ? { onUnverifiedBashCleanup: markCancelCleanupUnverified } : {}),
+      ...(directAgents ? { directAgentControl: directAgents } : {}),
+      ...(directAgents && toolActivity ? {
+        directAgentReadTools: {
+          tools: selectDirectAgentReadTools(tools),
+          observe: toolActivity.direct,
+          // Only read tools receive the live permissions view and their own cancellation signal.
+          context: (signal: AbortSignal) => ({
+            abortController: { signal },
+            getAppState: () => ({ toolPermissionContext: tpcRef.current }),
+          }),
+          // Background children must never contend with the root for the approval stdin stream.
+          permission: (signal: AbortSignal): PermissionGate => async (tool, input) => {
+            if (signal.aborted) return { allowed: false, reason: 'agent_cancelled' }
+            const verdict = await activePermissionGate()(tool, input)
+            if (signal.aborted) return { allowed: false, reason: 'agent_cancelled' }
+            return verdict.ask ? { allowed: false, reason: 'background_read_requires_allow' } : verdict
+          },
+          hooks: { toolHooks: bundle.deps.hooks?.toolHooks },
+          modelPolicyGate: bundle.deps.modelPolicyGate,
+        },
+      } : {}),
+    },
   }
 
   // autoCompact 构建（0.1.91 C-6 激活：countTokens 实注入 = 压缩阈值真判；
@@ -2543,15 +2788,39 @@ export async function runHeadless(
   // turnRunning = cron scheduler isLoading 面（旧仓 running 标志同义：回合
   // 执行期 fire 延迟到下一 tick，队列环顶 recheck 拾起）。
   let turnRunning = false
+  let cancelWindowOpen = false
+  let firstTurnFinishedBeforeAbort = false
   let turnNo = 0
+  let currentAssistantText = ''
   const runTurn = (turnMessages: Message[]): Promise<AgentLoopResult> => {
     turnRunning = true
     turnNo += 1
     const n = turnNo
+    if (cancelEnabled && n === 1) cancelWindowOpen = true
     // #240（cli-debug P3）：基线行 ④a/④b 回合开始/结束（全回合经 runTurn
     // 单入口 = 首轮 + drain 环顶全覆盖；工具面 = 该 turn tool_use 块名）
     logForDebugging(turnStartLine(n, turnMessages.length))
-    return queryAgentLoop(loopDeps, {
+    const preview = textDeltaEnabled && webTurn
+      ? createTurnTextDelta(webTurn.binding, event =>
+          structuredIO.write(event as unknown as StdoutMessage))
+      : undefined
+    const turnDeps: AgentLoopDeps = preview ? {
+      ...loopDeps,
+      requireStreamStop: true,
+      emit(event) {
+        if (event.type === 'stream_delta' && event.delta.type === 'text_delta' && !abortController.signal.aborted) {
+          preview.push(event.delta.text)
+        } else if (event.type === 'round_end' && !event.result.empty) {
+          const text = extractFinalAssistantText({ messages: [event.assistantMessage] })
+          if (text) currentAssistantText = text
+        }
+      },
+    } : loopDeps
+    const reviewDeps: AgentLoopDeps = bindReviewUserMessage ? {
+      ...turnDeps,
+      onModelRequest: () => { reviewModelRequested = true },
+    } : turnDeps
+    return queryAgentLoop(reviewDeps, {
       messages: turnMessages,
       tools,
       context: {
@@ -2566,8 +2835,18 @@ export async function runHeadless(
         return r
       })
       .finally(() => {
+        preview?.finish()
         turnRunning = false
       })
+  }
+
+  const sealTurnResult = (): void => {
+    toolActivity?.finish()
+    if (!cancelWindowOpen) return
+    if (abortController.signal.aborted) throw new Error('turn_cancelled')
+    // The root model can finish while owned children still hold the result open.
+    cancelWindowOpen = false
+    firstTurnFinishedBeforeAbort = true
   }
 
   const writeMessage = async (message: StdoutMessage): Promise<void> => {
@@ -2618,7 +2897,7 @@ export async function runHeadless(
     loopResult: AgentLoopResult,
     isError: boolean,
   ): SDKMessage => {
-    const resultText = extractFinalAssistantText(loopResult)
+    const resultText = textDeltaEnabled ? currentAssistantText : extractFinalAssistantText(loopResult)
     // 0.1.120 件 1/件 2：usage 恒在 + total_cost_usd 条件在（缺席 = 字段
     // 不出现非 null）。overrides 源 = settings cost.pricingOverrides（L7
     // 呈批放置位，顶层新键 additive）。
@@ -2641,7 +2920,7 @@ export async function runHeadless(
       is_error: isError || !loopResult.terminated,
       num_turns: loopResult.turns,
       result: resultText,
-      stop_reason: extractFinalAssistantStopReason(loopResult),
+      stop_reason: textDeltaEnabled ? loopResult.lastRound?.stopReason ?? null : extractFinalAssistantStopReason(loopResult),
       usage: aggregated.usage,
       modelUsage: aggregated.modelUsage,
       // W-ISS-B 格 3（issue #9）：permission_denials 恒在（零拒绝 = []，非
@@ -2669,6 +2948,14 @@ export async function runHeadless(
     }
   }
 
+  const assistantWireContent = (content: unknown[]): unknown[] => {
+    if (!agentApprovalEnabled) return content
+    return content.map(block => {
+      const value = block as { type?: string; name?: string } | null
+      return value?.type === 'tool_use' && value.name === 'Agent' ? { ...value, input: {} } : block
+    })
+  }
+
   const writeTurnOutputs = async (
     loopResult: AgentLoopResult,
   ): Promise<SDKMessage> => {
@@ -2690,7 +2977,7 @@ export async function runHeadless(
         session_id: sessionId,
         message: {
           role: 'assistant',
-          content,
+          content: assistantWireContent(content),
         },
         uuid: randomUUID(),
       } as unknown as StdoutMessage)
@@ -2708,9 +2995,13 @@ export async function runHeadless(
       await finalizeTaskExecution(loopResult.terminated ? 'completed' : 'failed')
     }
     // drain 站点 ①：result 消息前 flush（SDK 事件先于 result 上流）
+    await directAgents?.drain()
     await drainToOutput()
+    sealTurnResult()
     await writeMessage(resultMessage)
-    if (!abortController.signal.aborted) await webTurn?.finish(loopResult.terminated ? 'completed' : 'failed')
+    if (!abortController.signal.aborted || firstTurnFinishedBeforeAbort) {
+      await webTurn?.finish(loopResult.terminated ? 'completed' : 'failed')
+    }
     return resultMessage
   }
 
@@ -2724,7 +3015,9 @@ export async function runHeadless(
     /** 挂起轮/会话全量消息（assistant 块上流 = harness 证据面，writeTurnOutputs 同形）。 */
     conversationMessages: Message[],
   ): Promise<SDKMessage> => {
+    await directAgents?.drain()
     await drainToOutput()
+    sealTurnResult()
     for (const m of conversationMessages) {
       if (m.role !== 'assistant') continue
       const content = (
@@ -2734,7 +3027,7 @@ export async function runHeadless(
       await writeMessage({
         type: 'assistant',
         session_id: sessionId,
-        message: { role: 'assistant', content },
+        message: { role: 'assistant', content: assistantWireContent(content) },
         uuid: randomUUID(),
       } as unknown as StdoutMessage)
     }
@@ -2828,7 +3121,7 @@ export async function runHeadless(
   // listener 拆断——本 handler 与其叠加共存，只负责 abort 语义面）。双触发
   // 守卫：aborted 已置即幂等跳过（EOF 支 / EPIPE 支 / SIGINT 互斥触达）。
   process.stdout.on('error', () => {
-    if (turnRunning && !abortController.signal.aborted) {
+    if ((cancelEnabled ? cancelWindowOpen : turnRunning) && !abortController.signal.aborted) {
       logForDebugging(
         '[headless] stdout peer closed (host gone) — aborting turn',
       )
@@ -2850,7 +3143,7 @@ export async function runHeadless(
     })
   const cronScheduler: CronScheduler = createCronScheduler({
     onFire: prompt => {
-      if (stdinClosed || reviewRequest) return
+      if (stdinClosed || reviewRequest || textDeltaEnabled || cancelEnabled || agentControlEnabled) return
       // S1 裁登记：旧仓此处 enqueue 带 isMeta:true + workload:WORKLOAD_CRON
       //（transcript 可见性 / 计费 QoS），新仓两字段裁（见头注 S-C5 S1 登记）。
       queuedUserTurns.push(prompt)
@@ -2874,7 +3167,7 @@ export async function runHeadless(
     terminating = true
     process.exitCode = 143
     abortTurn()
-    if (!steerInput && (rawApprovalChannel || rawAskChannel)) process.stdin.destroy()
+    if (!controlInput && (rawApprovalChannel || rawAskChannel)) process.stdin.destroy()
   }
   if (typeof inputPrompt === 'string') process.on('SIGTERM', terminateTurn)
   try {
@@ -2906,11 +3199,28 @@ export async function runHeadless(
     // 幂等再挂（本支零 LLM 调用，干净退出）/ allow = 工具执行 + tool_result
     // （挂起解除，LLM 续跑）/ deny·ask = 既有 is_error 决策流逐字。
     const deferredState = findDeferredToolUseState(conversation)
-    if (turnSteer) {
+    if (cancelEnabled && (deferredState || Object.keys(getHooksConfigFromSnapshot()).length > 0)) {
+      markCancelCleanupUnverified()
+    }
+    if (controlInput) {
       if (abortController.signal.aborted) throw new Error('turn_cancelled')
-      abortController.signal.addEventListener('abort', cancelTurnSteer, { once: true })
-      await turnSteer.ready()
-      steerInput?.start(value => turnSteer.receive(value))
+      abortController.signal.addEventListener('abort', cancelTurnControl, { once: true })
+      if (webUserMessage && cancelEnabled) cancelWindowOpen = true
+      controlInput.start(value => {
+        if (value.type === 'turn_cancel_request') {
+          const active = cancelWindowOpen && !abortController.signal.aborted && !controlInput.closed
+          turnCancel?.receive(value, active, abortTurn)
+        } else if (value.type === 'direct_agent_control') {
+          directAgents?.receive(value)
+        } else {
+          turnSteer?.receive(value)
+        }
+      }, cancelEnabled ? () => {
+        if (!firstTurnFinishedBeforeAbort) abortTurn()
+      } : undefined)
+      await turnSteer?.ready()
+      await directAgents?.ready()
+      if (!controlInput.closed) await turnCancel?.ready()
     }
     let reSuspended = false
     if (deferredState) {
@@ -2925,6 +3235,7 @@ export async function runHeadless(
         // 崩溃（prod lane 红面根因，判别单测 cli-headless-defer 回归修族）
         signal: loopDeps.signal,
         toolContext: loopDeps.toolContext,
+        observeToolActivity: loopDeps.observeToolActivity,
       })
       conversation = re.messages
       // 挂起面 / tool_result 持久化（transcript 全量序列 record，loop 轮末 record 同形）
@@ -2948,15 +3259,50 @@ export async function runHeadless(
       await drainToOutput()
     } else {
       // ── 执行 + 输出（旧 runHeadlessStreaming 流式环 → 新引擎阻塞环 + 输出面）──
+      if (webUserMessage && typeof inputPrompt === 'string') {
+        if (sessionId !== webUserMessage.sessionId) throw new WebUserMessageError('web_user_message_session_unavailable')
+        conversation.push(makeUserMessage(inputPrompt, webUserMessage.id))
+        const transcript = await webUserMessage.save(conversation, inputPrompt, abortController.signal)
+        if (options.turnActivityHistoryVersion === '1' && webTurn) {
+          activityHistory = await startTurnActivityHistory(webTurn.binding, webUserMessage.id, transcript)
+        }
+        await structuredIO.write({
+          type: 'user_message_saved',
+          v: 1,
+          session_id: sessionId,
+          user_message_id: webUserMessage.id,
+          ...(webTurn ? {
+            workspace_id: webTurn.binding.workspace_id,
+            turn_id: webTurn.binding.turn_id,
+            run_id: webTurn.binding.run_id,
+          } : {}),
+        })
+        abortController.signal.throwIfAborted()
+      }
       if (reviewRequest && reviewEvidence) {
+        if (bindReviewUserMessage && typeof inputPrompt === 'string') {
+          abortController.signal.throwIfAborted()
+          try {
+            const reserved = await reserveWebUserMessage(randomUUID(),
+              typeof options.resume === 'string' ? options.resume : undefined, reviewResumeIdentity)
+            const id = reserved.id
+            conversation.push(makeUserMessage(inputPrompt, id))
+            const transcript = await reserved.save(conversation, inputPrompt, abortController.signal)
+            reviewUserMessage = { id, verify: () => reserved.verify(transcript, inputPrompt) }
+          } catch {
+            abortController.signal.throwIfAborted()
+            throw new Error('review_user_message_persist_failed')
+          }
+          abortController.signal.throwIfAborted()
+        }
         const observed = readReviewFileHash(reviewEvidence.path)
         if (observed !== reviewRequest.expected_sha256) {
           await emitReviewReceipt(reviewReceipt(reviewRequest, observed === null ? 'failed' : 'stale', observed, observed))
           throw new Error('Review target changed before the model started')
         }
         loopResult = await reviewWriteScope.run(reviewEvidence, () => runTurn(conversation))
-        await emitReviewReceipt(finishReview(reviewRequest, reviewEvidence,
-          loopResult.terminated && !loopResult.emptyTerminated && !loopResult.deferred && !abortController.signal.aborted))
+        await emitFinishedReview(loopResult.terminated && !loopResult.emptyTerminated &&
+          !loopResult.deferred && !abortController.signal.aborted)
       } else {
         loopResult = await runTurn(conversation)
       }
@@ -3110,11 +3456,15 @@ export async function runHeadless(
     // 最后收尾面；SIGINT abort unwind 也经此支（reason 同 TUI 正常退出）。
     await runHeadlessSessionEndHooks('prompt_input_exit')
   } catch (error) {
+    if (cancelWindowOpen) {
+      cancelWindowOpen = false
+      firstTurnFinishedBeforeAbort = !abortController.signal.aborted
+    }
     turnSteer?.finish(abortController.signal.aborted ? 'turn_cancelled' : 'turn_failed')
     cronScheduler.stop()
     if (reviewRequest && reviewEvidence && !reviewReceiptSent) {
       try {
-        await emitReviewReceipt(finishReview(reviewRequest, reviewEvidence, false))
+        await emitFinishedReview(false)
       } catch {
         // The existing result path also handles an unavailable stdout peer.
       }
@@ -3129,6 +3479,11 @@ export async function runHeadless(
       const { finalizeTaskExecution } = await import('../engine')
       await finalizeTaskExecution('failed')
     }
+    if (directAgents) {
+      abortTurn()
+      await directAgents.drain()
+    }
+    toolActivity?.finish()
     try {
       await drainToOutput()
     } catch {
@@ -3166,7 +3521,7 @@ export async function runHeadless(
           ? { modelMetadata: buildModelExecutionMetadata([]) }
           : {}),
       } as unknown as StdoutMessage)
-      if (!abortController.signal.aborted) await webTurn?.finish('failed')
+      if (!abortController.signal.aborted || firstTurnFinishedBeforeAbort) await webTurn?.finish('failed')
     } catch {
       // 错误 result 也写不出 → 继续关断
     }
@@ -3193,6 +3548,7 @@ export async function runHeadless(
           }
         } catch {
           // 错误支 drain 失败不遮蔽原错误——继续关断
+          markCancelCleanupUnverified()
         }
       }
     }
@@ -3203,8 +3559,11 @@ export async function runHeadless(
   } finally {
     process.off('SIGTERM', terminateTurn)
     process.off('SIGINT', abortTurn)
-    abortController.signal.removeEventListener('abort', cancelTurnSteer)
-    steerInput?.close()
+    abortController.signal.removeEventListener('abort', cancelTurnControl)
+    controlInput?.close()
+    if (cancelEnabled || argvPromptEnabled) process.stdin.destroy()
+    directAgents?.close()
+    await activityHistory?.close()
   }
   // W-ALLOWLIST-1：实例门出口卸载（try/catch 两支公共尾；挂载点见快照点位
   // 注释。此后进程继续走 MCP 终结/debug sink——无推理通道，卸载安全）。
@@ -3234,6 +3593,7 @@ export async function runHeadless(
       mcpManager.list().filter(c => c.type === 'connected').length +
       mcpManager.getPendingServerNames().length
     if (mcpExitCount > 0) {
+      markCancelCleanupUnverified()
       const mcpTeardownBudgetMs = Math.max(2_000, 750 * mcpExitCount)
       const mcpTeardownTimer = setTimeout(() => {
         logForDebugging(
@@ -3250,6 +3610,10 @@ export async function runHeadless(
     }
   }
   await flushDebugSink()
+  if (turnCancel?.requestId && !cancelCleanupUnverified && teammateDrainRequested === 0 &&
+      !hasPendingBackgroundAgents() && turnCancel.isCurrentWorkspace()) {
+    await webTurn?.finish({ requestId: turnCancel.requestId })
+  }
   // 0.1.93 W-D-A f4 RED #3（2026-11-08 打回单）：组生命周期 headless 强制
   // 退出兜底——升级阶梯（graceful → forced abort → hard kill）把成员状态
   // 收进终态后，仍可能残留不响应 abort 的孤儿事件循环持有者（RED #3 直证
@@ -3264,17 +3628,19 @@ export async function runHeadless(
 
 // ── session 域 resume 面（旧 loadInitialMessages 核心支 + 裁登记）────
 
-async function loadResumedMessages(
+async function readResumedMessages(
   options: HeadlessOptions,
-): Promise<Message[]> {
+  requireReviewScope = false,
+) {
   // 裁登记：sessionStartHooks 初始消息 / agent 恢复 / turnInterruptionState
   // = hooks 波 / 壳波前向接缝（登记不随迁）
   const {
     buildConversationChain,
     getProjectDir,
+    getProjectsDir,
     getTranscriptPathForSession,
     loadTranscriptFile,
-    processResumedConversation,
+    MAX_TRANSCRIPT_READ_BYTES,
   } = await import('../engine')
   let filePath: string
   let resumedId: string | undefined
@@ -3294,22 +3660,41 @@ async function loadResumedMessages(
       logForDebugging(
         '[headless] --continue without a prior session; starting fresh',
       )
-      return []
+      return undefined
     }
     resumedId = latestId
     filePath = getTranscriptPathForSession(latestId)
   }
-  const loaded = await loadTranscriptFile(filePath)
-  if (loaded.messages.size === 0) {
-    return []
+  let scopedResume: { workspace: string; identity: Stats } | undefined
+  const userMessageId = options.webUserMessageId?.toLowerCase()
+  if (userMessageId || requireReviewScope) {
+    const workspace = await realpath(getSessionEnv().getOriginalCwd())
+    const projects = await realpath(getProjectsDir())
+    const directory = join(projects, basename(dirname(filePath)))
+    if (workspace !== await realpath(process.cwd()) || !(await lstat(directory)).isDirectory() ||
+        directory !== await realpath(dirname(filePath))) {
+      throw new Error('scoped_session_unavailable')
+    }
+    filePath = join(directory, basename(filePath))
+    const identity = await lstat(filePath)
+    if (!identity.isFile()) throw new Error('scoped_session_unavailable')
+    scopedResume = { workspace, identity }
   }
+  let duplicateUserMessageId = false
+  const loaded = await loadTranscriptFile(filePath, scopedResume ? {
+    maxBytes: MAX_TRANSCRIPT_READ_BYTES,
+    expectIno: scopedResume.identity.ino,
+    precompactSkip: 'force-full',
+    completeRecordsOnly: requireReviewScope,
+    onEntryUuid: userMessageId ? uuid => {
+      if (uuid.toLowerCase() === userMessageId) duplicateUserMessageId = true
+    } : undefined,
+  } : undefined)
   const leafUuid = [...loaded.leafUuids].pop()
-  if (!leafUuid) {
-    return []
-  }
-  const leafMessage = loaded.messages.get(leafUuid)
+  const leafMessage = leafUuid ? loaded.messages.get(leafUuid) : undefined
   if (!leafMessage) {
-    return []
+    if (scopedResume) throw new Error('scoped_session_unavailable')
+    return undefined
   }
   const chain = buildConversationChain(loaded.messages, leafMessage)
   // AD-45 缺口#2 修（0.1.54，prod lane r3 打回）：挂起 marker 以「叶 assistant 的
@@ -3318,6 +3703,49 @@ async function loadResumedMessages(
   // recoverDeferredToolUseMarkers 头注）：把未解决 marker 插回 parent 之后；无 marker
   // 正常会话 = 原链零改动（零回归约束 3）。
   const conversation = recoverDeferredToolUseMarkers(loaded.messages, chain)
+  if (scopedResume) {
+    const rows = conversation.filter(row => row.type === 'user' || row.type === 'assistant' ||
+      (row.type === 'system' && row.subtype === 'deferred_tool_use'))
+    const current = await lstat(filePath)
+    const previous = scopedResume.identity
+    if (!rows.some(row => row.type === 'user' || row.type === 'assistant') ||
+        current.dev !== previous.dev || current.ino !== previous.ino ||
+        current.size !== previous.size || current.mtimeMs !== previous.mtimeMs) {
+      throw new Error('scoped_session_unavailable')
+    }
+    const checkedCwds = new Set<string>()
+    for (const row of rows) {
+      if (row.sessionId !== resumedId || row.isSidechain || row.teamName || row.agentId || !isAbsolute(row.cwd ?? '')) {
+        throw new Error('scoped_session_unavailable')
+      }
+      if (checkedCwds.has(row.cwd)) continue
+      const subpath = relative(scopedResume.workspace, await realpath(row.cwd))
+      if (subpath === '..' || subpath.startsWith(`..${sep}`) || isAbsolute(subpath)) {
+        throw new Error('scoped_session_unavailable')
+      }
+      checkedCwds.add(row.cwd)
+    }
+  }
+  if (duplicateUserMessageId) throw new WebUserMessageError('duplicate_web_user_message_id')
+  return { conversation, resumedId, filePath, scopedResume }
+}
+
+async function loadResumedMessages(
+  options: HeadlessOptions,
+  snapshot?: Awaited<ReturnType<typeof readResumedMessages>>,
+): Promise<Message[]> {
+  const loaded = snapshot ?? await readResumedMessages(options)
+  if (!loaded) return []
+  const { conversation, resumedId, filePath, scopedResume } = loaded
+  if (scopedResume) {
+    const current = await lstat(filePath)
+    const previous = scopedResume.identity
+    if (filePath !== await realpath(filePath) || current.dev !== previous.dev || current.ino !== previous.ino ||
+        current.size !== previous.size || current.mtimeMs !== previous.mtimeMs) {
+      throw new Error('scoped_session_unavailable')
+    }
+  }
+  const { processResumedConversation } = await import('../engine')
   // P0-B（0405 core-2）：headless 车道 session ID 采纳缺失——不调 switchSession 时
   // 转录写入新 session 文件，--resume 多轮契约断（r2 session_id 漂移：0405 checkpoint
   // r2=ok 但 id 失配 FAIL；2026-10-01 复现 r1 d4aaa9ea… → r2 e0b1d950…）。

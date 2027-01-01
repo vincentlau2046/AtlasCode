@@ -28,10 +28,18 @@
  * 若消费模型车道，随该切片在此扩接线（残留守登记）。
  */
 import {
+  countArgvPromptOptions,
+  countToolActivityOptions,
+  countTurnActivityHistoryOptions,
+  countWebUserMessageOptions,
   enforceNoDebugGuard,
   hasDevFlag,
   main,
   registerGlobalCrashBackstop,
+  rejectArgvPrompt,
+  rejectToolActivity,
+  rejectTurnActivityHistory,
+  rejectWebUserMessage,
   runDevCli,
 } from '../cli'
 import { getCoreDependencies } from './compose'
@@ -39,17 +47,49 @@ import { mountDomains } from './mount'
 
 async function binMain(): Promise<void> {
   enforceNoDebugGuard()
+  const argv = process.argv.slice(2)
+  const activityOptions = countToolActivityOptions(argv)
+  const activityHistoryOptions = countTurnActivityHistoryOptions(argv)
+  const argvPromptOptions = countArgvPromptOptions(argv)
+  const webUserMessageOptions = countWebUserMessageOptions(argv)
+  if (activityOptions > 0 || activityHistoryOptions > 0 || argvPromptOptions > 0 || webUserMessageOptions > 0) {
+    const endOfOptions = argv.indexOf('--')
+    const flags = endOfOptions < 0 ? argv : argv.slice(0, endOfOptions)
+    const invalidShape = (!flags.includes('-p') && !flags.includes('--print')) ||
+      flags[0] === 'code' || hasDevFlag(flags) ||
+      flags.some(flag => ['-h', '--help', '-v', '--version'].includes(flag))
+    if (activityOptions > 0 && (activityOptions !== 1 || invalidShape)) {
+      rejectToolActivity()
+      return
+    }
+    if (activityHistoryOptions > 0 && (activityHistoryOptions !== 1 || invalidShape)) {
+      rejectTurnActivityHistory()
+      return
+    }
+    if (argvPromptOptions > 0 && (argvPromptOptions !== 1 || invalidShape)) {
+      rejectArgvPrompt()
+      return
+    }
+    if (webUserMessageOptions > 0 && (webUserMessageOptions !== 1 || invalidShape)) {
+      rejectWebUserMessage()
+      return
+    }
+  }
   // M3-S5：挂载 ascend 域包（先于组合根 + agent loop；getDomainMount() 消费面
   // 在 loopDeps 读 ascendTools / compose 读 skills+prompt+executor）
   mountDomains()
-  const argv = process.argv.slice(2)
+  if (activityOptions > 0 || activityHistoryOptions > 0 ||
+      argvPromptOptions > 0 || webUserMessageOptions > 0) {
+    await runHeadlessEntrypoint()
+    return
+  }
   if (argv[0] === 'reviews' && argv[1] === 'capabilities') {
     if (argv.length !== 3 || argv[1] !== 'capabilities' || argv[2] !== '--json') {
       process.stderr.write('Usage: atlas reviews capabilities --json\n')
       process.exitCode = 2
       return
     }
-    process.stdout.write('{"v":1,"review_receipt":1}\n')
+    process.stdout.write('{"v":1,"review_receipt":1,"review_user_message_id":1}\n')
     return
   }
   if (argv[0] === 'sessions' && argv[1] === 'capabilities') {
@@ -61,7 +101,7 @@ async function binMain(): Promise<void> {
     process.stdout.write('{"v":1,"history_node_fork":1}\n')
     return
   }
-  if (argv[0] === 'turns' && ['get', 'capabilities'].includes(argv[1] ?? '')) {
+  if (argv[0] === 'turns' && ['get', 'capabilities', 'activity'].includes(argv[1] ?? '')) {
     const { queryTurns } = await import('../cli/webTurn')
     try {
       process.stdout.write(JSON.stringify(await queryTurns(argv.slice(1))) + '\n')
@@ -302,6 +342,26 @@ async function binMain(): Promise<void> {
       process.exitCode = 2
       return
     }
+    if (flags.some(flag => flag === '--turn-text-delta-version' || flag.startsWith('--turn-text-delta-version='))) {
+      process.stderr.write('Error: invalid_turn_text_delta_options\n')
+      process.exitCode = 2
+      return
+    }
+    if (flags.some(flag => flag === '--turn-cancel-record-version' || flag.startsWith('--turn-cancel-record-version='))) {
+      process.stderr.write('Error: invalid_turn_cancel_options\n')
+      process.exitCode = 2
+      return
+    }
+    if (flags.some(flag => flag === '--direct-agent-control-version' || flag.startsWith('--direct-agent-control-version='))) {
+      process.stderr.write('Error: invalid_direct_agent_control_options\n')
+      process.exitCode = 2
+      return
+    }
+    if (flags.some(flag => flag === '--agent-approval-preview-version' || flag.startsWith('--agent-approval-preview-version='))) {
+      process.stderr.write('Error: invalid_agent_approval_preview_options\n')
+      process.exitCode = 2
+      return
+    }
     if (flags.some(flag => flag === '--resume-session-at' || flag.startsWith('--resume-session-at='))) {
       process.stderr.write('Error: history_node_fork:invalid_options (--resume-session-at requires headless --print)\n')
       process.exitCode = 2
@@ -326,6 +386,10 @@ async function binMain(): Promise<void> {
     await tuiMain()
     return
   }
+  await runHeadlessEntrypoint()
+}
+
+async function runHeadlessEntrypoint(): Promise<void> {
   // loop-robustness 缺口①（#262，用户裁定最高优先）：headless 车道装全局崩溃
   // 兜底（对齐 TUI；headless 支此前无此兜底 → uncaught 走 Node 默认 FATAL 崩，
   // 击穿「长跑不中断」）。首段武装（早于 getCoreDependencies + main/loop），

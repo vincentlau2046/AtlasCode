@@ -1084,6 +1084,10 @@ export async function loadTranscriptFile(
      * 锚来源 = 调用方既有采样（web adapter 双采样 pre-stat，零新采样点）。
      */
     expectIno?: number
+    /** Observe physical UUIDs before history removals and reject an incomplete read. */
+    onEntryUuid?: (uuid: string) => void
+    /** Ignore a torn final record instead of parsing bytes without their terminating newline. */
+    completeRecordsOnly?: boolean
   },
 ): Promise<{
   messages: Map<string, TranscriptMessage>
@@ -1123,7 +1127,7 @@ export async function loadTranscriptFile(
     let buf: Buffer | null = null
     let metadataLines: string[] | null = null
     let hasPreservedSegment = false
-    const forceFull = opts?.precompactSkip === 'force-full'
+    const forceFull = opts?.precompactSkip === 'force-full' || opts?.completeRecordsOnly === true
     // S0-R3 fd 链作用域（工单 §8-1 钉死形）：opts 在场支（precompactSkip/
     // maxBytes 任一传入）= 单 fd 四点读链（open→fstat→scanner 加性 fd→
     // metadata 流 autoClose:false→fd.readFile→读毕 ino/size 复核）；零 opts
@@ -1131,18 +1135,20 @@ export async function loadTranscriptFile(
     // 计数 ==0；CLI 车道 = 用户自有文件威胁面，分账 A）。
     const useFdChain =
       opts !== undefined &&
-      (opts.precompactSkip !== undefined || opts.maxBytes !== undefined)
+      (opts.precompactSkip !== undefined || opts.maxBytes !== undefined || opts.completeRecordsOnly === true)
     if (useFdChain) {
       // S0-R4 F1（工单 §11-1）：授权支 flags 加 O_NOFOLLOW（POSIX 旗标；
       // Windows undefined 守卫跳过，expectIno 锚兜底）。默认臂 open 形不动。
       const noFollow =
         (fsConstants as { O_NOFOLLOW?: number }).O_NOFOLLOW ?? 0
-      const fd = await open(filePath, fsConstants.O_RDONLY | noFollow)
+      const nonBlocking = opts?.completeRecordsOnly ? fsConstants.O_NONBLOCK ?? 0 : 0
+      const fd = await open(filePath, fsConstants.O_RDONLY | noFollow | nonBlocking)
       try {
         const fst = await fd.stat()
         // F1 expectIno 检查点：open 后立即（身份锚先于尺寸界——开的文件
         // ≠ 授权身份即非稳定快照同族，复用定型错，零新错误类型）。
-        if (opts?.expectIno !== undefined && fst.ino !== opts.expectIno) {
+        if ((opts?.expectIno !== undefined && fst.ino !== opts.expectIno) ||
+            (opts?.completeRecordsOnly && !fst.isFile())) {
           throw new TranscriptChangedDuringReadError()
         }
         // maxBytes 检查点（§8-2）：fstat 后立即、scanner 分叉前；undefined
@@ -1264,7 +1270,8 @@ export async function loadTranscriptFile(
       }
     }
 
-    const entries = parseJSONL<Entry>(buf)
+    const complete = opts?.completeRecordsOnly ? buf.subarray(0, buf.lastIndexOf(0x0a) + 1) : buf
+    const entries = parseJSONL<Entry>(complete)
 
     // Bridge map for legacy progress entries: progress_uuid → progress_parent_uuid.
     // PR #24099 removed progress from isTranscriptMessage, so old transcripts with
@@ -1276,6 +1283,9 @@ export async function loadTranscriptFile(
     const progressBridge = new Map<string, UUID | null>()
 
     for (const entry of entries) {
+      if (opts?.onEntryUuid && entry && typeof entry === 'object' && 'uuid' in entry && typeof entry.uuid === 'string') {
+        opts.onEntryUuid(entry.uuid)
+      }
       // Legacy progress check runs before the Entry-typed else-if chain —
       // progress is not in the Entry union, so checking it after TypeScript
       // has narrowed `entry` intersects to `never`.
@@ -1332,6 +1342,7 @@ export async function loadTranscriptFile(
     // （web 映射缝 = resourceLimit / ioUnavailable 分态）；既有语义保持 =
     // 其余读取失败吞为空载（ENOENT 等）。
     if (
+      opts?.onEntryUuid ||
       e instanceof TranscriptTooLargeError ||
       e instanceof TranscriptChangedDuringReadError
     ) {

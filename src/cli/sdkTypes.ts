@@ -79,6 +79,17 @@ export interface SdkResultMessage {
   [key: string]: unknown
 }
 
+/** Opt-in proof of an explicit user row in the main session transcript. */
+interface SdkUserMessageSaved {
+  type: 'user_message_saved'
+  v: 1
+  session_id: string
+  user_message_id: string
+  workspace_id?: string
+  turn_id?: string
+  run_id?: string
+}
+
 /**
  * SDK wire 消息联合（封闭 4 成员）。旧仓尾开放成员裁：开放
  * `type: string` 成员会污染判别式窄化（`message.type === 'control_response'`
@@ -202,6 +213,7 @@ export type StdinMessage =
 /** stdout 写面：SDK 消息 + 控制协议（StructuredIO.write / print drain 环写点）。 */
 export type StdoutMessage =
   | SDKMessage
+  | SdkUserMessageSaved
   | SDKControlRequest
   | SDKControlResponse
   | SdkControlCancelRequest

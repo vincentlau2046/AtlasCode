@@ -27,6 +27,7 @@ import { serializeApprovalRequestReason, type ApprovalRequestReason } from './pe
 // W47-CD CD0：file_preview 臂类型（构造器单源在 ./filePreviewArm——装配点 =
 // print.ts settleApprovalViaChannel；本文件只消费类型 + digest/重哈希判定面）。
 import type { FilePreviewArm } from './filePreviewArm'
+import type { AgentApprovalPreview } from './agentApprovalPreview'
 
 // ── W-APPROVALPREVIEW-1（0.1.154 契约，D7 完整性 + D8 绑定一次性）──
 // 冻结落钉 c/d/e/f 见工单 §6；wire v2 = approval_request 增 operation_id /
@@ -38,7 +39,7 @@ const COMMAND_TOOLS = new Set(['Bash', 'PowerShell'])
 const FILE_TOOLS = new Set(['Read', 'Edit', 'Write', 'NotebookEdit'])
 const NETWORK_TOOLS = new Set(['WebFetch', 'WebSearch'])
 
-export type ApprovalKind = 'command' | 'file' | 'network' | 'other' | 'plan'
+export type ApprovalKind = 'command' | 'file' | 'network' | 'other' | 'plan' | 'agent'
 
 /** W-P40-3 AC-05（0.1.164 候）：kind 'plan' 登记面——ExitPlanMode 审批对象
  * = 计划载荷本体，臂即安全投影（§10 订正 1；'other' 未登记语义零变）。 */
@@ -200,7 +201,7 @@ const UNSAFE_DISPLAY_RE =
 // lastIndex；本对象永不参与 test）。
 const UNSAFE_DISPLAY_RE_GLOBAL = new RegExp(UNSAFE_DISPLAY_RE.source, 'g')
 
-function isSafeDisplayValue(v: string): boolean {
+export function isSafeDisplayValue(v: string): boolean {
   return !UNSAFE_DISPLAY_RE.test(v)
 }
 
@@ -405,17 +406,22 @@ export class StreamJsonApprovalChannel {
      * fail-closed 兜底（Write/Edit 恒 unavailable/sensitive）。
      */
     filePreviewArm?: FilePreviewArm
+    /** False keeps an unreviewable Agent request on the existing unavailable route. */
+    agentPreview?: AgentApprovalPreview | false
   }): Promise<StreamJsonApprovalDecision> {
     const approvalId = randomUUID()
     const operationId = randomUUID() // 不透明 operationId（D8 绑定面）
-    const kind = classifyApprovalKind(req.toolName)
-    const digest =
-      kind === 'plan' && req.planArm !== undefined
+    const scopedAgent = req.toolName === 'Agent' && req.agentPreview !== undefined
+    const agentPreview = scopedAgent ? req.agentPreview || undefined : undefined
+    const kind = agentPreview ? 'agent' : classifyApprovalKind(req.toolName)
+    const digest: ApprovalDigest = agentPreview
+      ? { state: 'complete', fields: {} }
+      : kind === 'plan' && req.planArm !== undefined
         ? digestFromPlanArm(req.planArm)
         : req.filePreviewArm !== undefined
           ? digestFromFilePreviewArm(req.filePreviewArm)
           : buildApprovalDigest(req.toolName, req.input)
-    const purpose = sanitizePurpose(req.input?.['description'])
+    const purpose = scopedAgent ? undefined : sanitizePurpose(req.input?.['description'])
     await this.deps.write({
       type: 'approval_request',
       approval_id: approvalId,
@@ -429,7 +435,7 @@ export class StreamJsonApprovalChannel {
       reason: serializeApprovalRequestReason(req.reason),
       // W4：Always 候选（§2 rule_offer 形；scopes 双形 + 候选有效期 +
       // 规则集 revision 绑定）。
-      ...(req.ruleOffer !== undefined
+      ...(!scopedAgent && req.ruleOffer !== undefined
         ? {
             rule_offer: {
               v: 1,
@@ -448,6 +454,7 @@ export class StreamJsonApprovalChannel {
       ...(req.filePreviewArm !== undefined
         ? { file_preview: req.filePreviewArm }
         : {}),
+      ...(agentPreview ? { agent_preview: agentPreview } : {}),
       session_id: req.sessionId,
     })
     // pending-gated 消费窗：仅此处拉 stdin 行（C1-d）。
@@ -484,7 +491,10 @@ export class StreamJsonApprovalChannel {
             'scope',
             'expected_revision',
           ])
-        : new Set(['type', 'approval_id', 'decision', 'session_id'])
+        : new Set([
+            'type', 'approval_id', 'decision', 'session_id',
+            ...(agentPreview ? ['operation_id', 'input_sha256'] : []),
+          ])
       const extraKeys = Object.keys(rec).filter(k => !allowedKeys.has(k))
       if (extraKeys.length > 0) {
         this.warn(
@@ -529,6 +539,12 @@ export class StreamJsonApprovalChannel {
           )
           return 'denied'
         }
+        if (rec.decision === 'approved' && agentPreview &&
+            (rec.session_id !== req.sessionId || rec.operation_id !== operationId ||
+              rec.input_sha256 !== agentPreview.input_sha256)) {
+          this.warn('[approval-channel] decision for unverified Agent input ignored')
+          continue
+        }
         // W47-CD CD0b：决策期重哈希（SDD §CD0b——approved 决策落定前对目标
         // 文件重哈希，与装配时 pre_sha256 比对；失配 = 目标在决策窗内被外部
         // 改动 → approved 映射 denied fail closed，决定至多一次语义保持）。
@@ -549,7 +565,7 @@ export class StreamJsonApprovalChannel {
         const scope = rec.scope
         const expectedRevision = rec.expected_revision
         if (
-          this.deps.decideAndSave === undefined ||
+          scopedAgent || this.deps.decideAndSave === undefined ||
           typeof rec.offer_id !== 'string' ||
           rec.operation_id !== operationId ||
           (scope !== 'session' && scope !== 'workspace') ||

@@ -84,10 +84,9 @@ import {
 import { loadReplayPage } from './replayPaging'
 import type { SessionFileEntry, SessionStoreAdapter } from './sessionStoreAdapter'
 import { createNodeFsSessionStoreAdapter } from './sessionStoreAdapter'
-// S0-R4 件 A（呈批书 L1）：搜索文本面真体复用（含 WeakMap 缓存 +
-// RENDERED_AS_SENTINEL 防虚影；缓存键 = 消息对象实例——跨请求零共享可变
-// 会话态，双实例隔离机制面）。engine/session 子域内 import（载体闭包允许面）。
-import { renderableSearchText } from '../../engine/session/search'
+// S0-R4 件 A（呈批书 L1）：复用搜索可见文本与防虚影过滤。
+// engine/session 子域内 import（载体闭包允许面）。
+import { renderableSearchSnippet } from '../../engine/session/search'
 
 export type ReadonlySessionScopes = ReadonlyArray<{
   scopeId: string
@@ -731,7 +730,7 @@ export function createReadonlySessionRuntime(
      * - 每会话经 engine 注入缝 loadTranscriptFull（opts 在场支 = fd 链域；
      *   expectIno = adapter statTranscript ino 采样，F1 授权锚同形）取全量
      *   加载后按有效会话投影链（terminal leaf 同规则镜像）逐消息
-     *   renderableSearchText 匹配（大小写码点折叠；死分支不搜索防虚影）。
+     *   按可见文本作不区分大小写的字面匹配，摘要保留原文（死分支不搜索）。
      * - 取消语义 A：per-session × per-record 检查点轮询；中止 → 'cancelled'
      *   分态，零 partial payload（弃半扫，不携带部分结果）。
      * - 扫描界双界单源 limits.ts：maxScanSessions（会话集）×
@@ -829,16 +828,11 @@ export function createReadonlySessionRuntime(
               throw new WebSessionError('cancelled', 'operation aborted')
             }
             if (m.type !== 'user' && m.type !== 'assistant') continue
-            const text = renderableSearchText(
-              m as unknown as Parameters<typeof renderableSearchText>[0],
+            const snippet = renderableSearchSnippet(
+              m as unknown as Parameters<typeof renderableSearchSnippet>[0],
+              needle,
             )
-            const idx = text.indexOf(needle)
-            if (idx === -1) continue
-            // snippet：命中起点起 ≤512 code points（Array.from 保 surrogate
-            // pair 完整；1024 UTF-16 units ≥ 512 code points 恒成立）
-            const snippet = Array.from(text.slice(idx, idx + 1024))
-              .slice(0, 512)
-              .join('')
+            if (snippet === undefined) continue
             results.push({
               sessionId: entry.sessionId,
               messageId: m.uuid,

@@ -140,9 +140,31 @@ describe('格 1: searchSessions 功能格', () => {
       const res = await rt.searchSessions({ scopeId: 'sc1', query: 'GOLDEN' })
       // 大小写折叠：两 golden 会话命中，mtime desc 序
       expect(res.results.map(r => r.sessionId)).toEqual(['ord-new', 'ord-old'])
+      expect(res.results.map(r => r.snippet)).toEqual(['golden in lowercase', 'GOLDEN in caps'])
       const cjk = await rt.searchSessions({ scopeId: 'sc1', query: '金色检索' })
       expect(cjk.results.map(r => r.sessionId)).toEqual(['ord-mid'])
       expect(cjk.results[0].messageId).toBe('o2')
+    } finally {
+      await rt.close()
+    }
+  })
+
+  test('摘要按原文定位 Unicode 展开并保留整段小写匹配语义', async () => {
+    newScope('g1-unicode-snippet')
+    const text = `İ🙂İ ΒΟΣ .Needle${'🙂'.repeat(520)}`
+    seedSession('unicode.jsonl', [{ uuid: 'unicode', parent: null, text }], 4_800)
+    const rt = await makeRuntime()
+    try {
+      const literal = await rt.searchSessions({ scopeId: 'sc1', query: '.NEEDLE' })
+      expect(literal.results[0].snippet).toBe('.Needle' + '🙂'.repeat(505))
+
+      const withinExpansion = await rt.searchSessions({ scopeId: 'sc1', query: '\u0307🙂' })
+      expect(withinExpansion.results[0].snippet.startsWith('İ🙂İ ΒΟΣ .Needle')).toBe(true)
+
+      const finalSigma = await rt.searchSessions({ scopeId: 'sc1', query: 'βος' })
+      expect(finalSigma.results[0].snippet.startsWith('ΒΟΣ .Needle')).toBe(true)
+      const nonFinalSigma = await rt.searchSessions({ scopeId: 'sc1', query: 'βοσ' })
+      expect(nonFinalSigma.results).toEqual([])
     } finally {
       await rt.close()
     }
