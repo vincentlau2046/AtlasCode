@@ -131,6 +131,8 @@ type Props = {
    *  (e.g. /export via renderToString) where the memory concern doesn't apply
    *  and the "already in scrollback" justification doesn't hold. */
   disableRenderCap?: boolean;
+  /** Retain messages before a compact boundary even outside the fullscreen view. */
+  includePreCompactHistory?: boolean;
   /** In-transcript cursor; expanded overrides verbose for selected message. */
   cursor?: MessageActionsState | null;
   setCursor?: (cursor: MessageActionsState | null) => void;
@@ -237,6 +239,7 @@ const MessagesImpl = ({
   scanElement,
   setPositions,
   disableRenderCap = false,
+  includePreCompactHistory = false,
   cursor = null,
   setCursor,
   cursorNavRef,
@@ -363,7 +366,7 @@ const MessagesImpl = ({
     // (this PR's core goal — full history in UI, filter only for the model).
     // Also avoids a UUID mismatch: normalizeMessages derives new UUIDs, so
     // projectSnippedView's check against original removedUuids would fail.
-    const compactAwareMessages = verbose || isFullscreenEnvEnabled() ? normalizedMessages : getMessagesAfterCompactBoundary(normalizedMessages as any, {
+    const compactAwareMessages = includePreCompactHistory || verbose || isFullscreenEnvEnabled() ? normalizedMessages : getMessagesAfterCompactBoundary(normalizedMessages as any, {
       includeSnipped: true
     });
     const messagesToShowNotTruncated = reorderMessagesInUI((compactAwareMessages.filter((msg_2): msg_2 is Exclude<NormalizedMessage, ProgressMessageType> => msg_2.type !== 'progress') as any)
@@ -386,7 +389,7 @@ const MessagesImpl = ({
       hasTruncatedMessages,
       hiddenMessageCount
     };
-  }, [verbose, normalizedMessages, isTranscriptMode, syntheticStreamingToolUseMessages, shouldTruncate, tools]);
+  }, [includePreCompactHistory, verbose, normalizedMessages, isTranscriptMode, syntheticStreamingToolUseMessages, shouldTruncate, tools]);
 
   // Cheap slice — only runs when scroll range or slice config changes.
   const renderableMessages = useMemo(() => {

@@ -5,7 +5,7 @@ import { c as _c } from "react/compiler-runtime";
 // biome-ignore-all assist/source/organizeImports: ANT-ONLY import markers must not be reordered
 import { feature, PRODUCT_BRAND } from 'src/shared'; // BR-1（spec §6.2）：terminalTitle 品牌字面改经 shared 单一事实源（F5 stub import 保留：dev source-direct 可翻 TRANSCRIPT_CLASSIFIER，见 src/native-ts/bunBundle.ts）
 // #260 P0（2026-10-03 斗兽棋 "Request timed out"）：LLM 超时错误行 remediation 提示面
-import { getCurrentLlmTimeoutMs, getCurrentEndpointLabel, llmTimeoutRemediationHint, gatewayUnreachableRemediationHint } from 'src/modelprovider';
+import { getCurrentLlmTimeoutMs, getCurrentEndpointLabel, llmTimeoutRemediationHint, gatewayUnreachableRemediationHint, ModelPoolExhaustedError } from 'src/modelprovider';
 import { spawnSync } from 'child_process';
 import { getTotalInputTokens } from 'src/bootstrap'
 import { snapshotOutputTokensForTurn, getCurrentTurnTokenBudget, getTurnOutputTokens, getBudgetContinuationCount } from 'src/tui/bootstrapState.js';
@@ -21,6 +21,7 @@ import { useTerminalSize } from '../hooks/useTerminalSize.js';
 import { useSearchHighlight } from '../ink/hooks/use-search-highlight.js';
 import type { JumpHandle } from '../components/VirtualMessageList.js';
 import { renderMessagesToPlainText } from '../utils/exportRenderer.js';
+import { prepareTranscriptExport } from '../utils/transcriptExportHistory.js';
 import { openFileInExternalEditor } from '../utils/editor.js';
 import { writeFile } from 'fs/promises';
 import { Box, Text, useStdin, useTheme, useTerminalFocus, useTerminalTitle, useTabStatus } from '../ink.js';
@@ -147,7 +148,7 @@ import { clearSpeculativeChecks } from '../tools/BashTool/bashPermissions.js';
 import type { AutoUpdaterResult } from '../utils/autoUpdater.js';
 import { getGlobalConfig, saveGlobalConfig, getGlobalConfigWriteCount } from '../utils/config.js';
 import { getFeatureValue_CACHED_MAY_BE_STALE } from 'src/tui/services/analytics/growthbook.js';
-import { textForResubmit, handleMessageFromStream, type StreamingToolUse, type StreamingThinking, isCompactBoundaryMessage, getMessagesAfterCompactBoundary, getContentText, createUserMessage, createAssistantMessage, createTurnDurationMessage, createAgentsKilledMessage, createApiMetricsMessage, createSystemMessage, createCommandInputMessage, formatCommandInputTags } from '../utils/messages.js';
+import { textForResubmit, handleMessageFromStream, type StreamingToolUse, type StreamingThinking, isCompactBoundaryMessage, getMessagesAfterCompactBoundary, getContentText, createUserMessage, createUserInterruptionMessage, INTERRUPT_MESSAGE, INTERRUPT_MESSAGE_FOR_TOOL_USE, createTurnDurationMessage, createAgentsKilledMessage, createApiMetricsMessage, createSystemMessage, createCommandInputMessage, formatCommandInputTags } from '../utils/messages.js';
 import { generateSessionTitle } from '../utils/sessionTitle.js';
 import { BASH_INPUT_TAG, COMMAND_MESSAGE_TAG, COMMAND_NAME_TAG, LOCAL_COMMAND_STDOUT_TAG } from '../../kernel/constants/xml.js';
 import { escapeXml } from '../utils/xml.js';
@@ -159,6 +160,7 @@ import { useMailboxBridge } from '../hooks/useMailboxBridge.js';
 import { queryCheckpoint, logQueryProfileReport } from '../utils/queryProfiler.js';
 import type { Message as MessageType, UserMessage, ProgressMessage, HookResultMessage, PartialCompactDirection } from '../../kernel/types/message.js';
 import { queryEngineLoopStream, type AgentLoopResult, type EngineLoopStreamEvent } from 'src/tui/loopEvents';
+import { startTaskTurn, type TaskTurnRequest } from '../utils/taskTurns.js';
 import { buildReplLoopParams } from 'src/tui/replLoopDeps';
 import type { McpToolBackgroundedInfo } from 'src/tui/loopEvents';
 import { mergeClients, useMergedClients } from '../hooks/useMergedClients.js';
@@ -186,7 +188,7 @@ import { resumeAgentBackground } from '../tools/AgentTool/resumeAgent.js';
 import { useMainLoopModel } from '../hooks/useMainLoopModel.js';
 import { useAppState, useSetAppState, useAppStateStore } from '../state/AppState.js';
 import type { ContentBlockParam, ImageBlockParam } from '../../kernel/types/atlas.js';
-import type { ProcessUserInputContext } from '../utils/processUserInput/processUserInput.js';
+import { processUserInput, type ProcessUserInputContext } from '../utils/processUserInput/processUserInput.js';
 import type { PastedContent } from '../utils/config.js';
 import { copyPlanForFork, copyPlanForResume, getPlanSlug, setPlanSlug } from '../utils/plans.js';
 import { clearSessionMetadata, resetSessionFilePointer, adoptResumedSessionFile, removeTranscriptMessage, restoreSessionMetadata, getCurrentSessionTitle, isEphemeralToolProgress, isLoggableMessage, saveWorktreeState, getAgentTranscript } from '../utils/sessionStorage.js';
@@ -280,7 +282,7 @@ import { FullscreenLayout, useUnseenDivider, computeUnseenDivider } from '../com
 import { SessionTreeScreen } from './SessionTreeScreen.js';
 import { DebugPanel } from '../components/DebugPanel/DebugPanel.js';
 import { useDebugEventTracker } from '../components/DebugPanel/useDebugEventTracker.js';
-import { isFullscreenEnvEnabled, maybeGetTmuxMouseHint, isMouseTrackingEnabled, setFullscreenRuntimeOverride } from '../utils/fullscreen.js';
+import { isFullscreenEnvEnabled, isTranscriptFullscreenEnabled, maybeGetTmuxMouseHint, isMouseTrackingEnabled, setFullscreenRuntimeOverride } from '../utils/fullscreen.js';
 import { ENABLE_MOUSE_TRACKING, DISABLE_MOUSE_TRACKING } from '../ink/termio/dec.js';
 import { AlternateScreen } from '../ink/components/AlternateScreen.js';
 import { ScrollKeybindingHandler } from '../components/ScrollKeybindingHandler.js';
@@ -303,6 +305,15 @@ const RECENT_SCROLL_REPIN_WINDOW_MS = 3000;
 // Use LRU cache to prevent unbounded memory growth
 // 100 files should be sufficient for most coding sessions while preventing
 // memory issues when working across many files in large projects
+
+function isUserCancellationError(signal: AbortSignal, error: unknown): boolean {
+  if (signal.reason !== 'user-cancel') return false;
+  if (error === signal.reason) return true;
+  if (error instanceof Error && ['AbortError', 'APIUserAbortError'].includes(error.name)) return true;
+  return error instanceof ModelPoolExhaustedError && error.failures.length > 0 &&
+    error.failures.every(failure => failure.code === 'error' &&
+      /^(?:user-cancel|request was aborted\.?|the operation was aborted\.?)$/i.test(failure.raw ?? ''));
+}
 
 function median(values: number[]): number {
   const sorted = [...values].sort((a, b) => a - b);
@@ -856,6 +867,7 @@ export function REPL({
   // REPL bridge to abort the active query when a remote interrupt arrives.
   const abortControllerRef = useRef<AbortController | null>(null);
   abortControllerRef.current = abortController;
+  const toolInterruptReceipts = useRef(new WeakSet<AbortController>());
 
   // Ref for the bridge result callback — set after useReplBridge initializes,
   // read in the onQuery finally block to notify mobile clients that a turn ended.
@@ -1278,9 +1290,13 @@ export function REPL({
 
   // Frozen state for transcript mode - stores lengths instead of cloning arrays for memory efficiency
   const [frozenTranscriptState, setFrozenTranscriptState] = useState<{
-    messagesLength: number;
-    streamingToolUsesLength: number;
+    messages: MessageType[];
+    streamingToolUses: StreamingToolUse[];
   } | null>(null);
+  const [transcriptHistory, setTranscriptHistory] = useState<MessageType[] | null>(null);
+  const [loadingTranscriptHistory, setLoadingTranscriptHistory] = useState(false);
+  const transcriptReadGeneration = useRef(0);
+  const transcriptDraftCursor = useRef<{ sessionId: string; input: string; offset: number } | null>(null);
   // Initialize input with any early input that was captured before REPL was ready.
   // Using lazy initialization ensures cursor offset is set correctly in PromptInput.
   const [inputValue, setInputValueRaw] = useState(() => consumeEarlyInput());
@@ -1402,11 +1418,9 @@ export function REPL({
     setStreamingText(f);
   }, [showStreamingText]);
 
-  // Hide the in-progress source line so text streams line-by-line, not
-  // char-by-char. lastIndexOf returns -1 when no newline, giving '' → null.
-  // Guard on showStreamingText so toggling reducedMotion mid-stream
-  // immediately hides the streaming preview.
-  const visibleStreamingText = streamingText && showStreamingText ? streamingText.substring(0, streamingText.lastIndexOf('\n') + 1) || null : null;
+  // StreamingMarkdown renders the growing block as well as completed blocks.
+  // A response with no newline can still show progress before completion.
+  const visibleStreamingText = showStreamingText && streamingText?.trim() ? streamingText : null;
   const [lastQueryCompletionTime, setLastQueryCompletionTime] = useState(0);
   const [spinnerMessage, setSpinnerMessage] = useState<string | null>(null);
   const [spinnerColor, setSpinnerColor] = useState<keyof Theme | null>(null);
@@ -1939,26 +1953,22 @@ export function REPL({
     if (was !== now) repinScroll();
     prevDialogRef.current = focusedInputDialog;
   }, [focusedInputDialog, repinScroll]);
-  function onCancel() {
+  function onCancel(rewind = false) {
     if (focusedInputDialog === 'elicitation') {
       // Elicitation dialog handles its own Escape, and closing it shouldn't affect any loading state.
       return;
     }
     logForDebugging(`[onCancel] focusedInputDialog=${focusedInputDialog} streamMode=${streamMode}`);
 
-    queryGuard.forceEnd();
-    skipIdleCheckRef.current = false;
-
-    // Preserve partially-streamed text so the user can read what was
-    // generated before pressing Esc. Pushed before resetLoadingState clears
-    // streamingText, and before query.ts yields the async interrupt marker,
-    // giving final order [user, partial-assistant, [Request interrupted by user]].
-    if (streamingText?.trim()) {
-      setMessages(prev => [...prev, createAssistantMessage({
-        content: streamingText
-      })]);
+    const controller = abortControllerRef.current;
+    const drainLocalTurn = !rewind && !activeRemote.isRemoteMode && controller && queryGuard.isActive;
+    if (drainLocalTurn && controller.signal.aborted) return;
+    if (!drainLocalTurn) {
+      queryGuard.forceEnd();
+      skipIdleCheckRef.current = false;
+      resetLoadingState();
     }
-    resetLoadingState();
+    if (rewind) controller?.abort('rewind');
 
     // Clear any active token budget so the backstop doesn't fire on
     // a stale budget if the query generator hasn't exited yet.
@@ -1966,31 +1976,30 @@ export function REPL({
       snapshotOutputTokensForTurn(null);
     }
     if (focusedInputDialog === 'tool-permission') {
-      // Tool use confirm handles the abort signal itself
+      // The dialog owns its request result. The controller also covers races
+      // where another handler has already claimed the decision.
       toolUseConfirmQueue[0]?.onAbort();
       setToolUseConfirmQueue([]);
+      controller?.abort('user-cancel');
     } else if (focusedInputDialog === 'prompt') {
       // Reject all pending prompts and clear the queue
       for (const item of promptQueue) {
         item.reject(new Error('Prompt cancelled by user'));
       }
       setPromptQueue([]);
-      abortController?.abort('user-cancel');
+      controller?.abort('user-cancel');
     } else if (activeRemote.isRemoteMode) {
       // Remote mode: send interrupt signal to CCR
       activeRemote.cancelRequest();
     } else {
-      abortController?.abort('user-cancel');
+      controller?.abort('user-cancel');
     }
 
-    // Clear the controller so subsequent Escape presses don't see a stale
-    // aborted signal. Without this, canCancelRunningTask is false (signal
-    // defined but .aborted === true), so isActive becomes false if no other
-    // activating conditions hold — leaving the Escape keybinding inactive.
-    setAbortController(null);
-
-    // forceEnd() skips the finally path — fire directly (aborted=true).
-    void mrOnTurnComplete(messagesRef.current, true);
+    if (!drainLocalTurn) {
+      setAbortController(null);
+      // forceEnd() skips the query's normal finally cleanup.
+      void mrOnTurnComplete(messagesRef.current, true);
+    }
   }
 
   // Function to handle queued command when canceling a permission request
@@ -2471,7 +2480,7 @@ export function REPL({
       }));
     });
   }, [setMessages, setResponseLength, setStreamMode, setStreamingToolUses, setStreamingThinking, onStreamingText, setAppState]);
-  const onQueryImpl = useCallback(async (messagesIncludingNewMessages: MessageType[], newMessages: MessageType[], abortController: AbortController, shouldQuery: boolean, additionalAllowedTools: string[], mainLoopModelParam: string, effort?: EffortValue) => {
+  const onQueryImpl = useCallback(async (messagesIncludingNewMessages: MessageType[], newMessages: MessageType[], abortController: AbortController, shouldQuery: boolean, additionalAllowedTools: string[], mainLoopModelParam: string, generation: number, effort?: EffortValue) => {
     // Prepare IDE integration for new prompt. Read mcpClients fresh from
     // store — useManageMCPConnections may have populated it since the
     // render that captured this closure (same pattern as computeTools).
@@ -2600,6 +2609,8 @@ export function REPL({
       return c
     }),
     ]);
+    if (queryGuard.generation !== generation) return;
+    if (abortController.signal.reason === 'user-cancel') return;
     logForDebugging('[REPL] context loading done');
     const userContext = {
       ...baseUserContext,
@@ -2622,7 +2633,8 @@ export function REPL({
     // W3-3b（§8.74.15）：REPL 活链路 → engine loop 活态装配（config 驱动构建器
     // 之外的第二条消费面——TPC/tools 是 React 活态，进程启动期无法构建）。
     const { deps: loopDeps, args: loopArgs } = buildReplLoopParams({
-      messages: messagesIncludingNewMessages,
+      messages: messagesIncludingNewMessages.filter(message => message.type !== 'user' ||
+        getContentText(message.message.content) !== INTERRUPT_MESSAGE),
       userContext,
       systemPrompt,
       systemContext,
@@ -2675,11 +2687,28 @@ export function REPL({
     let loopResult: AgentLoopResult | undefined;
     {
       let iter: IteratorResult<EngineLoopStreamEvent, AgentLoopResult> = await loopGen.next();
-      while (!iter.done) {
-        onQueryEvent(iter.value);
+      while (iter.done === false) {
+        if (queryGuard.generation === generation) {
+          const event = iter.value;
+          const cancelling = abortController.signal.reason === 'user-cancel';
+          if (cancelling && event.type === 'user') {
+            const content = (event.message as UserMessage['message'] | undefined)?.content;
+            if (Array.isArray(content) && content.some(block => block.type === 'tool_result' &&
+              typeof block.content === 'string' && block.content.includes(INTERRUPT_MESSAGE_FOR_TOOL_USE))) {
+              toolInterruptReceipts.current.add(abortController);
+            }
+          }
+          if (!cancelling || (event.type !== 'stream_delta' && event.type !== 'tool_heartbeat' &&
+            event.type !== 'stream_request_start')) {
+            onQueryEvent(event);
+          }
+        }
         iter = await loopGen.next();
       }
       loopResult = iter.value;
+    }
+    if (queryGuard.generation !== generation || abortController.signal.reason === 'user-cancel') {
+      return loopResult;
     }
     if (loopResult?.emptyTerminated) {
       setMessages(prev => [...prev, createSystemMessage('本轮未产生任何响应（模型空输出，已重试仍为空）。请重试，或检查网关连接与模型配置。', 'warning')]);
@@ -2693,8 +2722,13 @@ export function REPL({
 
     // Signal that a query turn has completed successfully
     await onTurnComplete?.(messagesRef.current);
-  }, [initialMcpClients, resetLoadingState, getToolUseContext, toolPermissionContext, setAppState, customSystemPrompt, onTurnComplete, appendSystemPrompt, canUseTool, mainThreadAgentDefinition, onQueryEvent, sessionTitle, titleDisabled]);
-  const onQuery = useCallback(async (newMessages: MessageType[], abortController: AbortController, shouldQuery: boolean, additionalAllowedTools: string[], mainLoopModelParam: string, onBeforeQueryCallback?: (input: string, newMessages: MessageType[]) => Promise<boolean>, input?: string, effort?: EffortValue): Promise<void> => {
+    return loopResult;
+  }, [initialMcpClients, queryGuard, resetLoadingState, getToolUseContext, toolPermissionContext, setAppState, customSystemPrompt, onTurnComplete, appendSystemPrompt, canUseTool, mainThreadAgentDefinition, onQueryEvent, sessionTitle, titleDisabled]);
+  const onQuery = useCallback(async (newMessages: MessageType[], abortController: AbortController, shouldQuery: boolean, additionalAllowedTools: string[], mainLoopModelParam: string, onBeforeQueryCallback?: (input: string, newMessages: MessageType[]) => Promise<boolean>, input?: string, effort?: EffortValue, taskTurn?: TaskTurnRequest): Promise<void> => {
+    if (taskTurn && (isRemoteSession || activeRemote.isRemoteMode || store.getState().viewingAgentTaskId)) {
+      setMessages(prev => [...prev, createSystemMessage('Run file tasks from the local main session.', 'warning')]);
+      return;
+    }
     // If this is a teammate, mark them as active when starting a turn
     if (isAgentSwarmsEnabled()) {
       const teamName = getTeamName();
@@ -2710,6 +2744,10 @@ export function REPL({
     // Returns null if already running — no separate check-then-set.
     const thisGeneration = queryGuard.tryStart();
     if (thisGeneration === null) {
+      if (taskTurn) {
+        setMessages(prev => [...prev, createSystemMessage('A turn is in progress. Reopen /tasklist to run this task when it is idle.', 'warning')]);
+        return;
+      }
 
       // Extract and enqueue user message text, skipping meta messages
       // (e.g. expanded skill content, tick prompts) that should not be
@@ -2724,10 +2762,47 @@ export function REPL({
       });
       return;
     }
+    let taskExecution: Awaited<ReturnType<typeof startTaskTurn>> | undefined;
+    let loopResult: AgentLoopResult | undefined;
     try {
       // isLoading is derived from queryGuard — tryStart() above already
       // transitioned dispatching→running, so no setter call needed here.
       resetTimingRefs();
+      if (taskTurn) {
+        if (abortController.signal.aborted) return;
+        input = [
+          `Work on file task #${taskTurn.taskId} in this session.`,
+          taskTurn.subject,
+          taskTurn.description,
+          'Leave task completion for the user to verify.',
+        ].filter(Boolean).join('\n\n');
+        const messages = messagesRef.current;
+        const processed = await processUserInput({
+          input,
+          mode: 'prompt',
+          setToolJSX,
+          context: getToolUseContext(messages, [], abortController, mainLoopModelParam),
+          messages,
+          querySource: getQuerySourceForREPL(),
+          canUseTool,
+          skipSlashCommands: true,
+        });
+        if (abortController.signal.aborted) return;
+        if (!processed.shouldQuery) {
+          setMessages(prev => [...prev, ...processed.messages]);
+          return;
+        }
+        taskExecution = await startTaskTurn(taskTurn);
+        if (abortController.signal.aborted) return;
+        if (fileHistoryEnabled()) {
+          for (const message of processed.messages.filter(selectableUserMessagesFilter)) {
+            void fileHistoryMakeSnapshot((updater: (prev: FileHistoryState) => FileHistoryState) => {
+              setAppState(prev => ({ ...prev, fileHistory: updater(prev.fileHistory) }));
+            }, message.uuid as any);
+          }
+        }
+        newMessages = [...processed.messages, ...newMessages];
+      }
       setMessages(oldMessages => [...oldMessages, ...newMessages]);
       responseLengthRef.current = 0;
       if (feature('TOKEN_BUDGET')) {
@@ -2755,8 +2830,9 @@ export function REPL({
           return;
         }
       }
-      await onQueryImpl(latestMessages, newMessages, abortController, shouldQuery, additionalAllowedTools, mainLoopModelParam, effort);
+      loopResult = await onQueryImpl(latestMessages, newMessages, abortController, shouldQuery, additionalAllowedTools, mainLoopModelParam, thisGeneration, effort);
     } catch (error) {
+      if (queryGuard.generation !== thisGeneration || isUserCancellationError(abortController.signal, error)) return;
       // R1（P0 静默终止，异常面）：turn 异常原为 unhandled rejection（原 try/finally
       // 无 catch）→ 用户只见 spinner 停、无错误行、无落盘 = 主诉「无响应」。出用户
       // 可见错误行 + logError 留痕；finally 仍跑清理（resetLoadingState / onTurnComplete）。
@@ -2770,6 +2846,42 @@ export function REPL({
       const gwHint = gatewayUnreachableRemediationHint(error, endpointLabel);
       setMessages(prev => [...prev, createSystemMessage(`本轮执行出错：${errorMessage(error)}。${llmTimeoutHint ? `${llmTimeoutHint} ` : ''}${gwHint ? `${gwHint} ` : ''}请重试。`, 'error')]);
     } finally {
+      if (taskExecution) {
+        const { task } = taskExecution;
+        const outcome = abortController.signal.aborted ? 'interrupted'
+          : loopResult?.terminated && !loopResult.emptyTerminated && !loopResult.deferred ? 'completed'
+            : 'failed';
+        try {
+          await taskExecution.finish(outcome);
+          const result = outcome === 'completed' ? 'run finished. Verify it in /tasklist.' : `run ${outcome}. See /tasklist.`;
+          if (taskTurn?.sessionId === getSessionId()) {
+            setMessages(prev => [...prev, {
+              ...createSystemMessage(`Task #${task.id} ${result}`, outcome === 'completed' ? 'info' : 'warning'),
+              subtype: 'task_run_outcome',
+            }]);
+          }
+        } catch (error) {
+          logError(error);
+          if (taskTurn?.sessionId === getSessionId()) {
+            setMessages(prev => [...prev, createSystemMessage(`Task #${task.id} execution needs verification. ${errorMessage(error)}`, 'error')]);
+          }
+        }
+      }
+      if (queryGuard.generation === thisGeneration && abortController.signal.reason === 'user-cancel') {
+        // Decide whether to restore the draft using the settled conversation,
+        // before adding the display receipt or releasing the queue.
+        if (!taskTurn && inputValueRef.current === '' && getCommandQueueLength() === 0 && !store.getState().viewingAgentTaskId) {
+          const msgs = messagesRef.current;
+          const lastUserMsg = msgs.findLast(selectableUserMessagesFilter);
+          if (lastUserMsg && messagesAfterAreOnlySynthetic(msgs, msgs.lastIndexOf(lastUserMsg))) {
+            removeLastFromHistory();
+            restoreMessageSyncRef.current(lastUserMsg);
+          }
+        }
+        if (!toolInterruptReceipts.current.has(abortController)) {
+          setMessages(prev => [...prev, createUserInterruptionMessage({})]);
+        }
+      }
       // queryGuard.end() atomically checks generation and transitions
       // running→idle. Returns false if a newer query owns the guard
       // (cancel+resubmit race where the stale finally fires as a microtask).
@@ -2780,6 +2892,7 @@ export function REPL({
         // if onQueryImpl throws. onTurnComplete is called separately in
         // onQueryImpl only on successful completion.
         resetLoadingState();
+        setAbortController(current => current === abortController ? null : current);
         await mrOnTurnComplete(messagesRef.current, abortController.signal.aborted);
 
         // Notify bridge clients that the turn is complete so mobile apps
@@ -2824,42 +2937,10 @@ export function REPL({
             setMessages(prev => [...prev, createTurnDurationMessage(turnDurationMs, budgetInfo, count(prev, isLoggableMessage))]);
           }
         }
-        // Clear the controller so CancelRequestHandler's canCancelRunningTask
-        // reads false at the idle prompt. Without this, the stale non-aborted
-        // controller makes ctrl+c fire onCancel() (aborting nothing) instead of
-        // propagating to the double-press exit flow.
-        setAbortController(null);
       }
 
-      // Auto-restore: if the user interrupted before any meaningful response
-      // arrived, rewind the conversation and restore their prompt — same as
-      // opening the message selector and picking the last message.
-      // This runs OUTSIDE the queryGuard.end() check because onCancel calls
-      // forceEnd(), which bumps the generation so end() returns false above.
-      // Guards: reason === 'user-cancel' (onCancel/Esc; programmatic aborts
-      // use 'background'/'interrupt' and must not rewind — note abort() with
-      // no args sets reason to a DOMException, not undefined), !isActive (no
-      // newer query started — cancel+resubmit race), empty input (don't
-      // clobber text typed during loading), no queued commands (user queued
-      // B while A was loading → they've moved on, don't restore A; also
-      // avoids removeLastFromHistory removing B's entry instead of A's),
-      // not viewing a teammate (messagesRef is the main conversation — the
-      // old Up-arrow quick-restore had this guard, preserve it).
-      if (abortController.signal.reason === 'user-cancel' && !queryGuard.isActive && inputValueRef.current === '' && getCommandQueueLength() === 0 && !store.getState().viewingAgentTaskId) {
-        const msgs = messagesRef.current;
-        const lastUserMsg = msgs.findLast(selectableUserMessagesFilter);
-        if (lastUserMsg) {
-          const idx = msgs.lastIndexOf(lastUserMsg);
-          if (messagesAfterAreOnlySynthetic(msgs, idx)) {
-            // The submit is being undone — undo its history entry too,
-            // otherwise Up-arrow shows the restored text twice.
-            removeLastFromHistory();
-            restoreMessageSyncRef.current(lastUserMsg);
-          }
-        }
-      }
     }
-  }, [onQueryImpl, setAppState, resetLoadingState, queryGuard, mrOnBeforeQuery, mrOnTurnComplete]);
+  }, [onQueryImpl, setAppState, resetLoadingState, queryGuard, mrOnBeforeQuery, mrOnTurnComplete, isRemoteSession, activeRemote.isRemoteMode, store, setToolJSX, getToolUseContext, canUseTool]);
 
   // Handle initial message (from CLI args or plan mode exit with context clear)
   // This effect runs when isLoading becomes false and there's a pending message
@@ -3564,8 +3645,8 @@ export function REPL({
       const noFileChanges = !(await fileHistoryHasAnyChanges(fileHistory, raw.uuid as any));
       const onlySynthetic = messagesAfterAreOnlySynthetic(messages, rawIdx);
       if (noFileChanges && onlySynthetic) {
-        // rewindConversationTo's setMessages races stream appends — cancel first (idempotent).
-        onCancel();
+        // Rewind owns the message list, so stop replaying the cancelled turn.
+        onCancel(true);
         // handleRestoreMessage also restores pasted images.
         void handleRestoreMessage(raw);
       } else {
@@ -3929,19 +4010,50 @@ export function REPL({
 
   // Callback to capture frozen state when entering transcript mode
   const handleEnterTranscript = useCallback(() => {
-    setFrozenTranscriptState({
-      messagesLength: messages.length,
-      streamingToolUsesLength: streamingToolUses.length
+    const sessionId = getSessionId();
+    const draft = insertTextRef.current;
+    transcriptDraftCursor.current = draft ? { sessionId, input: inputValueRef.current, offset: draft.cursorOffset } : null;
+    insertTextRef.current = null;
+    const generation = ++transcriptReadGeneration.current;
+    const current = messagesRef.current;
+    setFrozenTranscriptState({ messages: current, streamingToolUses });
+    setTranscriptHistory(null);
+    if (!current.some(isCompactBoundaryMessage)) {
+      setLoadingTranscriptHistory(false);
+      return;
+    }
+    setLoadingTranscriptHistory(true);
+    void prepareTranscriptExport(current).then(history => {
+      if (generation !== transcriptReadGeneration.current || sessionId !== getSessionId()) return;
+      setTranscriptHistory(history);
+      setLoadingTranscriptHistory(false);
+    }, error => {
+      logError(error);
+      if (generation !== transcriptReadGeneration.current || sessionId !== getSessionId()) return;
+      setLoadingTranscriptHistory(false);
     });
-  }, [messages.length, streamingToolUses.length]);
+  }, [streamingToolUses]);
 
   // Callback to clear frozen state when exiting transcript mode
   const handleExitTranscript = useCallback(() => {
+    transcriptReadGeneration.current++;
     setFrozenTranscriptState(null);
+    setTranscriptHistory(null);
+    setLoadingTranscriptHistory(false);
   }, []);
 
+  React.useLayoutEffect(() => {
+    const cursor = transcriptDraftCursor.current;
+    const editor = insertTextRef.current;
+    if (screen !== 'prompt' || !cursor || !editor) return;
+    transcriptDraftCursor.current = null;
+    if (cursor.sessionId === getSessionId() && cursor.input === inputValueRef.current) {
+      editor.setInputWithCursor(cursor.input, cursor.offset);
+    }
+  });
+
   // Props for GlobalKeybindingHandlers component (rendered inside KeybindingSetup)
-  const virtualScrollActive = isFullscreenEnvEnabled() && !disableVirtualScroll;
+  const virtualScrollActive = isTranscriptFullscreenEnabled() && !disableVirtualScroll;
 
   // Transcript search state. Hooks must be unconditional so they live here
   // (not inside the `if (screen === 'transcript')` branch below); isActive
@@ -3983,7 +4095,7 @@ export function REPL({
   // Search needs virtual scroll (jumpRef drives VirtualMessageList). [
   // kills it, so !dumpMode — after [ there's nothing to jump in.
   {
-    isActive: screen === 'transcript' && virtualScrollActive && !searchOpen && !dumpMode
+    isActive: screen === 'transcript' && virtualScrollActive && !searchOpen && !dumpMode && !loadingTranscriptHistory
   });
   const {
     setQuery: setHighlight,
@@ -4059,7 +4171,8 @@ export function REPL({
           // without this Ink defaults to 80. Trailing-space strip: right-
           // aligned timestamps still leave a flexbox spacer run at EOL.
           const w = Math.max(80, (process.stdout.columns ?? 80) - 6);
-          const raw = await renderMessagesToPlainText(deferredMessages, tools, w);
+          const history = transcriptHistory ?? await prepareTranscriptExport(frozenTranscriptState?.messages ?? deferredMessages);
+          const raw = await renderMessagesToPlainText(history, tools, w);
           const text = raw.replace(/[ \t]+$/gm, '');
           const path = join(tmpdir(), `cc-transcript-${Date.now()}.txt`);
           await writeFile(path, text);
@@ -4124,8 +4237,8 @@ export function REPL({
   };
 
   // Use frozen lengths to slice arrays, avoiding memory overhead of cloning
-  const transcriptMessages = frozenTranscriptState ? deferredMessages.slice(0, frozenTranscriptState.messagesLength) : deferredMessages;
-  const transcriptStreamingToolUses = frozenTranscriptState ? streamingToolUses.slice(0, frozenTranscriptState.streamingToolUsesLength) : streamingToolUses;
+  const transcriptMessages = transcriptHistory ?? frozenTranscriptState?.messages ?? deferredMessages;
+  const transcriptStreamingToolUses = frozenTranscriptState?.streamingToolUses ?? streamingToolUses;
 
   // Handle shift+down for teammate navigation and background task management.
   // Guard onOpenBackgroundTasks when a local-jsx dialog (e.g. /mcp) is open —
@@ -4180,7 +4293,7 @@ export function REPL({
     // scrollback, 30-cap + Ctrl+E. Reusing scrollRef is safe — normal-mode
     // and transcript-mode are mutually exclusive (this early return), so
     // only one ScrollBox is ever mounted at a time.
-    const transcriptScrollRef = isFullscreenEnvEnabled() && !disableVirtualScroll && !dumpMode ? scrollRef : undefined;
+    const transcriptScrollRef = virtualScrollActive && !dumpMode ? scrollRef : undefined;
     const transcriptMessagesElement = <Messages messages={transcriptMessages} tools={tools} commands={commands} verbose={true} toolJSX={null} toolUseConfirmQueue={[]} inProgressToolUseIDs={inProgressToolUseIDs} isMessageSelectorVisible={false} conversationId={conversationId} screen={screen} agentDefinitions={agentDefinitions} streamingToolUses={transcriptStreamingToolUses} showAllInTranscript={showAllInTranscript} isLoading={isLoading} hidePastThinking={true} streamingThinking={streamingThinking} scrollRef={transcriptScrollRef} jumpRef={jumpRef} onSearchMatchesChange={onSearchMatchesChange} scanElement={scanElement} setPositions={setPositions} disableRenderCap={dumpMode} />;
     const transcriptToolJSX = toolJSX && <Box flexDirection="column" width="100%">
         {toolJSX.jsx}
@@ -4208,7 +4321,7 @@ export function REPL({
       // gets yellow. Next n/N re-establishes via step()→jump().
       onScroll={() => jumpRef.current?.disarmSearch()} /> : null}
         <CancelRequestHandler {...cancelRequestProps} />
-        {transcriptScrollRef ? <FullscreenLayout scrollRef={scrollRef} scrollable={<>
+        {transcriptScrollRef ? <FullscreenLayout forceFullscreen scrollRef={scrollRef} scrollable={<>
                 {transcriptMessagesElement}
                 {transcriptToolJSX}
                 <SandboxViolationExpandedView />
@@ -4245,7 +4358,7 @@ export function REPL({
         jumpRef.current?.setSearchQuery('');
         jumpRef.current?.setSearchQuery(searchQuery);
         setHighlight(searchQuery);
-      }} setHighlight={setHighlight} /> : <TranscriptModeFooter showAllInTranscript={showAllInTranscript} virtualScroll={true} status={editorStatus || undefined} searchBadge={searchQuery && searchCount > 0 ? {
+      }} setHighlight={setHighlight} /> : <TranscriptModeFooter showAllInTranscript={showAllInTranscript} virtualScroll={true} status={loadingTranscriptHistory ? 'Loading history…' : editorStatus || undefined} searchBadge={searchQuery && searchCount > 0 ? {
         current: searchCurrent,
         count: searchCount
       } : undefined} />} /> : <>
@@ -4629,13 +4742,13 @@ export function REPL({
                       {}
                       <PromptInput debug={debug} ideSelection={ideSelection} hasSuppressedDialogs={!!hasSuppressedDialogs} isLocalJSXCommandActive={isShowingLocalJSXCommand} getToolUseContext={getToolUseContext} toolPermissionContext={toolPermissionContext} setToolPermissionContext={setToolPermissionContext} apiKeyStatus={apiKeyStatus} commands={commands} agents={agentDefinitions.activeAgents} isLoading={isLoading} onExit={handleExit} verbose={verbose} messages={messages} onAutoUpdaterResult={setAutoUpdaterResult} autoUpdaterResult={autoUpdaterResult} input={inputValue} onInputChange={setInputValue} mode={inputMode} onModeChange={setInputMode} stashedPrompt={stashedPrompt} setStashedPrompt={setStashedPrompt} submitCount={submitCount} onShowMessageSelector={handleShowMessageSelector} onMessageActionsEnter={
             // Works during isLoading — edit cancels first; uuid selection survives appends.
-            feature('MESSAGE_ACTIONS') && isFullscreenEnvEnabled() && !disableMessageActions ? enterMessageActions : undefined} mcpClients={mcpClients} pastedContents={pastedContents} setPastedContents={setPastedContents} vimMode={vimMode} setVimMode={setVimMode} showBashesDialog={showBashesDialog} setShowBashesDialog={setShowBashesDialog} onSubmit={onSubmit} onAgentSubmit={onAgentSubmit} isSearchingHistory={isSearchingHistory} setIsSearchingHistory={setIsSearchingHistory} helpOpen={isHelpOpen} setHelpOpen={setIsHelpOpen} insertTextRef={feature('VOICE_MODE') ? insertTextRef : undefined} voiceInterimRange={voice.interimRange} />
+            feature('MESSAGE_ACTIONS') && isFullscreenEnvEnabled() && !disableMessageActions ? enterMessageActions : undefined} mcpClients={mcpClients} pastedContents={pastedContents} setPastedContents={setPastedContents} vimMode={vimMode} setVimMode={setVimMode} showBashesDialog={showBashesDialog} setShowBashesDialog={setShowBashesDialog} onSubmit={onSubmit} onAgentSubmit={onAgentSubmit} isSearchingHistory={isSearchingHistory} setIsSearchingHistory={setIsSearchingHistory} helpOpen={isHelpOpen} setHelpOpen={setIsHelpOpen} insertTextRef={insertTextRef} voiceInterimRange={voice.interimRange} />
                       <SessionBackgroundHint onBackgroundSession={handleBackgroundSession} isLoading={isLoading} />
                     </>)}
                 {cursor &&
           // inputValue is REPL state; typed text survives the round-trip.
           <MessageActionsBar cursor={cursor} />}
-                {focusedInputDialog === 'message-selector' && <MessageSelector messages={messages} preselectedMessage={messageSelectorPreselect} onPreRestore={onCancel} onRestoreCode={async (message: UserMessage) => {
+                {focusedInputDialog === 'message-selector' && <MessageSelector messages={messages} preselectedMessage={messageSelectorPreselect} onPreRestore={() => onCancel(true)} onRestoreCode={async (message: UserMessage) => {
             await fileHistoryRewind((updater: (prev: FileHistoryState) => FileHistoryState) => {
               setAppState(prev => ({
                 ...prev,

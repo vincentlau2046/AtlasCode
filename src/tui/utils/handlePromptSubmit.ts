@@ -67,6 +67,7 @@ type BaseExecutionParams = {
     onBeforeQuery?: (input: string, newMessages: Message[]) => Promise<boolean>,
     input?: string,
     effort?: EffortValue,
+    taskTurn?: import('./taskTurns.js').TaskTurnRequest,
   ) => Promise<void>
   setAppState: (updater: (prev: AppState) => AppState) => void
   onBeforeQuery?: (input: string, newMessages: Message[]) => Promise<boolean>
@@ -435,6 +436,7 @@ async function executeUserInput(params: ExecuteUserInputParams): Promise<void> {
     let effort: EffortValue | undefined
     let nextInput: string | undefined
     let submitNextInput: boolean | undefined
+    let taskTurn: import('./taskTurns.js').TaskTurnRequest | undefined
 
     // Iterate all commands uniformly. First command gets attachments +
     // ideSelection + pastedContents, rest skip attachments to avoid
@@ -509,6 +511,7 @@ async function executeUserInput(params: ExecuteUserInputParams): Promise<void> {
           effort = result.effort
           nextInput = result.nextInput
           submitNextInput = result.submitNextInput
+          if (result.shouldQuery && commands.length === 1) taskTurn = result.taskTurn
         }
       }
 
@@ -529,7 +532,7 @@ async function executeUserInput(params: ExecuteUserInputParams): Promise<void> {
         queryCheckpoint('query_file_history_snapshot_end')
       }
 
-      if (newMessages.length) {
+      if (newMessages.length || taskTurn) {
         // History is now added in the caller (onSubmit) for direct user submissions.
         // This ensures queued command processing (notifications, already-queued user input)
         // doesn't add to history, since those either shouldn't be in history or were
@@ -559,6 +562,7 @@ async function executeUserInput(params: ExecuteUserInputParams): Promise<void> {
           shouldCallBeforeQuery ? onBeforeQuery : undefined,
           primaryInput,
           effort,
+          taskTurn,
         )
       } else {
         // Local slash commands that skip messages (e.g., /model, /theme).

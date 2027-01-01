@@ -263,17 +263,19 @@ export async function processSlashCommand(inputString: string, precedingInputBlo
     effort,
     resultText,
     nextInput,
-    submitNextInput
+    submitNextInput,
+    taskTurn
   } = await getMessagesForSlashCommand(commandName, parsedArgs, setToolJSX, context, precedingInputBlocks, imageContentBlocks, isAlreadyProcessing, canUseTool, uuid);
 
   // Local slash commands that skip messages
   if (newMessages.length === 0) {
     return {
       messages: [],
-      shouldQuery: false,
+      shouldQuery: messageShouldQuery,
       model,
       nextInput,
-      submitNextInput
+      submitNextInput,
+      taskTurn
     };
   }
 
@@ -297,7 +299,8 @@ export async function processSlashCommand(inputString: string, precedingInputBlo
     effort,
     resultText,
     nextInput,
-    submitNextInput
+    submitNextInput,
+    taskTurn
   };
 }
 async function getMessagesForSlashCommand(commandName: string, args: string, setToolJSX: SetToolJSXFn, context: ProcessUserInputContext, precedingInputBlocks: ContentBlockParam[], imageContentBlocks: ContentBlockParam[], _isAlreadyProcessing?: boolean, canUseTool?: CanUseToolFn, uuid?: string): Promise<SlashCommandResult> {
@@ -336,16 +339,18 @@ async function getMessagesForSlashCommand(commandName: string, args: string, set
               metaMessages?: string[];
               nextInput?: string;
               submitNextInput?: boolean;
+              taskTurn?: import('../taskTurns.js').TaskTurnRequest;
             }) => {
               doneWasCalled = true;
               // If display is 'skip', don't add any messages to the conversation
               if (options?.display === 'skip') {
                 void resolve({
                   messages: [],
-                  shouldQuery: false,
+                  shouldQuery: Boolean(options.taskTurn && options.shouldQuery),
                   command,
                   nextInput: options?.nextInput,
-                  submitNextInput: options?.submitNextInput
+                  submitNextInput: options?.submitNextInput,
+                  taskTurn: options.taskTurn
                 });
                 return;
               }
@@ -381,7 +386,8 @@ async function getMessagesForSlashCommand(commandName: string, args: string, set
                 shouldQuery: options?.shouldQuery ?? false,
                 command,
                 nextInput: options?.nextInput,
-                submitNextInput: options?.submitNextInput
+                submitNextInput: options?.submitNextInput,
+                taskTurn: options?.taskTurn
               });
             };
             void command.load().then(mod => mod.call(onDone, {

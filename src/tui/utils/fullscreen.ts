@@ -152,6 +152,18 @@ export function isFullscreenEnvEnabled(): boolean {
   return false
 }
 
+/** The transcript viewer can use an alternate screen independently of the prompt. */
+export function isTranscriptFullscreenEnabled(): boolean {
+  if (fullscreenRuntimeOverride !== undefined || isEnvDefinedFalsy(process.env.ATLAS_NO_FLICKER)) {
+    return isFullscreenEnvEnabled()
+  }
+  if (!process.stdin.isTTY || !process.stdout.isTTY || !getIsInteractive()) return false
+  if (isFullscreenEnvEnabled()) return true
+  const terminal = process.env.TERM ?? ''
+  return /^(xterm|screen|tmux|rxvt|foot|alacritty|kitty|wezterm|vte)(-|$)/i.test(terminal) &&
+    !isTmuxControlMode()
+}
+
 /**
  * Whether the app should enable SGR mouse tracking (DEC 1000/1002/1006).
  *

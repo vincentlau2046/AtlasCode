@@ -23,6 +23,7 @@ import { mergeCurrentSessionPermissionRules } from '../../utils/permissions/sess
 import { checkRuleBasedPermissions } from '../../utils/permissions/permissions.js'
 import { executePermissionRequestHooks } from '../../utils/hooks.js'
 import {
+  INTERRUPT_MESSAGE_FOR_TOOL_USE,
   REJECT_MESSAGE,
   REJECT_MESSAGE_WITH_REASON_PREFIX,
   SUBAGENT_REJECT_MESSAGE,
@@ -207,6 +208,15 @@ function createPermissionContext(
         behavior: 'ask',
         message: this.rejectMessage(feedback),
         contentBlocks,
+      }
+    },
+    cancelByUser(): PermissionDecision {
+      toolUseContext.abortController.abort('user-cancel')
+      return {
+        behavior: 'ask',
+        message: toolUseContext.abortController.signal.reason === 'user-cancel'
+          ? INTERRUPT_MESSAGE_FOR_TOOL_USE
+          : this.rejectMessage(),
       }
     },
     cancelAndAbort(

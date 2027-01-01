@@ -178,6 +178,8 @@ describe('W-TASKLIST-FIX-1 FileTaskDialog 四任务依赖图复现（0.1.152 RED
     const onDoneCalls: string[] = []
     const out = await renderToText(
       React.createElement(FileTaskDialog, {
+        onCompleteTask: async () => undefined,
+        onSaveTask: async () => '1',
         onDone: (msg: string) => {
           onDoneCalls.push(msg)
         },

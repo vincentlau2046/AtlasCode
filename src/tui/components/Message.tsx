@@ -55,7 +55,7 @@ export type Props = {
   latestBashOutputUUID?: string | null;
 };
 function MessageImpl(t0) {
-  const $ = _c(94);
+  const $ = _c(95);
   const {
     message,
     lookups,
@@ -335,8 +335,8 @@ function MessageImpl(t0) {
       {
         const t2 = verbose || isTranscriptMode;
         let t3;
-        if ($[86] !== inProgressToolUseIDs || $[87] !== isActiveCollapsedGroup || $[88] !== lookups || $[89] !== message || $[90] !== shouldAnimate || $[91] !== t2 || $[92] !== tools) {
-          t3 = <OffscreenFreeze><CollapsedReadSearchContent message={message} inProgressToolUseIDs={inProgressToolUseIDs} shouldAnimate={shouldAnimate} verbose={t2} tools={tools} lookups={lookups} isActiveGroup={isActiveCollapsedGroup} /></OffscreenFreeze>;
+        if ($[86] !== inProgressToolUseIDs || $[87] !== isActiveCollapsedGroup || $[88] !== lookups || $[89] !== message || $[90] !== shouldAnimate || $[91] !== t2 || $[92] !== tools || $[93] !== isTranscriptMode) {
+          t3 = <OffscreenFreeze><CollapsedReadSearchContent message={message} inProgressToolUseIDs={inProgressToolUseIDs} shouldAnimate={shouldAnimate} verbose={t2} isTranscriptMode={isTranscriptMode} tools={tools} lookups={lookups} isActiveGroup={isActiveCollapsedGroup} /></OffscreenFreeze>;
           $[86] = inProgressToolUseIDs;
           $[87] = isActiveCollapsedGroup;
           $[88] = lookups;
@@ -344,9 +344,10 @@ function MessageImpl(t0) {
           $[90] = shouldAnimate;
           $[91] = t2;
           $[92] = tools;
-          $[93] = t3;
+          $[93] = isTranscriptMode;
+          $[94] = t3;
         } else {
-          t3 = $[93];
+          t3 = $[94];
         }
         return t3;
       }

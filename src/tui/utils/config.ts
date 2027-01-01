@@ -504,7 +504,7 @@ function createDefaultGlobalConfig(): GlobalConfig {
     numStartups: 0,
     installMethod: undefined,
     autoUpdates: undefined,
-    theme: 'dark',
+    theme: feature('AUTO_THEME') ? 'auto' : 'dark',
     preferredNotifChannel: 'auto',
     verbose: false,
     editorMode: 'normal',

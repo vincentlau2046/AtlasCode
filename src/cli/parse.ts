@@ -263,6 +263,7 @@ export function buildHeadlessOptions(
     rewindFiles: options.rewindFiles as HeadlessOptions['rewindFiles'],
     verbose: options.verbose === true ? true : undefined,
     outputFormat: options.outputFormat as HeadlessOptions['outputFormat'],
+    webReviewRequest: options.webReviewRequest as HeadlessOptions['webReviewRequest'],
     allowedTools: options.allowedTools as HeadlessOptions['allowedTools'],
     disallowedTools: options.disallowedTools as HeadlessOptions['disallowedTools'],
     baseTools: options.tools as HeadlessOptions['baseTools'],
@@ -285,6 +286,7 @@ export function buildHeadlessOptions(
     askEndVersion: options.askEndVersion as string | undefined,
     askConsumedVersion: options.askConsumedVersion as string | undefined,
     turnRecordVersion: options.turnRecordVersion as string | undefined,
+    turnSteerVersion: options.turnSteerVersion as string | undefined,
     askChannel: options.askChannel as HeadlessOptions['askChannel'],
     maxTurns: options.maxTurns as HeadlessOptions['maxTurns'],
     model: options.model as HeadlessOptions['model'],
@@ -382,6 +384,26 @@ async function mainActionSeam(
       process.stderr.write(`Error: ${bypassErr}\n`)
       process.exit(1)
     }
+  }
+  if (options.webReviewRequest !== undefined && (
+    !options.print || options.initOnly || options.worktree !== undefined || options.tmux !== undefined
+  )) {
+    process.stderr.write('Error: --web-review-request requires --print in the existing working directory.\n')
+    process.exit(2)
+  }
+  if (options.resumeSessionAt !== undefined && (
+    !options.print || options.initOnly || options.worktree !== undefined ||
+    options.tmux !== undefined || options.sessionPersistence === false
+  )) {
+    process.stderr.write('Error: history_node_fork:invalid_options\n')
+    process.exit(2)
+  }
+  if (options.turnSteerVersion !== undefined && (
+    !options.print || options.initOnly || options.worktree !== undefined ||
+    options.tmux !== undefined || options.inputFormat === 'stream-json'
+  )) {
+    process.stderr.write('Error: invalid_turn_steer_options\n')
+    process.exit(2)
   }
   if (options.initOnly) {
     // --init-only（S-C4 回填，S-C2 前向接缝核销）：跑 setup 面后退出（旧
@@ -496,7 +518,9 @@ async function mainActionSeam(
     // 旧 void fire-and-forget delta 登记——新仓 main action 返回后自然退出）
     const { getInputPrompt } = await import('./dispatch')
     const { runHeadless } = await import('./print')
-    const inputPrompt = await getInputPrompt(prompt ?? '', inputFormat, Boolean(options.approvalChannel || options.askChannel))
+    const inputPrompt = options.turnSteerVersion !== undefined
+      ? prompt ?? ''
+      : await getInputPrompt(prompt ?? '', inputFormat, Boolean(options.approvalChannel || options.askChannel))
     await runHeadless(inputPrompt, buildHeadlessOptions(options))
     return
   } else {
@@ -692,6 +716,7 @@ export function buildProgram(): CommanderCommand {
       'Bind a task execution at launch (claim via CAS; only works with --output-format=stream-json)',
       Number,
     )
+    .option('--web-review-request <json>', 'Bind a versioned file review to a single text stream-json run')
     .option('--task-execution-id <uuid>', 'Execution id (uuid, host-generated)', String)
     .option('--task-execution-task-id <id>', 'Task id to bind (project column)')
     .option(
@@ -765,6 +790,7 @@ export function buildProgram(): CommanderCommand {
     .addOption(new Option('--ask-end-version <value>').hideHelp())
     .addOption(new Option('--ask-consumed-version <value>').hideHelp())
     .addOption(new Option('--turn-record-version <value>').hideHelp())
+    .addOption(new Option('--turn-steer-version <value>').hideHelp())
     .addOption(
       new Option(
         '--ask-channel <channel>',
@@ -874,7 +900,7 @@ export function buildProgram(): CommanderCommand {
     .addOption(
       new Option(
         '--resume-session-at <message id>',
-        'When resuming, only messages up to and including the assistant message with <message.id> (use with --resume in print mode)',
+        'Fork through this assistant transcript UUID (requires --print, --resume, --fork-session and a new --session-id)',
       )
         .argParser(String)
         .hideHelp(),

@@ -524,7 +524,7 @@ export const EditTool: EditToolFace = {
         : undefined
     const checkpointPre = captureCheckpointPreimage(absoluteFilePath)
     try {
-      writeTextContent(absoluteFilePath, updatedFile, encoding, endings, bom, cas)
+      writeTextContent(absoluteFilePath, updatedFile, encoding, endings, bom, cas, true)
     } catch (e) {
       if (e instanceof FileWriteConflictError) {
         // 结构化工具错误（含 code 与 checkpoint 结果——SDD §CD1a；

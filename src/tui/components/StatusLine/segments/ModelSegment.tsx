@@ -14,15 +14,21 @@
 import * as React from 'react'
 import { Text } from '../../../ink.js'
 import { getLastRoleFallback } from 'src/modelprovider'
+import { stringWidth } from '../../../../kernel/ink/stringWidth.js'
+import { truncateToWidth } from '../../../../kernel/utils/format.js'
 import type { SegmentComponent } from './types.js'
 
-export const ModelSegment: SegmentComponent = ({ input }) => {
-  const name = input.model?.display_name ?? 'unknown'
+export const ModelSegment: SegmentComponent = ({ input, modelWidth }) => {
+  const name = input.model?.display_name || input.model?.id || 'unknown'
   const fb = getLastRoleFallback()
+  const suffix = fb ? ` ↦ ${fb.to}` : ''
+  const label = modelWidth === undefined
+    ? name
+    : truncateToWidth(name, Math.max(1, modelWidth - stringWidth(`⚡ ${suffix}`)))
   return (
     <Text color="cyan">
-      ⚡ {name}
-      {fb && <Text color="yellow"> ↦ {fb.to}</Text>}
+      ⚡ {label}
+      {suffix && <Text color="yellow">{suffix}</Text>}
     </Text>
   )
 }

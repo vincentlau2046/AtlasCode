@@ -24,12 +24,14 @@ const buffer: DebugEvent[] = []
 let head = 0  // 下一个写入位置
 let count = 0  // 当前元素数
 const eventSignal = createSignal()
+let snapshot: DebugEvent[] | undefined
 
 /** 推入一个事件（环形覆盖旧数据） */
 export function pushDebugEvent(event: DebugEvent): void {
   buffer[head] = event
   head = (head + 1) % MAX_EVENTS
   if (count < MAX_EVENTS) count++
+  snapshot = undefined
   eventSignal.emit()
 }
 
@@ -50,7 +52,7 @@ export const subscribeToDebugEvents = eventSignal.subscribe
 
 /** useSyncExternalStore getSnapshot 接口（返回最近 20 条） */
 export function getDebugEventSnapshot(): DebugEvent[] {
-  return getRecentDebugEvents(20)
+  return snapshot ??= getRecentDebugEvents(20)
 }
 
 /** 清空 buffer（测试用） */
@@ -58,6 +60,7 @@ export function resetDebugBuffer(): void {
   buffer.length = 0
   head = 0
   count = 0
+  snapshot = undefined
   eventSignal.clear()
 }
 

@@ -61,5 +61,6 @@ export type BashToolInput = {
 export type BashToolUseContext = {
   getAppState(): { toolPermissionContext: ToolPermissionContext }
   abortController: { signal: AbortSignal }
+  signal?: AbortSignal
   options: { isNonInteractiveSession: boolean; cwd?: string }
 }

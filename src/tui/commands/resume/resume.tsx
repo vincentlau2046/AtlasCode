@@ -109,10 +109,6 @@ function ResumeCommand({
     try {
       const allLogs = allProjects ? await loadAllProjectsMessageLogs() : await loadSameRepoMessageLogs(paths);
       const resumable = filterResumableSessions(allLogs, getSessionId());
-      if (resumable.length === 0) {
-        onDone('No conversations found to resume');
-        return;
-      }
       setLogs(resumable);
     } catch (_err) {
       onDone('Failed to load conversations');
@@ -213,15 +209,10 @@ export const call: LocalJSXCommandCall = async (onDone, context, args) => {
   // Load logs to search (includes same-repo worktrees)
   const worktreePaths = await getWorktreePaths(getOriginalCwd());
   const logs = await loadSameRepoMessageLogs(worktreePaths);
-  if (logs.length === 0) {
-    const message = 'No conversations found to resume.';
-    return <ResumeError message={message} args={arg} onDone={() => onDone(message)} />;
-  }
-
   // First, check if arg is a valid UUID
   const maybeSessionId = validateUuid(arg);
   if (maybeSessionId) {
-    const matchingLogs = logs.filter(l => getSessionIdFromLog(l) === maybeSessionId).sort((a, b) => b.modified.getTime() - a.modified.getTime());
+    const matchingLogs = filterResumableSessions(logs, getSessionId()).filter(l => getSessionIdFromLog(l) === maybeSessionId).sort((a, b) => b.modified.getTime() - a.modified.getTime());
     if (matchingLogs.length > 0) {
       const log = matchingLogs[0]!;
       const fullLog = isLiteLog(log) ? await loadFullLog(log) : log;
@@ -229,14 +220,21 @@ export const call: LocalJSXCommandCall = async (onDone, context, args) => {
       return null;
     }
 
-    // Enriched logs didn't find it — try direct file lookup. This handles
-    // sessions filtered out by enrichLogs (e.g., first message >64KB makes
-    // firstPrompt extraction fail, causing the session to be dropped).
-    const directLog = await getLastSessionLog(maybeSessionId);
-    if (directLog) {
+    // The picker initially loads one page. An older session can still be
+    // resumed directly when its ID is known and the file is in this project.
+    const directLog = maybeSessionId === getSessionId()
+      ? null
+      : await getLastSessionLog(maybeSessionId, { originalProjectOnly: true });
+    if (directLog && !directLog.isSidechain && !directLog.teamName && directLog.projectPath === getOriginalCwd() &&
+        getSessionIdFromLog(directLog) === maybeSessionId) {
       void onResume(maybeSessionId, directLog, 'slash_command_session_id');
       return null;
     }
+  }
+
+  if (logs.length === 0 && !maybeSessionId) {
+    const message = 'No conversations found in this project.';
+    return <ResumeError message={message} args={arg} onDone={() => onDone(message)} />;
   }
 
   // Next, try exact custom title match (only if feature is enabled)

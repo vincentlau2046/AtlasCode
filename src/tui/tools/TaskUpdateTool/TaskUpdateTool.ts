@@ -270,7 +270,12 @@ export const TaskUpdateTool = buildTool({
     }
 
     if (Object.keys(updates).length > 0) {
-      await updateTask(taskListId, taskId, updates)
+      const updated = await updateTask(taskListId, taskId, updates)
+      if (!updated) {
+        return {
+          data: { success: false, taskId, updatedFields: [], error: 'Task not found' },
+        }
+      }
     }
 
     // Notify new owner via mailbox when ownership changes

@@ -29,6 +29,8 @@ export const ScrollChromeContext = createContext<{
   setStickyPrompt: () => {}
 });
 type Props = {
+  /** Use the scroll layout inside the transcript viewer's own alternate screen. */
+  forceFullscreen?: boolean;
   /** Content that scrolls (messages, tool output) */
   scrollable: ReactNode;
   /** Content pinned to the bottom (spinner, prompt, permissions) */
@@ -275,6 +277,7 @@ export function computeUnseenDivider(messages: readonly Message[], dividerIndex:
 export function FullscreenLayout(t0) {
   const $ = _c(47);
   const {
+    forceFullscreen = false,
     scrollable,
     bottom,
     overlay,
@@ -340,7 +343,7 @@ export function FullscreenLayout(t0) {
     t7 = $[6];
   }
   useLayoutEffect(_temp3, t7);
-  if (isFullscreenEnvEnabled()) {
+  if (forceFullscreen || isFullscreenEnvEnabled()) {
     const sticky = hideSticky ? null : stickyPrompt;
     const headerPrompt = sticky != null && sticky !== "clicked" && overlay == null ? sticky : null;
     const padCollapsed = sticky != null && overlay == null;

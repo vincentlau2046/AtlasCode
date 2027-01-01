@@ -6,7 +6,9 @@ import { useMinDisplayTime } from '../../hooks/useMinDisplayTime.js';
 import { Ansi, Box, Text, useTheme } from '../../ink.js';
 import { findToolByName, type Tools } from '../../Tool.js';
 import { getReplPrimitiveTools } from '../../tools/REPLTool/primitiveTools.js';
-import type { CollapsedReadSearchGroup, NormalizedAssistantMessage } from '../../../kernel/types/message.js';
+import type { ToolResultBlockParam, ToolUseBlock } from '../../../kernel/types/atlas.js';
+import { BASH_TOOL_NAME } from '../../../kernel/tools/BashTool/toolName.js';
+import type { CollapsedReadSearchGroup, NormalizedAssistantMessage, NormalizedMessage } from '../../../kernel/types/message.js';
 import { uniq } from '../../../kernel/utils/array.js';
 import { getToolUseIdsFromCollapsedGroup } from '../../utils/collapseReadSearch.js';
 import { getDisplayPath } from '../../utils/file.js';
@@ -18,6 +20,7 @@ import { CtrlOToExpand } from '../CtrlOToExpand.js';
 import { useSelectedMessageBg } from '../messageActions.js';
 import { PrBadge } from '../PrBadge.js';
 import { ToolUseLoader } from '../ToolUseLoader.js';
+import { UserToolErrorMessage } from './UserToolResultMessage/UserToolErrorMessage.js';
 
 const teamMemCollapsed = feature('TEAMMEM') ? require('./teamMemCollapsed.js') as typeof import('./teamMemCollapsed.js') : null;
 
@@ -30,31 +33,51 @@ type Props = {
   inProgressToolUseIDs: Set<string>;
   shouldAnimate: boolean;
   verbose: boolean;
+  isTranscriptMode: boolean;
   tools: Tools;
   lookups: ReturnType<typeof buildMessageLookups>;
   /** True if this is the currently active collapsed group (last one, still loading) */
   isActiveGroup?: boolean;
 };
 
+function findToolResult(message: NormalizedMessage | undefined, toolUseId: string): ToolResultBlockParam | undefined {
+  const blocks: unknown = message?.type === 'user' ? message.message?.content : undefined;
+  if (!Array.isArray(blocks)) return undefined;
+  return blocks.find((block: unknown): block is ToolResultBlockParam =>
+    typeof block === 'object' && block !== null &&
+    'type' in block && block.type === 'tool_result' &&
+    'tool_use_id' in block && block.tool_use_id === toolUseId,
+  );
+}
+
+type VerboseToolUseProps = Pick<Props, 'tools' | 'lookups' | 'inProgressToolUseIDs' | 'shouldAnimate' | 'isTranscriptMode'> & {
+  content: ToolUseBlock;
+  theme: ThemeName;
+};
+
 /** Render a single tool use in verbose mode */
-function VerboseToolUse(t0) {
-  const $ = _c(24);
+function VerboseToolUse(t0: VerboseToolUseProps) {
+  const $ = _c(25);
   const {
     content,
     tools,
     lookups,
     inProgressToolUseIDs,
     shouldAnimate,
+    isTranscriptMode,
     theme
   } = t0;
   const bg = useSelectedMessageBg();
   let t1;
   let t2;
-  if ($[0] !== bg || $[1] !== content.id || $[2] !== content.input || $[3] !== content.name || $[4] !== inProgressToolUseIDs || $[5] !== lookups || $[6] !== shouldAnimate || $[7] !== theme || $[8] !== tools) {
+  if ($[0] !== bg || $[1] !== content.id || $[2] !== content.input || $[3] !== content.name || $[4] !== inProgressToolUseIDs || $[5] !== lookups || $[6] !== shouldAnimate || $[7] !== theme || $[8] !== tools || $[24] !== isTranscriptMode) {
     t2 = Symbol.for("react.early_return_sentinel");
     bb0: {
       const tool = findToolByName(tools, content.name) ?? findToolByName(getReplPrimitiveTools(), content.name);
-      if (!tool) {
+      const resultMsg = lookups.toolResultByToolUseID.get(content.id);
+      const resultBlock = findToolResult(resultMsg, content.id);
+      const errorResult = resultBlock?.is_error === true ? resultBlock : undefined;
+      if (!tool && !errorResult) {
         t2 = null;
         break bb0;
       }
@@ -77,7 +100,7 @@ function VerboseToolUse(t0) {
       } else {
         t4 = $[16];
       }
-      const isError = t4;
+      const isError = !!errorResult || t4;
       let t5;
       if ($[17] !== content.id || $[18] !== inProgressToolUseIDs) {
         t5 = inProgressToolUseIDs.has(content.id);
@@ -88,14 +111,13 @@ function VerboseToolUse(t0) {
         t5 = $[19];
       }
       const isInProgress = t5;
-      const resultMsg = lookups.toolResultByToolUseID.get(content.id);
       const rawToolResult = resultMsg?.type === "user" ? resultMsg.toolUseResult : undefined;
-      const parsedOutput = tool.outputSchema?.safeParse(rawToolResult);
+      const parsedOutput = !isError ? tool?.outputSchema?.safeParse(rawToolResult) : undefined;
       const toolResult = parsedOutput?.success ? parsedOutput.data : undefined;
-      const parsedInput = tool.inputSchema.safeParse(content.input);
-      const input = parsedInput.success ? parsedInput.data : undefined;
-      const userFacingName = tool.userFacingName(input);
-      const toolUseMessage = input ? tool.renderToolUseMessage(input, {
+      const parsedInput = tool?.inputSchema.safeParse(content.input);
+      const input = parsedInput?.success ? parsedInput.data : undefined;
+      const userFacingName = tool?.userFacingName(input) ?? content.name;
+      const toolUseMessage = input ? tool?.renderToolUseMessage(input, {
         theme,
         verbose: true
       }) : null;
@@ -111,11 +133,25 @@ function VerboseToolUse(t0) {
       } else {
         t8 = $[23];
       }
-      t1 = <Box key={content.id} flexDirection="column" marginTop={1} backgroundColor={bg}><Box flexDirection="row">{t8}<Text><Text bold={true}>{userFacingName}</Text>{toolUseMessage && <Text>({toolUseMessage})</Text>}</Text>{input && tool.renderToolUseTag?.(input)}</Box>{isResolved && !isError && toolResult !== undefined && <Box>{tool.renderToolResultMessage?.(toolResult, [], {
-            verbose: true,
-            tools,
-            theme
-          })}</Box>}</Box>;
+      t1 = <Box flexDirection="column" marginTop={1} backgroundColor={bg}>
+        <Box flexDirection="row">
+          {t8}
+          <Text><Text bold>{userFacingName}</Text>{toolUseMessage && <Text>({toolUseMessage})</Text>}</Text>
+          {input && tool?.renderToolUseTag?.(input)}
+        </Box>
+        {errorResult ? <UserToolErrorMessage
+          progressMessagesForMessage={lookups.progressMessagesByToolUseID.get(content.id) ?? []}
+          tool={tool}
+          tools={tools}
+          param={errorResult}
+          verbose
+          isTranscriptMode={isTranscriptMode}
+        /> : isResolved && toolResult !== undefined && <Box>{tool?.renderToolResultMessage?.(toolResult, [], {
+          verbose: true,
+          tools,
+          theme
+        })}</Box>}
+      </Box>;
     }
     $[0] = bg;
     $[1] = content.id;
@@ -128,6 +164,7 @@ function VerboseToolUse(t0) {
     $[8] = tools;
     $[9] = t1;
     $[10] = t2;
+    $[24] = isTranscriptMode;
   } else {
     t1 = $[9];
     t2 = $[10];
@@ -142,6 +179,7 @@ export function CollapsedReadSearchContent({
   inProgressToolUseIDs,
   shouldAnimate,
   verbose,
+  isTranscriptMode,
   tools,
   lookups,
   isActiveGroup
@@ -158,7 +196,7 @@ export function CollapsedReadSearchContent({
     messages: groupMessages
   } = message;
   const [theme] = useTheme();
-  const toolUseIds = getToolUseIdsFromCollapsedGroup(message);
+  const toolUseIds = uniq(getToolUseIdsFromCollapsedGroup(message));
   const anyError = toolUseIds.some(id => lookups.erroredToolUseIDs.has(id));
   const hasMemoryOps = memorySearchCount > 0 || memoryReadCount > 0 || memoryWriteCount > 0;
   const hasTeamMemoryOps = feature('TEAMMEM') ? teamMemCollapsed!.checkHasTeamMemOps(message) : false;
@@ -229,7 +267,7 @@ export function CollapsedReadSearchContent({
         {toolUses.map(msg_0 => {
         const content = msg_0.message.content[0];
         if (content?.type !== 'tool_use') return null;
-        return <VerboseToolUse key={content.id} content={content} tools={tools} lookups={lookups} inProgressToolUseIDs={inProgressToolUseIDs} shouldAnimate={shouldAnimate} theme={theme} />;
+        return <VerboseToolUse key={content.id} content={content} tools={tools} lookups={lookups} inProgressToolUseIDs={inProgressToolUseIDs} shouldAnimate={shouldAnimate} isTranscriptMode={isTranscriptMode} theme={theme} />;
       })}
         {message.hookInfos && message.hookInfos.length > 0 && <>
             <Text dimColor>
@@ -258,11 +296,21 @@ export function CollapsedReadSearchContent({
   // Non-verbose mode: Show counts with blinking grey dot while active, green dot when finalized
   // Use present tense when active, past tense when finalized
 
-  // Defensive: If all counts are 0, don't render the collapsed group
-  // This shouldn't happen in normal operation, but handles edge cases
-  if (!hasMemoryOps && !hasTeamMemoryOps && !hasNonMemoryOps) {
+  const failedCount = toolUseIds.filter(id =>
+    findToolResult(lookups.toolResultByToolUseID.get(id), id)?.is_error === true,
+  ).length;
+  if (!hasMemoryOps && !hasTeamMemoryOps && !hasNonMemoryOps && failedCount === 0) {
     return null;
   }
+  const bashOutputSchema = bashCount > 0 ? findToolByName(tools, BASH_TOOL_NAME)?.outputSchema : undefined;
+  const nonzeroBashExits = bashOutputSchema ? toolUseIds.flatMap(id => {
+    if (lookups.toolUseByToolUseID.get(id)?.name !== BASH_TOOL_NAME) return [];
+    const message = lookups.toolResultByToolUseID.get(id);
+    const result = bashOutputSchema.safeParse(message?.toolUseResult);
+    if (!result.success) return [];
+    const exitCode = (result.data as { exitCode?: unknown }).exitCode;
+    return typeof exitCode === 'number' && exitCode !== 0 ? [exitCode] : [];
+  }) : [];
 
   // Find the slowest in-progress shell command in this group. BashTool yields
   // progress every second but the collapsed renderer never showed it — long
@@ -407,6 +455,11 @@ export function CollapsedReadSearchContent({
     nonMemParts.push(<Text key="bash">
         {verb_1} <Text bold>{bashCount}</Text> bash{' '}
         {bashCount === 1 ? 'command' : 'commands'}
+        {nonzeroBashExits.length > 0 && <Text color="error">
+          {' · '}{nonzeroBashExits.length === 1
+            ? `Exit code ${nonzeroBashExits[0]}`
+            : `${nonzeroBashExits.length} nonzero exits`}
+        </Text>}
       </Text>);
   }
 
@@ -454,7 +507,10 @@ export function CollapsedReadSearchContent({
           isActiveGroup,
           hasPrecedingParts: hasPrecedingNonMem || memParts.length > 0
         }) : null}
-          {isActiveGroup && <Text key="ellipsis">…</Text>} <CtrlOToExpand />
+          {isActiveGroup && <Text key="ellipsis">…</Text>}
+          {failedCount > 0 && <Text color="error">
+            {(hasPrecedingNonMem || memParts.length > 0 || hasTeamMemoryOps) && ' · '}{failedCount} failed
+          </Text>}{' '}<CtrlOToExpand />
         </Text>
       </Box>
       {/* S3（感知面反馈波，用户收窄范围）：解除 isActiveGroup 门控——折叠组

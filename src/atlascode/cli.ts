@@ -43,6 +43,24 @@ async function binMain(): Promise<void> {
   // 在 loopDeps 读 ascendTools / compose 读 skills+prompt+executor）
   mountDomains()
   const argv = process.argv.slice(2)
+  if (argv[0] === 'reviews' && argv[1] === 'capabilities') {
+    if (argv.length !== 3 || argv[1] !== 'capabilities' || argv[2] !== '--json') {
+      process.stderr.write('Usage: atlas reviews capabilities --json\n')
+      process.exitCode = 2
+      return
+    }
+    process.stdout.write('{"v":1,"review_receipt":1}\n')
+    return
+  }
+  if (argv[0] === 'sessions' && argv[1] === 'capabilities') {
+    if (argv.length !== 3 || argv[2] !== '--json') {
+      process.stderr.write('Usage: atlas sessions capabilities --json\n')
+      process.exitCode = 2
+      return
+    }
+    process.stdout.write('{"v":1,"history_node_fork":1}\n')
+    return
+  }
   if (argv[0] === 'turns' && ['get', 'capabilities'].includes(argv[1] ?? '')) {
     const { queryTurns } = await import('../cli/webTurn')
     try {
@@ -277,6 +295,18 @@ async function binMain(): Promise<void> {
     (argv[0].startsWith('-') && !hasPrintFlag) ||
     tuiWordLeadingCommands.has(argv[0]!)
   if (isTuiInvocation) {
+    const endOfOptions = argv.indexOf('--')
+    const flags = endOfOptions < 0 ? argv : argv.slice(0, endOfOptions)
+    if (flags.some(flag => flag === '--turn-steer-version' || flag.startsWith('--turn-steer-version='))) {
+      process.stderr.write('Error: invalid_turn_steer_options\n')
+      process.exitCode = 2
+      return
+    }
+    if (flags.some(flag => flag === '--resume-session-at' || flag.startsWith('--resume-session-at='))) {
+      process.stderr.write('Error: history_node_fork:invalid_options (--resume-session-at requires headless --print)\n')
+      process.exitCode = 2
+      return
+    }
     // `code` 子命令剥 token；flag 形 / 无参形 / 前向清单形不重写 process.argv
     //（TUI main 自读原始 argv，flag 形原样透传；清单词为 TUI main 的
     // commander 子命令首参，透传即其原生消费形）。

@@ -10,7 +10,7 @@ import instances from '../ink/instances.js';
 import { useKeybinding } from '../keybindings/useKeybinding.js';
 import type { Screen } from '../screens/REPL.js';
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js';
-import { useAppState, useAppStateStore, useSetAppState } from '../state/AppState.js';
+import { useAppStateStore, useSetAppState } from '../state/AppState.js';
 import { hasForegroundTasks } from '../tasks/LocalShellTask/LocalShellTask.js';
 import { useNotifications } from '../context/notifications.js';
 import { count } from '../../kernel/utils/array.js';
@@ -46,7 +46,6 @@ export function GlobalKeybindingHandlers({
   virtualScrollActive,
   searchBarOpen = false
 }: Props): null {
-  const expandedView = useAppState(s => s.expandedView);
   const setAppState = useSetAppState();
   const appStateStore = useAppStateStore();
   const { addNotification } = useNotifications();
@@ -85,7 +84,7 @@ export function GlobalKeybindingHandlers({
         expandedView: prev.expandedView === 'tasks' ? 'none' as const : 'tasks' as const
       };
     });
-  }, [expandedView, setAppState]);
+  }, [setAppState]);
 
   // Toggle transcript mode (ctrl+o). Two-way prompt ↔ transcript.
   const handleToggleTranscript = useCallback(() => {
@@ -121,6 +120,10 @@ export function GlobalKeybindingHandlers({
   }, []);
 
   // Register keybinding handlers
+  useKeybinding('app:toggleTodos', handleToggleTodos, {
+    context: 'Global',
+    isActive: screen === 'prompt'
+  });
   useKeybinding('app:toggleTranscript', handleToggleTranscript, {
     context: 'Global'
   });

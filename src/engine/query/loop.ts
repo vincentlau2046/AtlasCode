@@ -258,6 +258,12 @@ export interface AgentLoopDeps {
    * sub-round 前向接缝登记（writeTurnOutputs print.ts 注释同缝）。
    */
   afterRound?: () => Promise<void>
+  /** Main-loop opt-in for user input received during this turn. */
+  turnSteer?: {
+    take: () => Message[]
+    isCurrent: () => boolean
+    applied: (messages: readonly Message[]) => void
+  }
   /** E-4 S-4d：权限门（createPermissionGate 产物；未注入 = 窄 spine 默认放行）。 */
   checkPermission?: PermissionGate
   /**
@@ -514,6 +520,7 @@ export async function queryOneRound(
   deps: AgentLoopDeps,
   tools: Tools,
   messages: Message[],
+  steer?: { messages: Message[]; isCurrent: () => boolean; applied: () => void },
 ): Promise<AgentRoundResult> {
   // R1（P0 静默终止）：空内容响应（网关 0/0 / 模型空输出）检测 + 有界重试。
   // 原逻辑空内容 → toolUses 空 → terminal 判 toolResults===0 → 静默终止（无
@@ -551,7 +558,14 @@ export async function queryOneRound(
   // + 指数退避 + signal 感知续试，穿越风暴窗（长跑不中断），非整个任务被回合级
   // 丢弃。非可重试（400/死网）/ client-timeout fail-fast / abort 立即穿透（不放大
   // #260 快速失败）。退避/预算 env 可调（见 turnRecovery.ts 头注）。
-  let resp = await withTurnRecovery(() => deps.modelProvider.chat(chatArgs), {
+  let sentWithSteer = false
+  const chat = () => {
+    sentWithSteer = steer !== undefined && steer.isCurrent() && !deps.signal?.aborted
+    return deps.modelProvider.chat(sentWithSteer
+      ? { ...chatArgs, messages: [...messages, ...steer!.messages] }
+      : chatArgs)
+  }
+  let resp = await withTurnRecovery(chat, {
     signal: deps.signal,
   })
   let assistantContent: unknown[] = resp.message.content ?? []
@@ -579,7 +593,7 @@ export async function queryOneRound(
   if (isEmptyContent(assistantContent) && !deps.signal?.aborted) {
     // 空内容重发同样走回合级恢复（同一 5xx 故障类；首发已成功仅内容为空，
     // 本次重发若撞网关抖动仍受 withTurnRecovery 兜底）。
-    const retried = await withTurnRecovery(() => deps.modelProvider.chat(chatArgs), {
+    const retried = await withTurnRecovery(chat, {
       signal: deps.signal,
     })
     const retriedContent: unknown[] = retried.message.content ?? []
@@ -589,6 +603,9 @@ export async function queryOneRound(
     }
   }
   const empty = isEmptyContent(assistantContent)
+  const appliedSteer = steer && sentWithSteer && !empty && !deps.signal?.aborted
+  if (appliedSteer) steer.applied()
+  const confirmedInput = appliedSteer ? [...messages, ...steer.messages] : messages
   const assistantMsg: AssistantMessage = {
     type: 'assistant',
     role: 'assistant',
@@ -699,8 +716,8 @@ export async function queryOneRound(
     .filter((o) => !o.deferred && Array.isArray(o.newMessages))
     .flatMap((o) => o.newMessages as Message[])
   const roundMessages: Message[] = marker
-    ? [...messages, assistantMsg, ...resultMessages, ...supplementalMessages, marker]
-    : [...messages, assistantMsg, ...resultMessages, ...supplementalMessages]
+    ? [...confirmedInput, assistantMsg, ...resultMessages, ...supplementalMessages, marker]
+    : [...confirmedInput, assistantMsg, ...resultMessages, ...supplementalMessages]
   if (deps.transcript) {
     void deps.transcript.record(roundMessages)
   }
@@ -763,6 +780,12 @@ export async function queryAgentLoop(
   let turnOutputTokens = 0
   let terminated = false
   let lastRound: AgentRoundResult | undefined
+  let roundSteer: Message[] = []
+  const takeTurnSteer = (): Message[] =>
+    deps.turnSteer && turns < maxTurns && !lastRound?.empty &&
+    !deps.signal?.aborted && !isGoalPaused()
+      ? deps.turnSteer.take()
+      : []
   // 0.1.81 V3-2 K2 #12：schema 被拒工具剥除面——网关 400 拒某工具 input
   // schema 时每回合必 400（会话卡死），有效恢复 = 剥该工具参数（不进 chat
   // tools 槽）后续跑。activeTools = 当前回合实发工具面（剥除后逐回合收敛）；
@@ -933,9 +956,21 @@ export async function queryAgentLoop(
     clearLoopFallback()
     for (;;) {
       const roundInputLen = messages.length
+      let appliedSteerCount = 0
       try {
-        lastRound = await queryOneRound(effectiveDeps, activeTools, messages)
+        const turnSteer = deps.turnSteer
+        lastRound = await queryOneRound(effectiveDeps, activeTools, messages,
+          turnSteer && roundSteer.length ? {
+            messages: roundSteer,
+            isCurrent: () => !isGoalPaused() && turnSteer.isCurrent(),
+            applied: () => {
+              appliedSteerCount = roundSteer.length
+              turnSteer.applied(roundSteer)
+            },
+          } : undefined)
       } catch (err) {
+        // Tool failures after model consumption cannot retry the steer batch.
+        if (appliedSteerCount) throw err
         if (
           !reactiveRetried &&
           deps.reactiveCompact !== undefined &&
@@ -1046,6 +1081,7 @@ export async function queryAgentLoop(
         throw err
       }
       messages = lastRound.messages
+      roundSteer = []
       // W3-3a：轮末事件（assistant 消息 + tool result 消息族，派生不变式 =
       // queryOneRound 构造序 [...入参, assistantMsg, ...resultMessages]，
       // resultMessages 长度 = toolResults 长度）。
@@ -1054,7 +1090,8 @@ export async function queryAgentLoop(
       // 追加协议 tool_result 之后、defer 标记之前）。补充不计入 toolResults
       // （仍只计实际工具回应）；消费方按消息形判别（isMeta + sourceToolUseId
       // 关联面）区别于 tool_result 回应族。
-      const roundAssistantMessage = lastRound.messages[roundInputLen] as AssistantMessage
+      const assistantIndex = roundInputLen + appliedSteerCount
+      const roundAssistantMessage = lastRound.messages[assistantIndex] as AssistantMessage
       // W-RC1（0.1.112）：usage 终值消费断点接通——本轮 output_tokens 入回
       // 合计数器（modelprovider 双路 yield 的终值，终值非 chunk 累加，零第二
       // 实现）。取用形 = 嵌套 message.usage 为主（modelprovider.ts:1125/:1075
@@ -1069,7 +1106,7 @@ export async function queryAgentLoop(
         turn: turns,
         result: lastRound,
         assistantMessage: roundAssistantMessage,
-        toolResultMessages: lastRound.messages.slice(roundInputLen + 1),
+        toolResultMessages: lastRound.messages.slice(assistantIndex + 1),
         turnOutputTokens,
       })
       // 0.1.93b RF-T2：站点⑤ per-round flush——轮末 awaited 钩子（f4 §11/§12
@@ -1180,7 +1217,7 @@ export async function queryAgentLoop(
         // 用户可 /goal resume 或发新消息——paused 态评估器会重复触发错误）。
         terminated = true
         break
-      } else {
+      } else if ((roundSteer = takeTurnSteer()).length === 0) {
         // E-5 S-5a：stop hooks 消费点（C-4 归属订正：stop hooks = E-5 非 E-1b，
         // 旧仓 Stop 事件——continue:false 可阻止停止）：preventContinuation=true →
         // 阻止停止续跑（maxTurns 守卫仍为终止兜底）；blockingErrors/additionalContext
@@ -1189,12 +1226,17 @@ export async function queryAgentLoop(
         const stop = deps.hooks?.stopHooks
         const preventStop = stop ? (await stop(deps.signal)).preventContinuation : false
         if (!preventStop) {
-          terminated = true
-          break
+          // A steer can arrive while an asynchronous Stop hook is running.
+          roundSteer = stop ? takeTurnSteer() : []
+          if (!roundSteer.length) {
+            terminated = true
+            break
+          }
         }
         // preventStop=true → 落继续轮末 turnCounter 续跑（不终止，防停）
       }
     }
+    if (!roundSteer.length) roundSteer = takeTurnSteer()
     // 继续轮末：距上次 compact 的轮数自增（旧仓 loop.ts:1458-1460：仅 tracking.compacted
     // 会话、仅继续轮——terminal 轮不增，语义 = 「距上次 compact 几轮」）。
     if (tracking.compacted) {

@@ -388,7 +388,7 @@ export const WriteTool: WriteToolFace = {
         : undefined
     const checkpointPre = captureCheckpointPreimage(fullFilePath)
     try {
-      writeTextContent(fullFilePath, content, enc, 'LF', bom, cas)
+      writeTextContent(fullFilePath, content, enc, 'LF', bom, cas, true)
     } catch (e) {
       if (e instanceof FileWriteConflictError) {
         // 结构化工具错误（含 code 与 checkpoint 结果——SDD §CD1a「catch →

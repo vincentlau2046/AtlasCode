@@ -153,7 +153,7 @@ function handleInteractivePermission(
         { decision: 'reject', source: { type: 'user_abort' } },
         { permissionPromptStartTimeMs },
       )
-      resolveOnce(ctx.cancelAndAbort(undefined, true))
+      resolveOnce(ctx.cancelByUser())
     },
     async onAllow(
       updatedInput,
@@ -202,7 +202,7 @@ function handleInteractivePermission(
         { permissionPromptStartTimeMs },
       )
       // 2026-10-05 §4b A 波 A2：显式 No = 拒绝这一次，feedback 送回 agent
-      // 继续运行（buildReject 不 abort）；Esc/取消走 onAbort（cancelAndAbort）。
+      // 继续运行（buildReject 不 abort）；Esc/取消走 onAbort（cancelByUser）。
       resolveOnce(ctx.buildReject(feedback, contentBlocks))
     },
     async recheckPermission() {

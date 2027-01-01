@@ -9,7 +9,6 @@ import {
   isTodoV2Enabled,
   listTasks,
   onTasksUpdated,
-  resetTaskList,
 } from '../../kernel/utils/tasks.js'
 import { isTeamLead } from 'src/engine'
 
@@ -29,6 +28,7 @@ const FALLBACK_POLL_MS = 5000 // Fallback in case fs.watch misses events
 class TasksV2Store {
   /** Stable array reference; replaced only on fetch. undefined until started. */
   #tasks: Task[] | undefined = undefined
+  #unresolvedIds: ReadonlySet<string> = new Set()
   /**
    * Set when the hide timer has elapsed (all tasks completed for >5s), or
    * when the task list is empty. Starts false so the first fetch runs the
@@ -38,6 +38,7 @@ class TasksV2Store {
   #hidden = false
   #watcher: FSWatcher | null = null
   #watchedDir: string | null = null
+  #fetchSequence = 0
   #hideTimer: ReturnType<typeof setTimeout> | null = null
   #debounceTimer: ReturnType<typeof setTimeout> | null = null
   #pollTimer: ReturnType<typeof setTimeout> | null = null
@@ -53,6 +54,10 @@ class TasksV2Store {
   getSnapshot = (): Task[] | undefined => {
     return this.#hidden ? undefined : this.#tasks
   }
+
+  getFullSnapshot = (): Task[] | undefined => this.#tasks
+
+  getUnresolvedIds = (): ReadonlySet<string> => this.#unresolvedIds
 
   subscribe = (fn: () => void): (() => void) => {
     // Lazy init on first subscriber. useSyncExternalStore calls this
@@ -111,14 +116,21 @@ class TasksV2Store {
   }
 
   #fetch = async (): Promise<void> => {
+    const sequence = ++this.#fetchSequence
     const taskListId = getTaskListId()
     // Task list ID can change mid-session (TeamCreateTool sets
     // leaderTeamName) — point the watcher at the current dir.
-    this.#rewatch(getTasksDir(taskListId))
-    const current = (await listTasks(taskListId)).filter(
-      t => !t.metadata?._internal,
-    )
+    const dir = getTasksDir(taskListId)
+    if (dir !== this.#watchedDir) {
+      this.#clearHideTimer()
+      this.#hidden = false
+    }
+    this.#rewatch(dir)
+    const allTasks = await listTasks(taskListId)
+    if (sequence !== this.#fetchSequence || taskListId !== getTaskListId()) return
+    const current = allTasks.filter(t => !t.metadata?._internal)
     this.#tasks = current
+    this.#unresolvedIds = new Set(allTasks.filter(t => t.status !== 'completed').map(t => t.id))
 
     const hasIncomplete = current.some(t => t.status !== 'completed')
 
@@ -127,7 +139,7 @@ class TasksV2Store {
       this.#hidden = current.length === 0
       this.#clearHideTimer()
     } else if (this.#hideTimer === null && !this.#hidden) {
-      // All tasks just became completed — schedule clear
+      // All visible tasks just became completed — schedule folding the inline UI.
       this.#hideTimer = setTimeout(
         this.#onHideTimerFired.bind(this, taskListId),
         HIDE_DELAY_MS,
@@ -152,21 +164,18 @@ class TasksV2Store {
   }
 
   #onHideTimerFired(scheduledForTaskListId: string): void {
-    this.#hideTimer = null
-    // Bail if the task list ID changed since scheduling (team created/deleted
-    // during the 5s window) — don't reset the wrong list.
-    const currentId = getTaskListId()
-    if (currentId !== scheduledForTaskListId) return
-    // Verify all tasks are still completed before clearing
-    void listTasks(currentId).then(async tasksToCheck => {
-      const allStillCompleted =
-        tasksToCheck.length > 0 &&
-        tasksToCheck.every(t => t.status === 'completed')
-      if (allStillCompleted) {
-        await resetTaskList(currentId)
-        this.#tasks = []
-        this.#hidden = true
+    const timer = this.#hideTimer
+    void listTasks(scheduledForTaskListId).then(tasksToCheck => {
+      if (this.#hideTimer !== timer) return
+      this.#hideTimer = null
+      if (getTaskListId() !== scheduledForTaskListId) return
+
+      const visibleTasks = tasksToCheck.filter(t => !t.metadata?._internal)
+      if (visibleTasks.length === 0 || visibleTasks.some(t => t.status !== 'completed')) {
+        void this.#fetch()
+        return
       }
+      this.#hidden = true
       this.#notify()
     })
   }
@@ -184,6 +193,7 @@ class TasksV2Store {
    * subsequent re-subscribe renders the last known state immediately.
    */
   #stop(): void {
+    this.#fetchSequence++
     this.#watcher?.close()
     this.#watcher = null
     this.#watchedDir = null
@@ -208,36 +218,51 @@ function getStore(): TasksV2Store {
 const NOOP = (): void => {}
 const NOOP_SUBSCRIBE = (): (() => void) => NOOP
 const NOOP_SNAPSHOT = (): undefined => undefined
+const NO_UNRESOLVED_IDS: ReadonlySet<string> = new Set()
+const EMPTY_UNRESOLVED_SNAPSHOT = () => NO_UNRESOLVED_IDS
+
+function useTaskStore(): TasksV2Store | null {
+  const teamContext = useAppState(s => s.teamContext)
+  const enabled = isTodoV2Enabled() && (!teamContext || isTeamLead(teamContext))
+  return enabled ? getStore() : null
+}
+
+/** Includes internal tasks, which can block visible work without appearing in the list. */
+export function useUnresolvedTaskIds(): ReadonlySet<string> {
+  const store = useTaskStore()
+  return useSyncExternalStore(
+    store?.subscribe ?? NOOP_SUBSCRIBE,
+    store?.getUnresolvedIds ?? EMPTY_UNRESOLVED_SNAPSHOT,
+  )
+}
 
 /**
  * Hook to get the current task list for the persistent UI display.
  * Returns tasks when TodoV2 is enabled, otherwise returns undefined.
  * All hook instances share a single file watcher via TasksV2Store.
- * Hides the list after 5 seconds if there are no open tasks.
+ * Hides the list after 5 seconds if there are no open tasks. Pass
+ * includeHidden for an explicitly expanded list.
  */
-export function useTasksV2(): Task[] | undefined {
-  const teamContext = useAppState(s => s.teamContext)
-
-  const enabled = isTodoV2Enabled() && (!teamContext || isTeamLead(teamContext))
-
-  const store = enabled ? getStore() : null
+export function useTasksV2(includeHidden = false): Task[] | undefined {
+  const store = useTaskStore()
 
   return useSyncExternalStore(
     store ? store.subscribe : NOOP_SUBSCRIBE,
-    store ? store.getSnapshot : NOOP_SNAPSHOT,
+    store ? (includeHidden ? store.getFullSnapshot : store.getSnapshot) : NOOP_SNAPSHOT,
   )
 }
 
 /**
  * Same as useTasksV2, plus collapses the expanded task view when the list
- * becomes hidden. Call this from exactly one always-mounted component (REPL)
- * so the collapse effect runs once instead of N× per consumer.
+ * becomes hidden. Returns the full list so the REPL can display it again
+ * when the user explicitly expands it.
  */
 export function useTasksV2WithCollapseEffect(): Task[] | undefined {
-  const tasks = useTasksV2()
+  const visibleTasks = useTasksV2()
+  const tasks = useTasksV2(true)
   const setAppState = useSetAppState()
 
-  const hidden = tasks === undefined
+  const hidden = visibleTasks === undefined
   useEffect(() => {
     if (!hidden) return
     setAppState(prev => {

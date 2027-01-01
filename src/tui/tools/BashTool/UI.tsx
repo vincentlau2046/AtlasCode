@@ -17,7 +17,7 @@ import { isEnvTruthy } from '../../../kernel/utils/envUtils.js';
 import { getDisplayPath } from '../../utils/file.js';
 import { isFullscreenEnvEnabled } from '../../utils/fullscreen.js';
 import type { ThemeName } from '../../utils/theme.js';
-import type { BashProgress, BashToolInput, Out } from './BashTool.js';
+import type { BashDisplayResult, BashProgress, BashToolInput } from './BashTool.js';
 import BashToolResultMessage from './BashToolResultMessage.js';
 import { extractBashCommentLabel } from './commentLabel.js';
 import { parseSedEditCommand } from './sedEditParser.js';
@@ -156,20 +156,22 @@ export function renderToolUseQueuedMessage(): React.ReactNode {
       <Text dimColor>Waiting…</Text>
     </MessageResponse>;
 }
-export function renderToolResultMessage(content: Out, progressMessagesForMessage: ProgressMessage<BashProgress>[], {
+export function renderToolResultMessage(content: BashDisplayResult, progressMessagesForMessage: ProgressMessage<BashProgress>[], {
   verbose,
+  isTranscriptMode,
   theme: _theme,
   tools: _tools,
   style: _style
 }: {
   verbose: boolean;
+  isTranscriptMode?: boolean;
   theme: ThemeName;
   tools: Tool[];
   style?: 'condensed';
 }): React.ReactNode {
   const lastProgress = progressMessagesForMessage.at(-1);
   const timeoutMs = lastProgress?.data?.timeoutMs;
-  return <BashToolResultMessage content={content} verbose={verbose} timeoutMs={timeoutMs} />;
+  return <BashToolResultMessage content={content} verbose={verbose || isTranscriptMode === true} timeoutMs={timeoutMs} />;
 }
 export function renderToolUseErrorMessage(result: ToolResultBlockParam['content'], {
   verbose,

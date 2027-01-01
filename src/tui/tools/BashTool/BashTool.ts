@@ -40,7 +40,7 @@ import { z } from 'zod/v4'
 import type { ToolResult } from '../../Tool.js'
 import { bashToolHasPermission, BashTool as EngineBashTool } from 'src/engine'
 import { getSimplePrompt } from './prompt.js'
-import { renderToolUseMessage } from './UI.js'
+import { renderToolResultMessage, renderToolUseErrorMessage, renderToolUseMessage } from './UI.js'
 import { BASH_TOOL_NAME } from '../../../kernel/tools/BashTool/toolName.js'
 
 const inputSchema = z.object({
@@ -84,15 +84,22 @@ export type BashToolInput = z.infer<typeof inputSchema>
 
 export type BashProgress = any
 
-export type Out = {
-  stdout: string
-  stderr: string
+const outputSchema = z.object({
+  stdout: z.string(),
+  stderr: z.string(),
+  exitCode: z.number().int().nullable().optional(),
+  interrupted: z.boolean().optional(),
+  isImage: z.boolean().optional(),
+  returnCodeInterpretation: z.string().nullable().optional(),
+  noOutputExpected: z.boolean().optional(),
+  backgroundTaskId: z.string().nullable().optional(),
+})
+
+export type BashDisplayResult = z.infer<typeof outputSchema>
+
+export type Out = BashDisplayResult & {
   exitCode: number | null
   interrupted: boolean
-  isImage?: boolean
-  returnCodeInterpretation?: string | null
-  noOutputExpected?: boolean
-  backgroundTaskId?: string | null
 }
 
 export const BashTool: any = {
@@ -100,6 +107,7 @@ export const BashTool: any = {
   searchHint: 'run shell commands via bash',
   maxResultSizeChars: 20_000,
   inputSchema: inputSchema,
+  outputSchema,
   isEnabled: () => true,
   isConcurrencySafe: () => false,
   isReadOnly: (input: BashToolInput) => EngineBashTool.isReadOnly(input),
@@ -150,6 +158,8 @@ export const BashTool: any = {
     )
   },
   renderToolUseMessage,
+  renderToolResultMessage,
+  renderToolUseErrorMessage,
   mapToolResultToToolResultBlockParam: EngineBashTool.mapToolResultToToolResultBlockParam,
   // 行为委托 engine 本体（duck 可选链语义 = 旧 any 三判守卫等价，delta ⑦）；
   // 尾 3 参（canUseTool/parentMessage/onProgress）旧体不消费（delta ⑩），不透传。

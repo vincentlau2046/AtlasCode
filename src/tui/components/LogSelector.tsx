@@ -1175,7 +1175,14 @@ export function LogSelector(t0) {
   }
   React.useEffect(t55, t56);
   if (logs.length === 0) {
-    return null;
+    return <Box flexDirection="column" paddingX={2}>
+      <Text bold color="suggestion">Resume Session</Text>
+      <Text dimColor>{showAllProjects ? 'No saved conversations in any project.' : 'No saved conversations in this project.'}</Text>
+      <Byline>
+        {onToggleAllProjects && <KeyboardShortcutHint shortcut="Ctrl+A" action={showAllProjects ? 'show this project' : 'show all projects'} />}
+        <KeyboardShortcutHint shortcut="Esc" action="back" />
+      </Byline>
+    </Box>;
   }
   if (viewMode === "preview" && previewLog && isResumeWithRenameEnabled) {
     let t57;

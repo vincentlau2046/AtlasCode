@@ -2,6 +2,9 @@ import { c as _c } from "react/compiler-runtime";
 import figures from 'figures';
 import * as React from 'react';
 import { useTerminalSize } from '../hooks/useTerminalSize.js';
+import { useUnresolvedTaskIds } from '../hooks/useTasksV2.js';
+import { compareTaskIds, getOpenTaskBlockers } from '../utils/taskReadiness.js';
+import { getTaskAppearance } from '../utils/taskAppearance.js';
 import { stringWidth } from '../../kernel/ink/stringWidth.js';
 import { Box, Text } from '../ink.js';
 import { useAppState } from '../state/AppState.js';
@@ -19,20 +22,13 @@ type Props = {
   isStandalone?: boolean;
 };
 const RECENT_COMPLETED_TTL_MS = 30_000;
-function byIdAsc(a: Task, b: Task): number {
-  const aNum = parseInt(a.id, 10);
-  const bNum = parseInt(b.id, 10);
-  if (!isNaN(aNum) && !isNaN(bNum)) {
-    return aNum - bNum;
-  }
-  return a.id.localeCompare(b.id);
-}
 export function TaskListV2({
   tasks,
   isStandalone = false
 }: Props): React.ReactNode {
   const teamContext = useAppState(s => s.teamContext);
   const appStateTasks = useAppState(s_0 => s_0.tasks);
+  const unresolvedTaskIds = useUnresolvedTaskIds();
   const [, forceUpdate] = React.useState(0);
   const {
     rows,
@@ -129,15 +125,14 @@ export function TaskListV2({
   const completedCount = count(tasks, t_3 => t_3.status === 'completed');
   const pendingCount = count(tasks, t_4 => t_4.status === 'pending');
   const inProgressCount = tasks.length - completedCount - pendingCount;
-  // Unresolved tasks (open or in_progress) block dependent tasks
-  const unresolvedTaskIds = new Set(tasks.filter(t_5 => t_5.status !== 'completed').map(t_6 => t_6.id));
+  const blockersByTask = new Map(tasks.map(task => [task.id, getOpenTaskBlockers(task, unresolvedTaskIds)]));
 
   // Check if we need to truncate
   const needsTruncation = tasks.length > maxDisplay;
   let visibleTasks: Task[];
   let hiddenTasks: Task[];
   if (needsTruncation) {
-    // Prioritize: recently completed (within 30s), in-progress, pending, older completed
+    // Keep active and ready work visible when there are fewer rows than tasks.
     const recentCompleted: Task[] = [];
     const olderCompleted: Task[] = [];
     for (const task of tasks.filter(t_7 => t_7.status === 'completed')) {
@@ -148,23 +143,18 @@ export function TaskListV2({
         olderCompleted.push(task);
       }
     }
-    recentCompleted.sort(byIdAsc);
-    olderCompleted.sort(byIdAsc);
-    const inProgress = tasks.filter(t_8 => t_8.status === 'in_progress').sort(byIdAsc);
-    const pending = tasks.filter(t_9 => t_9.status === 'pending').sort((a, b) => {
-      const aBlocked = a.blockedBy.some(id_1 => unresolvedTaskIds.has(id_1));
-      const bBlocked = b.blockedBy.some(id_2 => unresolvedTaskIds.has(id_2));
-      if (aBlocked !== bBlocked) {
-        return aBlocked ? 1 : -1;
-      }
-      return byIdAsc(a, b);
-    });
-    const prioritized = [...recentCompleted, ...inProgress, ...pending, ...olderCompleted];
+    recentCompleted.sort(compareTaskIds);
+    olderCompleted.sort(compareTaskIds);
+    const inProgress = tasks.filter(t_8 => t_8.status === 'in_progress').sort(compareTaskIds);
+    const pending = tasks.filter(task => task.status === 'pending').sort(compareTaskIds);
+    const ready = pending.filter(task => !blockersByTask.get(task.id)?.length);
+    const blocked = pending.filter(task => blockersByTask.get(task.id)?.length);
+    const prioritized = [...inProgress, ...ready, ...recentCompleted, ...blocked, ...olderCompleted];
     visibleTasks = prioritized.slice(0, maxDisplay);
     hiddenTasks = prioritized.slice(maxDisplay);
   } else {
     // No truncation needed — sort by ID for stable ordering
-    visibleTasks = [...tasks].sort(byIdAsc);
+    visibleTasks = [...tasks].sort(compareTaskIds);
     hiddenTasks = [];
   }
   let hiddenSummary = '';
@@ -185,7 +175,7 @@ export function TaskListV2({
     hiddenSummary = ` … +${parts.join(', ')}`;
   }
   const content = <>
-      {visibleTasks.map(task_0 => <TaskItem key={task_0.id} task={task_0} ownerColor={task_0.owner ? teammateColors[task_0.owner] : undefined} openBlockers={task_0.blockedBy.filter(id_3 => unresolvedTaskIds.has(id_3))} activity={task_0.owner ? teammateActivity[task_0.owner] : undefined} ownerActive={task_0.owner ? activeTeammates.has(task_0.owner) : false} columns={columns} />)}
+      {visibleTasks.map(task_0 => <TaskItem key={task_0.id} task={task_0} ownerColor={task_0.owner ? teammateColors[task_0.owner] : undefined} openBlockers={blockersByTask.get(task_0.id) ?? []} activity={task_0.owner ? teammateActivity[task_0.owner] : undefined} ownerActive={task_0.owner ? activeTeammates.has(task_0.owner) : false} columns={columns} />)}
       {maxDisplay > 0 && hiddenSummary && <Text dimColor>{hiddenSummary}</Text>}
     </>;
   if (isStandalone) {
@@ -217,28 +207,6 @@ type TaskItemProps = {
   ownerActive: boolean;
   columns: number;
 };
-function getTaskIcon(status: Task['status']): {
-  icon: string;
-  color: keyof Theme | undefined;
-} {
-  switch (status) {
-    case 'completed':
-      return {
-        icon: figures.tick,
-        color: 'success'
-      };
-    case 'in_progress':
-      return {
-        icon: figures.squareSmallFilled,
-        color: 'brand'
-      };
-    case 'pending':
-      return {
-        icon: figures.squareSmall,
-        color: undefined
-      };
-  }
-}
 function TaskItem(t0) {
   const $ = _c(37);
   const {
@@ -252,18 +220,7 @@ function TaskItem(t0) {
   const isCompleted = task.status === "completed";
   const isInProgress = task.status === "in_progress";
   const isBlocked = openBlockers.length > 0;
-  let t1;
-  if ($[0] !== task.status) {
-    t1 = getTaskIcon(task.status);
-    $[0] = task.status;
-    $[1] = t1;
-  } else {
-    t1 = $[1];
-  }
-  const {
-    icon,
-    color
-  } = t1;
+  const { icon, color } = getTaskAppearance(task.status, isBlocked);
   const showActivity = isInProgress && !isBlocked && activity;
   const showOwner = columns >= 60 && task.owner && ownerActive;
   let t2;

@@ -163,7 +163,6 @@ export const DEFAULT_BINDINGS: KeybindingBlock[] = [
       'ctrl+e': 'transcript:toggleShowAll',
       'ctrl+c': 'transcript:exit',
       escape: 'transcript:exit',
-      space: 'transcript:exit',
       // q — pager convention (less, tmux copy-mode). Transcript is a modal
       // reading view with no prompt, so q-as-literal-char has no owner.
       q: 'transcript:exit',

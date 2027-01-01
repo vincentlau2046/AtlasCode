@@ -138,7 +138,7 @@ export function SpinnerAnimationRow({
   const glimmerSpeed = mode === 'requesting' ? 50 : 200;
   // 0.1.64 G3：requesting 模式动词尾附省略号（对齐 Claude `Beboppin'…`）。
   // displayMessage 供宽度计算与渲染同源，不漂移；mode 转 responding 后自消。
-  const displayMessage = mode === 'requesting' ? message + '…' : message;
+  const displayMessage = message;
   // message is stable within a turn; stringWidth is expensive enough (Bun native
   // call per code point) to memoize explicitly across the 50ms loop.
   const glimmerMessageWidth = useMemo(() => stringWidth(displayMessage), [displayMessage]);

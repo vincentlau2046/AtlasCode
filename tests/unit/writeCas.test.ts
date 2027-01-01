@@ -27,6 +27,7 @@ import { executeToolUse, type PipelineDeps } from '../../src/engine/pipeline/too
 import type { Tool, ToolUseBlock } from '../../src/kernel/types/tools'
 import { WriteTool as fileWriteTool } from '../../src/engine/tools/files/fileWriteTool'
 import { EditTool as fileEditTool } from '../../src/engine/tools/files/fileEditTool'
+import { reviewWriteScope } from '../../src/engine/tools/files/reviewWriteEvidence.js'
 
 const sha = (s: string) => createHash('sha256').update(s, 'utf8').digest('hex')
 
@@ -133,6 +134,20 @@ describe('CD1a 写入 CAS（writeFileSyncAndFlush_DEPRECATED expectedPreSha256�
       }),
     ).toThrow(FileWriteConflictError)
     expect(readFileSync(f, 'utf8')).toBe('v1\n')
+  })
+
+  test('review write requires both the review version and the ordinary approval binding', () => {
+    const file = join(makeWs(), 'review.ts')
+    writeFileSync(file, 'original\n')
+    const evidence = { path: file, currentSha256: sha('original\n'), wrote: false, conflict: false }
+
+    reviewWriteScope.run(evidence, () => {
+      expect(() => writeTextContent(file, 'replacement\n', 'utf8', 'LF', false, {
+        expectedPreSha256: sha('outdated approval'),
+      }, true)).toThrow(FileWriteConflictError)
+    })
+    expect(evidence).toMatchObject({ wrote: false, conflict: true })
+    expect(readFileSync(file, 'utf8')).toBe('original\n')
   })
 })
 

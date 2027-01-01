@@ -63,6 +63,7 @@ import {
   type LineEndingType,
 } from './fileRead'
 import { fileReadCache } from './fileReadCache'
+import { getReviewWriteEvidence, readReviewFileHash } from './reviewWriteEvidence.js'
 
 export type File = {
   filename: string
@@ -143,6 +144,7 @@ export function writeTextContent(
   bom?: boolean,
   /** W47-CD CD1a：CAS 选项透传（两文件工具统一消费面）。 */
   cas?: { expectedPreSha256: string },
+  trackReviewWrite = false,
 ): void {
   let toWrite = content
   if (endings === 'CRLF') {
@@ -159,6 +161,7 @@ export function writeTextContent(
   writeFileSyncAndFlush_DEPRECATED(filePath, toWrite, {
     encoding,
     ...(cas !== undefined ? { expectedPreSha256: cas.expectedPreSha256 } : {}),
+    ...(trackReviewWrite ? { trackReviewWrite } : {}),
   })
 }
 
@@ -472,6 +475,7 @@ export function writeFileSyncAndFlush_DEPRECATED(
     mode?: number
     /** W47-CD CD1a：写入 CAS——失配抛 FileWriteConflictError（零写入）。 */
     expectedPreSha256?: string
+    trackReviewWrite?: boolean
   } = { encoding: 'utf-8' },
 ): void {
   const fs = getFsImplementation()
@@ -492,10 +496,22 @@ export function writeFileSyncAndFlush_DEPRECATED(
     // ENOENT (doesn't exist) or EINVAL (not a symlink) — keep targetPath = filePath
   }
 
+  const review = options.trackReviewWrite ? getReviewWriteEvidence(filePath, targetPath) : undefined
+  function validateReviewWrite(): void {
+    if (!review) return
+    const actual = resolve(targetPath) === review.path ? readReviewFileHash(review.path) : null
+    if (actual !== review.currentSha256 ||
+        (options.expectedPreSha256 !== undefined && actual !== options.expectedPreSha256)) {
+      review.conflict = true
+      throw new FileWriteConflictError(review.currentSha256, actual ?? 'unavailable')
+    }
+  }
+  validateReviewWrite()
+
   // W47-CD CD1a：写入 CAS（SDD §CD1a——temp 写/rename 前对 symlink-resolved
   // 实际字节（或 absent）重哈希；不匹配抛 FileWriteConflictError 零写入）。
   // 校验位在 symlink 解析后 = 校验实际写入目标，链接路径同样命中。
-  if (options.expectedPreSha256 !== undefined) {
+  if (options.expectedPreSha256 !== undefined && !review) {
     const actual = sha256TargetOrAbsent(targetPath)
     if (actual !== options.expectedPreSha256) {
       logForDebugging(
@@ -558,7 +574,12 @@ export function writeFileSyncAndFlush_DEPRECATED(
     // Atomic rename (on POSIX systems, this is atomic)
     // On Windows, this will overwrite the destination if it exists
     logForDebugging(`Renaming ${tempPath} to ${targetPath}`)
+    validateReviewWrite()
     fs.renameSync(tempPath, targetPath)
+    if (review) {
+      review.currentSha256 = createHash('sha256').update(Buffer.from(content, options.encoding)).digest('hex')
+      review.wrote = true
+    }
     logForDebugging(`File ${targetPath} written atomically`)
   } catch (atomicError) {
     logForDebugging(`Failed to write file atomically: ${atomicError}`, {
@@ -572,6 +593,8 @@ export function writeFileSyncAndFlush_DEPRECATED(
     } catch (cleanupError) {
       logForDebugging(`Failed to clean up temp file: ${cleanupError}`)
     }
+
+    if (review) throw atomicError
 
     // Fallback to non-atomic write
     logForDebugging(`Falling back to non-atomic write for ${targetPath}`)

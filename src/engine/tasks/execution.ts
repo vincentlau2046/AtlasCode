@@ -51,6 +51,7 @@ export type TaskExecutionRecord = {
   createdAt: string
   updatedAt: string
   result?: { final_status: 'completed' | 'failed'; revision_after: number }
+  interactive?: { outcome?: 'completed' | 'failed' | 'interrupted' }
 }
 
 export type BindTaskExecutionRequest = {
@@ -128,6 +129,11 @@ async function writeExecutionRecord(
   const tmpPath = `${path}.tmp`
   await writeFile(tmpPath, JSON.stringify(record))
   await rename(tmpPath, path)
+}
+
+/** Interactive execution records share storage and projection with headless v1 records. */
+export async function writeInteractiveExecutionRecord(storageId: string, record: TaskExecutionRecord): Promise<void> {
+  await writeExecutionRecord(storageId, record)
 }
 
 /** 执行记录列表（created_at 升序，同毫秒按 execution_id 定序；损坏 fail-closed 抛）。 */

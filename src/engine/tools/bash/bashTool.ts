@@ -209,6 +209,10 @@ export const BashTool: Tool = {
       input.timeout_ms ?? input.timeout ?? getDefaultTimeoutMs(),
       getMaxTimeoutMs(),
     )
+    const abortSignal = ctx.signal ?? ctx.abortController?.signal
+    if (abortSignal?.aborted) {
+      return { data: { stdout: '', stderr: '', exitCode: null, interrupted: true } }
+    }
 
     if (input.run_in_background) {
       // W-BGTASK-1（D2 统一注册）：后台支全权委托 backgroundTaskRegistry
@@ -231,14 +235,17 @@ export const BashTool: Tool = {
     }
 
     return await new Promise<ToolResult<Out>>(resolve => {
+      const ownProcessGroup = process.platform !== 'win32'
       const child = spawn('bash', ['-c', input.command], {
-        cwd: cwd,
+        cwd,
         env: process.env,
+        detached: ownProcessGroup,
         stdio: ['pipe', 'pipe', 'pipe'],
       })
       let stdout = ''
       let stderr = ''
-      let settled = false
+      let stopRequested = false
+      let spawnError: Error | undefined
 
       child.stdout.on('data', (d: Buffer) => {
         stdout += d.toString()
@@ -247,15 +254,41 @@ export const BashTool: Tool = {
         stderr += d.toString()
       })
 
-      const timer = setTimeout(() => {
-        child.kill('SIGTERM')
-      }, timeoutMs)
+      const stopForeground = (): void => {
+        if (stopRequested) return
+        stopRequested = true
+        try {
+          if (ownProcessGroup) {
+            // The foreground shell owns this process group, including commands
+            // it has started. The shell PID alone would leave them running.
+            if (child.pid !== undefined) process.kill(-child.pid, 'SIGKILL')
+          } else {
+            child.kill('SIGKILL')
+          }
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ESRCH') {
+            logForDebugging('[BASH] process termination error: ' + String(error))
+          }
+        }
+      }
+      const timer = setTimeout(stopForeground, timeoutMs)
+      abortSignal?.addEventListener('abort', stopForeground, { once: true })
+      if (abortSignal?.aborted) stopForeground()
 
-      child.on('close', (code: number | null, signal: string | null) => {
-        if (settled) return
-        settled = true
+      child.once('error', (err: Error) => {
+        if (child.pid === undefined) spawnError = err
+        logForDebugging('[BASH] child error: ' + err.message)
+      })
+      child.once('close', (code: number | null, signal: string | null) => {
         clearTimeout(timer)
-        const interrupted = signal !== null || (code !== null && code !== 0)
+        abortSignal?.removeEventListener('abort', stopForeground)
+        if (spawnError) {
+          resolve({
+            data: { stdout, stderr: 'Error: ' + spawnError.message, exitCode: 127, interrupted: false },
+          })
+          return
+        }
+        const interrupted = stopRequested || signal !== null
         logForDebugging(
           '[BASH] finished, exit=' + (code !== null ? String(code) : 'signal'),
         )
@@ -266,20 +299,6 @@ export const BashTool: Tool = {
             exitCode: code !== null ? code : (signal ? 1 : 0),
             interrupted: interrupted,
             noOutputExpected: false,
-          },
-        })
-      })
-      child.on('error', (err: Error) => {
-        if (settled) return
-        settled = true
-        clearTimeout(timer)
-        logForDebugging('[BASH] spawn error: ' + err.message)
-        resolve({
-          data: {
-            stdout: '',
-            stderr: 'Error: ' + err.message,
-            exitCode: 127,
-            interrupted: false,
           },
         })
       })

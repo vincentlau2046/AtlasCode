@@ -136,10 +136,10 @@ describe('call 同步 spawn（真 echo 进程）', () => {
     expect(Date.now() - t0).toBeLessThan(10_000)
   })
 
-  test('非零退出码真捕获（exit 3）', async () => {
+  test('普通非零退出保留退出码且标为非中断（exit 3）', async () => {
     const r = await BashTool.call({ command: 'exit 3' }, callCtx())
     expect(r.data.exitCode).toBe(3)
-    expect(r.data.interrupted).toBe(true) // 非 0 退出 = 中断语义支（逐字旧体）
+    expect(r.data.interrupted).toBe(false)
   })
 
   test('cwd 参数真生效（D-7 duck options.cwd）', async () => {

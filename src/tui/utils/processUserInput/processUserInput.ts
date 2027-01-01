@@ -79,6 +79,7 @@ export type ProcessUserInputBaseResult = {
   // Used by /discover to chain into the selected feature's command
   nextInput?: string
   submitNextInput?: boolean
+  taskTurn?: import('../taskTurns.js').TaskTurnRequest
 }
 
 export async function processUserInput({
@@ -279,6 +280,7 @@ export async function processUserInput({
       }),
     )
     result.shouldQuery = false
+    delete result.taskTurn
     return result
   }
 

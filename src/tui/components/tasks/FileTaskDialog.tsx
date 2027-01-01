@@ -8,11 +8,19 @@
  * This dialog is launched by the `/tasklist` slash command.
  */
 
-import React, { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
+import React, { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { watch, type FSWatcher } from 'node:fs'
+import { realpath } from 'node:fs/promises'
+import { getSessionId } from 'src/bootstrap'
+import type { TaskExecutionRecord } from 'src/engine'
+import { errorMessage } from 'src/shared'
 import {
+  getTask,
   getTaskListId,
+  getTasksDir,
   listTasks,
   onTasksUpdated,
+  readTaskListRevision,
   type Task,
   type TaskStatus,
 } from 'src/kernel/utils/tasks.js'
@@ -25,29 +33,19 @@ import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 import { Dialog } from '../design-system/Dialog.js'
 import { Byline } from '../design-system/Byline.js'
 import type { ExitState } from '../../hooks/useExitOnCtrlCDWithKeybindings.js'
+import { useTerminalSize } from '../../hooks/useTerminalSize.js'
+import { useSearchInput } from '../../hooks/useSearchInput.js'
+import { TaskForm, type TaskEditBase, type TaskText } from './TaskForm.js'
+import { getTaskAppearance } from '../../utils/taskAppearance.js'
+import { isLiveTaskTurn, listInteractiveTaskTurns, releaseFinishedTaskTurn, type TaskTurnRequest } from '../../utils/taskTurns.js'
 
 type StatusFilter = 'all' | TaskStatus
 
 interface Props {
   onDone: (result?: string, options?: { display?: CommandResultDisplay }) => void
-}
-
-/**
- * Colour for each task status badge, using Ink's built-in color names.
- */
-const STATUS_COLOR: Record<TaskStatus, string> = {
-  pending: 'yellow',
-  in_progress: 'green',
-  completed: 'dim',
-}
-
-/**
- * Icon for each task status badge.
- */
-const STATUS_ICON: Record<TaskStatus, string> = {
-  pending: '○',
-  in_progress: '◉',
-  completed: '✓',
+  onCompleteTask: (taskListId: string, taskId: string) => Promise<string | undefined>
+  onSaveTask: (taskListId: string, values: TaskText, editBase?: TaskEditBase) => Promise<string>
+  onRunTask: (request: TaskTurnRequest) => void
 }
 
 const FILTERS: StatusFilter[] = ['all', 'pending', 'in_progress', 'completed']
@@ -66,37 +64,195 @@ function statusLabel(status: TaskStatus): string {
   }
 }
 
-export function FileTaskDialog({ onDone }: Props): React.ReactNode {
+export function FileTaskDialog({ onDone, onCompleteTask, onSaveTask, onRunTask }: Props): React.ReactNode {
   // React Compiler does not support useState destructuring on a custom hook,
   // so we use plain union state.
   const [tasks, setTasks] = useState<Task[] | 'loading' | 'error'>('loading')
   const [filter, setFilter] = useState<StatusFilter>('all')
-  const [selectedIndex, setSelectedIndex] = useState(0)
-  const [detailTask, setDetailTask] = useState<Task | null>(null)
+  const [selectedId, setSelectedId] = useState<string | undefined>()
+  const [detailTaskId, setDetailTaskId] = useState<string | undefined>()
+  const [searching, setSearching] = useState(false)
+  const [appliedQuery, setAppliedQuery] = useState('')
+  const [editor, setEditor] = useState<{ editBase?: TaskEditBase }>()
+  const [run, setRun] = useState<{ request: TaskTurnRequest; task: Task }>()
+  const [executions, setExecutions] = useState<TaskExecutionRecord[]>()
+  const [taskListId] = useState(getTaskListId)
+  const [actionError, setActionError] = useState<string | undefined>()
+  const completing = useRef(false)
+  const openingEditor = useRef(false)
+  const refreshTasksRef = useRef<() => void>(() => {})
+  const { rows, columns } = useTerminalSize()
+  const { query, setQuery } = useSearchInput({
+    isActive: searching,
+    columns: Math.max(10, columns - 12),
+    backspaceExitsOnEmpty: false,
+    onExit: () => {
+      setAppliedQuery(query)
+      setSearching(false)
+      setSelectedId(undefined)
+    },
+    onCancel: () => {
+      setQuery(appliedQuery)
+      setSearching(false)
+    },
+  })
 
   // Register as modal overlay so parent keybindings are deactivated
-  ;(useRegisterOverlay as any)('file-task-dialog')
+  useRegisterOverlay('file-task-dialog', true)
 
-  // Load tasks on mount and subscribe to in-process updates
+  // Follow the list opened by this modal, including writes from outside the TUI.
   useEffect(() => {
-    void loadTasks().then(setTasks)
-    const unsub = onTasksUpdated(() => {
-      void loadTasks().then(setTasks)
-    })
-    return unsub
-  }, [])
+    let loadSequence = 0
+    let disposed = false
+    let watcher: FSWatcher | undefined
+    let timer: ReturnType<typeof setTimeout> | undefined
+    async function refreshTasks() {
+      const sequence = ++loadSequence
+      const [result, records] = await Promise.all([
+        loadTasks(taskListId),
+        listInteractiveTaskTurns(taskListId).catch(() => undefined),
+      ])
+      if (!disposed && sequence === loadSequence) setTasks(result)
+      if (!disposed && sequence === loadSequence) setExecutions(records)
+    }
+    function scheduleRefresh() {
+      if (disposed || timer) return
+      timer = setTimeout(() => {
+        timer = undefined
+        void refreshTasks()
+      }, 50)
+    }
+    function ensureWatcher() {
+      if (watcher) return
+      try {
+        watcher = watch(getTasksDir(taskListId), scheduleRefresh)
+        watcher.on('error', () => {
+          watcher?.close()
+          watcher = undefined
+        })
+        watcher.unref()
+      } catch {
+        // The polling fallback retries once the task directory exists.
+      }
+    }
+    refreshTasksRef.current = scheduleRefresh
+    ensureWatcher()
+    const unsubscribe = onTasksUpdated(scheduleRefresh)
+    const poll = setInterval(() => {
+      ensureWatcher()
+      scheduleRefresh()
+    }, 5000)
+    poll.unref()
+    void refreshTasks()
+    return () => {
+      disposed = true
+      clearTimeout(timer)
+      clearInterval(poll)
+      watcher?.close()
+      refreshTasksRef.current = () => {}
+      unsubscribe()
+    }
+  }, [taskListId])
 
-  // Filtered task list based on current filter tab
+  const completeTask = useCallback(async (taskId: string) => {
+    if (completing.current) return
+    completing.current = true
+    setActionError(undefined)
+    try {
+      setActionError(await onCompleteTask(taskListId, taskId))
+    } catch (error) {
+      setActionError(errorMessage(error))
+    } finally {
+      completing.current = false
+      refreshTasksRef.current()
+    }
+  }, [onCompleteTask, taskListId])
+
+  const openEditor = useCallback(async (taskId?: string) => {
+    if (openingEditor.current || completing.current) return
+    setActionError(undefined)
+    if (!taskId) {
+      setEditor({})
+      return
+    }
+    openingEditor.current = true
+    try {
+      const revision = await readTaskListRevision(taskListId)
+      const task = await getTask(taskListId, taskId)
+      if (!task) throw new Error('Task not found')
+      if (revision !== await readTaskListRevision(taskListId)) {
+        throw new Error('Task list changed. Open the editor again.')
+      }
+      setEditor({ editBase: { id: task.id, revision, subject: task.subject, description: task.description } })
+    } catch (error) {
+      setActionError(errorMessage(error))
+    } finally {
+      openingEditor.current = false
+    }
+  }, [taskListId])
+
+  const prepareRun = useCallback(async (taskId: string) => {
+    if (openingEditor.current || completing.current) return
+    openingEditor.current = true
+    setActionError(undefined)
+    try {
+      const sessionId = getSessionId()
+      const cwd = await realpath(process.cwd())
+      const revision = await readTaskListRevision(taskListId)
+      const current = await listTasks(taskListId)
+      const task = current.find(item => item.id === taskId)
+      if (!task || task.status !== 'pending' || task.owner) {
+        throw new Error('Choose an unclaimed, pending task.')
+      }
+      const blockers = current.filter(item => task.blockedBy.includes(item.id) && item.status !== 'completed')
+      if (blockers.length) throw new Error(`Task is blocked by ${blockers.map(item => `#${item.id}`).join(', ')}.`)
+      if (revision !== await readTaskListRevision(taskListId)) {
+        throw new Error('Task list changed. Review the task again.')
+      }
+      setRun({ task, request: { listId: taskListId, taskId, sessionId, cwd, revision, subject: task.subject, description: task.description } })
+    } catch (error) {
+      setActionError(errorMessage(error))
+    } finally {
+      openingEditor.current = false
+    }
+  }, [taskListId])
+
+  const activeQuery = searching ? query : appliedQuery
   const filteredTasks = useMemo(() => {
     if (tasks === 'loading' || tasks === 'error') return []
-    if (filter === 'all') return tasks
-    return tasks.filter(t => t.status === filter)
-  }, [tasks, filter])
+    const needle = activeQuery.trim().toLowerCase()
+    return tasks.filter(task =>
+      (filter === 'all' || task.status === filter) &&
+      (!needle || task.subject.toLowerCase().includes(needle) ||
+        task.id === needle.replace(/^#/, '')),
+    )
+  }, [tasks, filter, activeQuery])
 
-  // Re-clamp selectedIndex when filtered tasks change
-  useEffect(() => {
-    setSelectedIndex(prev => Math.min(prev, Math.max(0, filteredTasks.length - 1)))
-  }, [filteredTasks.length])
+  const selectedIndex = Math.max(0, filteredTasks.findIndex(task => task.id === selectedId))
+  const selectedTask = filteredTasks[selectedIndex]
+  const pageSize = Math.max(1, rows - 12)
+  const pageStart = Math.floor(selectedIndex / pageSize) * pageSize
+  const visibleTasks = filteredTasks.slice(pageStart, pageStart + pageSize)
+  const detailTask = Array.isArray(tasks) ? tasks.find(task => task.id === detailTaskId) : undefined
+  const lastExecution = executions?.findLast(record => record.taskId === detailTaskId)
+  const releasable = executions?.find(record => record.taskId === detailTaskId &&
+    record.owner === detailTask?.owner && record.interactive?.outcome && record.status !== 'running')
+  const releaseClaim = useCallback(async () => {
+    if (!releasable || completing.current) return
+    completing.current = true
+    setActionError(undefined)
+    try {
+      await releaseFinishedTaskTurn(taskListId, releasable.taskId, releasable.executionId)
+    } catch (error) {
+      setActionError(errorMessage(error))
+    } finally {
+      completing.current = false
+      refreshTasksRef.current()
+    }
+  }, [releasable, taskListId])
+  const unresolvedIds = useMemo(() => new Set(
+    Array.isArray(tasks) ? tasks.filter(task => task.status !== 'completed').map(task => task.id) : [],
+  ), [tasks])
 
   // Counts for the filter tabs
   const counts = useMemo(() => {
@@ -113,40 +269,64 @@ export function FileTaskDialog({ onDone }: Props): React.ReactNode {
   // Keyboard navigation
   useKeybindings(
     {
-      'confirm:previous': () => setSelectedIndex(prev =>
-        prev <= 0 ? filteredTasks.length - 1 : prev - 1,
-      ),
-      'confirm:next': () => setSelectedIndex(prev =>
-        prev >= filteredTasks.length - 1 ? 0 : prev + 1,
-      ),
-      'confirm:yes': () => {
-        if (filteredTasks[selectedIndex]) {
-          setDetailTask(filteredTasks[selectedIndex]!)
-        }
-      },
+      'confirm:previous': () => setSelectedId(filteredTasks.at(selectedIndex - 1)?.id),
+      'confirm:next': () => setSelectedId((filteredTasks[selectedIndex + 1] ?? filteredTasks[0])?.id),
+      'confirm:yes': () => setDetailTaskId(selectedTask?.id),
     },
-    { context: 'Confirmation', isActive: detailTask === null },
+    { context: 'Confirmation', isActive: !searching && !editor && !run && detailTaskId === undefined },
+  )
+  useKeybindings(
+    { 'confirm:yes': () => { if (run) onRunTask(run.request) } },
+    { context: 'Confirmation', isActive: !!run },
   )
 
   // Left arrow / Tab to toggle filter left
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
-      if (detailTask !== null) {
-        // Detail mode: Esc or left goes back to list
-        if (e.key === 'escape' || e.key === 'left') {
+      if (searching || editor || run || openingEditor.current) return
+      if (!e.ctrl && !e.meta && !e.superKey) {
+        const task = detailTaskId === undefined ? selectedTask : detailTask
+        if (e.key === 'r' && task) {
           e.preventDefault()
-          setDetailTask(null)
+          void prepareRun(task.id)
+          return
+        }
+        if (e.key === 'u' && releasable) {
+          e.preventDefault()
+          void releaseClaim()
+          return
+        }
+      }
+      if (detailTaskId !== undefined) {
+        if (e.key === 'left') {
+          e.preventDefault()
+          setDetailTaskId(undefined)
         }
         return
       }
-      // List mode
+      if (e.key === '/' && !e.ctrl && !e.meta) {
+        e.preventDefault()
+        setSearching(true)
+        return
+      }
+      if (!e.ctrl && !e.meta && !e.superKey && (e.key === 'a' || (e.key === 'e' && selectedTask))) {
+        e.preventDefault()
+        void openEditor(e.key === 'a' ? undefined : selectedTask?.id)
+        return
+      }
+      if (e.key === 'pageup' || e.key === 'pagedown') {
+        e.preventDefault()
+        const next = selectedIndex + (e.key === 'pageup' ? -pageSize : pageSize)
+        setSelectedId(filteredTasks[Math.max(0, Math.min(next, filteredTasks.length - 1))]?.id)
+        return
+      }
       if (e.key === 'left') {
         e.preventDefault()
         setFilter(prev => {
           const idx = FILTERS.indexOf(prev)
           return idx <= 0 ? FILTERS[FILTERS.length - 1]! : FILTERS[idx - 1]!
         })
-        setSelectedIndex(0)
+        setSelectedId(undefined)
       }
       if (e.key === 'right') {
         e.preventDefault()
@@ -154,32 +334,30 @@ export function FileTaskDialog({ onDone }: Props): React.ReactNode {
           const idx = FILTERS.indexOf(prev)
           return idx >= FILTERS.length - 1 ? FILTERS[0]! : FILTERS[idx + 1]!
         })
-        setSelectedIndex(0)
+        setSelectedId(undefined)
       }
       // 'x' to mark a pending/in-progress task as completed
-      if (e.key === 'x') {
-        const current = filteredTasks[selectedIndex]
-        if (current && current.status !== 'completed') {
+      if (e.key === 'x' && !e.ctrl && !e.meta && !e.superKey) {
+        if (selectedTask && selectedTask.status !== 'completed') {
           e.preventDefault()
-          // Optimistic: update local state immediately. The file write happens
-          // via the tool, not here — this is just TUI convenience for the user
-          // to signal completion. In practice the user would use TaskUpdate tool.
-          // We just show the intent; actual persistence is tool-mediated.
-          setTasks(prev => {
-            if (prev === 'loading' || prev === 'error') return prev
-            return prev.map(t =>
-              t.id === current.id ? { ...t, status: 'completed' as const } : t,
-            )
-          })
+          void completeTask(selectedTask.id)
         }
       }
     },
-    [detailTask, filteredTasks, selectedIndex],
+    [completeTask, detailTask, detailTaskId, editor, filteredTasks, openEditor, pageSize, prepareRun, releasable, releaseClaim, run, searching, selectedIndex, selectedTask],
   )
 
   const handleCancel = useCallback(() => {
+    if (run) {
+      setRun(undefined)
+      return
+    }
+    if (detailTaskId !== undefined) {
+      setDetailTaskId(undefined)
+      return
+    }
     onDone('File task list dismissed', { display: 'system' })
-  }, [onDone])
+  }, [detailTaskId, onDone, run])
 
   // Render filter tab bar
   const filterTabs = (
@@ -203,12 +381,38 @@ export function FileTaskDialog({ onDone }: Props): React.ReactNode {
     <KeyboardShortcutHint key="upDown" shortcut="↑/↓" action="select" />,
     <KeyboardShortcutHint key="leftRight" shortcut="←/→" action="filter" />,
     <KeyboardShortcutHint key="enter" shortcut="Enter" action="view" />,
+    <KeyboardShortcutHint key="search" shortcut="/" action="search" />,
+    <KeyboardShortcutHint key="complete" shortcut="x" action="complete" />,
+    <KeyboardShortcutHint key="add" shortcut="a" action="add" />,
+    <KeyboardShortcutHint key="edit" shortcut="e" action="edit" />,
+    <KeyboardShortcutHint key="run" shortcut="r" action="run" />,
     <KeyboardShortcutHint key="esc" shortcut="Esc" action="close" />,
   ]
 
   function renderInputGuide(exitState: ExitState): ReactNode {
     if (exitState.pending) {
       return <Text>Press {exitState.keyName} again to exit</Text>
+    }
+    if (searching) {
+      return <Byline><KeyboardShortcutHint shortcut="Enter" action="apply" /><KeyboardShortcutHint shortcut="Esc" action="cancel" /></Byline>
+    }
+    if (run) {
+      return <Byline><KeyboardShortcutHint shortcut="Enter" action="run" /><KeyboardShortcutHint shortcut="Esc" action="cancel" /></Byline>
+    }
+    if (detailTaskId !== undefined) {
+      return <Byline>
+        {detailTask?.status === 'pending' && !detailTask.owner && <KeyboardShortcutHint shortcut="r" action="run" />}
+        {releasable && <KeyboardShortcutHint shortcut="u" action="release finished run" />}
+        <KeyboardShortcutHint shortcut="Esc" action="back" />
+      </Byline>
+    }
+    if (columns <= 80) {
+      return (
+        <Box flexDirection="column">
+          <Text dimColor>↑/↓ select · ←/→ filter · Enter view</Text>
+          <Text dimColor>/ search · a add · e edit · r run · x complete · Esc close</Text>
+        </Box>
+      )
     }
     return <Byline>{actions}</Byline>
   }
@@ -217,19 +421,38 @@ export function FileTaskDialog({ onDone }: Props): React.ReactNode {
     <Box flexDirection="column" tabIndex={0} autoFocus onKeyDown={handleKeyDown}>
       <Dialog
         title="File tasks"
-        subtitle={filterTabs}
+        subtitle={editor || run ? undefined : filterTabs}
         onCancel={handleCancel}
+        isCancelActive={!searching && !editor}
+        hideInputGuide={!!editor}
         color="background"
         inputGuide={renderInputGuide}
       >
-        {detailTask !== null ? (
-          <TaskDetail
-            task={detailTask}
-            allTasks={
-              tasks === 'loading' || tasks === 'error' ? [] : tasks
+        {actionError && <Text color="error" wrap="truncate-end">Task action failed. {actionError}</Text>}
+        {editor ? <TaskForm
+          editBase={editor.editBase}
+          columns={Math.max(10, columns - 8)}
+          onClose={() => setEditor(undefined)}
+          onSave={async (values, editBase) => {
+            const id = await onSaveTask(taskListId, values, editBase)
+            refreshTasksRef.current()
+            setSelectedId(id)
+            if (!editBase) {
+              setFilter('all')
+              setAppliedQuery('')
+              setQuery('')
             }
-            onBack={() => setDetailTask(null)}
-          />
+          }}
+        /> : run ? (
+          <Box flexDirection="column">
+            <Text bold wrap="truncate-end">Run task #{run.task.id} · {run.task.subject}</Text>
+            {run.task.description && <Text dimColor>{run.task.description.split('\n').slice(0, Math.max(1, rows - 10)).join('\n')}</Text>}
+            <Text>Uses this session’s tools and permission mode. Mark complete after verification.</Text>
+          </Box>
+        ) : detailTaskId !== undefined ? (
+          detailTask && Array.isArray(tasks)
+            ? <TaskDetail task={detailTask} allTasks={tasks} execution={lastExecution} executionUnavailable={!executions} />
+            : <Text dimColor>Task #{detailTaskId} is no longer available.</Text>
         ) : tasks === 'loading' ? (
           <Text dimColor>Loading tasks...</Text>
         ) : tasks === 'error' ? (
@@ -237,23 +460,29 @@ export function FileTaskDialog({ onDone }: Props): React.ReactNode {
             <Text color="red">Failed to load tasks</Text>
             <Text dimColor>Check .atlas/tasks/ directory permissions</Text>
           </Box>
-        ) : filteredTasks.length === 0 ? (
-          <Box flexDirection="column">
-            <Text dimColor>
-              {filter === 'all'
-                ? 'No tasks yet. Use TaskCreate to add one.'
-                : `No ${statusLabel(filter)} tasks.`}
-            </Text>
-          </Box>
         ) : (
           <Box flexDirection="column">
-            {filteredTasks.map((task, i) => (
+            {(searching || appliedQuery) && (
+              <Text wrap="truncate-end" dimColor={!searching}>Search: {activeQuery || 'Type a title or #ID'}</Text>
+            )}
+            {filteredTasks.length === 0 && (
+              <Text dimColor>
+                {activeQuery.trim() ? 'No matching tasks.' : filter === 'all'
+                  ? 'No tasks yet. Use TaskCreate to add one.'
+                  : `No ${statusLabel(filter)} tasks.`}
+              </Text>
+            )}
+            {visibleTasks.map(task => (
               <TaskLine
                 key={task.id}
                 task={task}
-                isSelected={i === selectedIndex}
+                isSelected={task.id === selectedTask?.id}
+                blocked={task.status === 'pending' && task.blockedBy.some(id => unresolvedIds.has(id))}
               />
             ))}
+            {filteredTasks.length > pageSize && (
+              <Text dimColor>{pageStart + 1}–{pageStart + visibleTasks.length} of {filteredTasks.length} · PgUp/PgDn</Text>
+            )}
           </Box>
         )}
       </Dialog>
@@ -266,18 +495,21 @@ export function FileTaskDialog({ onDone }: Props): React.ReactNode {
 interface TaskLineProps {
   task: Task
   isSelected: boolean
+  blocked: boolean
 }
 
-function TaskLine({ task, isSelected }: TaskLineProps): React.ReactNode {
+function TaskLine({ task, isSelected, blocked }: TaskLineProps): React.ReactNode {
+  const { icon, color } = getTaskAppearance(task.status, blocked)
+  const label = blocked ? 'blocked' : statusLabel(task.status)
   return (
-    <Box>
-      <Text bold={isSelected} inverse={isSelected}>
+    <Box width="100%">
+      <Text bold={isSelected} inverse={isSelected} wrap="truncate-end">
         {' '}
-        <Text color={STATUS_COLOR[task.status]}>
-          {STATUS_ICON[task.status]}
+        <Text color={color}>
+          {icon}
         </Text>{' '}
-        <Text color={STATUS_COLOR[task.status]}>
-          {statusLabel(task.status).padEnd(12)}
+        <Text color={color}>
+          {label.padEnd(12)}
         </Text>
         #{task.id.padEnd(4)}
         {task.subject}
@@ -292,21 +524,31 @@ function TaskLine({ task, isSelected }: TaskLineProps): React.ReactNode {
 interface TaskDetailProps {
   task: Task
   allTasks: Task[]
-  onBack: () => void
+  execution?: TaskExecutionRecord
+  executionUnavailable: boolean
 }
 
-function TaskDetail({ task, allTasks, onBack }: TaskDetailProps): React.ReactNode {
+function TaskDetail({ task, allTasks, execution, executionUnavailable }: TaskDetailProps): React.ReactNode {
   // Resolve block/blockedBy task references by ID
   const blocking = allTasks.filter(t => task.blocks.includes(t.id))
   const blockedBy = allTasks.filter(t => task.blockedBy.includes(t.id))
+  const blocked = task.status === 'pending' && blockedBy.some(item => item.status !== 'completed')
+  const { icon, color } = getTaskAppearance(task.status, blocked)
+  const outcome = execution?.interactive?.outcome
+  const executionLabel = executionUnavailable ? 'Execution history unavailable'
+    : outcome === 'completed' ? 'Latest run finished'
+    : outcome === 'failed' || outcome === 'interrupted' ? `Latest run ${outcome}`
+    : execution && task.owner === execution.owner && isLiveTaskTurn(execution) ? 'Running in this Atlas instance'
+    : execution ? 'Run result needs verification'
+    : undefined
 
   return (
-    <Box flexDirection="column" onKeyDown={onBack}>
+    <Box flexDirection="column">
       <Box flexDirection="column" paddingX={1}>
         {/* Title line */}
         <Text bold>
-          <Text color={STATUS_COLOR[task.status]}>
-            {STATUS_ICON[task.status]}
+          <Text color={color}>
+            {icon}
           </Text>{' '}
           #{task.id} {task.subject}
         </Text>
@@ -314,8 +556,8 @@ function TaskDetail({ task, allTasks, onBack }: TaskDetailProps): React.ReactNod
         {/* Status badge */}
         <Text>
           Status:{' '}
-          <Text color={STATUS_COLOR[task.status]} bold>
-            {statusLabel(task.status)}
+          <Text color={color} bold>
+            {blocked ? 'blocked' : statusLabel(task.status)}
           </Text>
           {task.owner ? (
             <Text>
@@ -323,6 +565,8 @@ function TaskDetail({ task, allTasks, onBack }: TaskDetailProps): React.ReactNod
             </Text>
           ) : null}
         </Text>
+
+        {executionLabel && <Text dimColor>{executionLabel}</Text>}
 
         {/* Description */}
         {task.description ? (
@@ -340,7 +584,7 @@ function TaskDetail({ task, allTasks, onBack }: TaskDetailProps): React.ReactNod
             {blocking.map(b => (
               <Text key={b.id} dimColor>
                 {'  '}#{b.id} {b.subject}{' '}
-                <Text color={STATUS_COLOR[b.status]}>({statusLabel(b.status)})</Text>
+                <Text color={getTaskAppearance(b.status).color}>({statusLabel(b.status)})</Text>
               </Text>
             ))}
           </Box>
@@ -355,7 +599,7 @@ function TaskDetail({ task, allTasks, onBack }: TaskDetailProps): React.ReactNod
             {blockedBy.map(b => (
               <Text key={b.id} dimColor>
                 {'  '}#{b.id} {b.subject}{' '}
-                <Text color={STATUS_COLOR[b.status]}>({statusLabel(b.status)})</Text>
+                <Text color={getTaskAppearance(b.status).color}>({statusLabel(b.status)})</Text>
               </Text>
             ))}
           </Box>
@@ -376,12 +620,6 @@ function TaskDetail({ task, allTasks, onBack }: TaskDetailProps): React.ReactNod
         ) : null}
       </Box>
 
-      {/* Back hint */}
-      <Box marginTop={1}>
-        <Text dimColor>
-          Press <Text bold>Esc</Text> or <Text bold>←</Text> to go back
-        </Text>
-      </Box>
     </Box>
   )
 }
@@ -389,9 +627,8 @@ function TaskDetail({ task, allTasks, onBack }: TaskDetailProps): React.ReactNod
 /**
  * Load tasks from the file system.
  */
-async function loadTasks(): Promise<Task[] | 'error'> {
+async function loadTasks(taskListId: string): Promise<Task[] | 'error'> {
   try {
-    const taskListId = getTaskListId()
     const result = await listTasks(taskListId)
     // Sort: in_progress first, then pending, then completed (newest first)
     return result.sort((a, b) => {

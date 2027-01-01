@@ -122,6 +122,7 @@ export type LocalJSXCommandOnDone = (
     metaMessages?: string[]
     nextInput?: string
     submitNextInput?: boolean
+    taskTurn?: import('../utils/taskTurns.js').TaskTurnRequest
   },
 ) => void
 

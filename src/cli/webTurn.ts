@@ -11,6 +11,7 @@ export interface WebTurnFlags {
   askEndVersion?: string
   askConsumedVersion?: string
   turnRecordVersion?: string
+  turnSteerVersion?: string
 }
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -39,6 +40,7 @@ function binding(session_id: string, turn_id: string, run_id: string) {
 }
 
 type Bind = ReturnType<typeof binding>
+export type WebTurnBinding = Bind
 function paths(bind: Bind) {
   const root = join(process.env.ATLAS_CONFIG_DIR || join(homedir(), '.atlas'), 'turns-v1')
   const dir = join(root, createHash('sha256').update(JSON.stringify(bind)).digest('hex'))
@@ -59,6 +61,7 @@ export function startWebTurn(flags: WebTurnFlags, session: string,
   let sequence = 0
   let finished = false
   return {
+    binding: bind,
     async observe(ask_id: string, stage: AskStage, elapsed_ms: number, source_already_closed: boolean) {
       const emit = async (subtype: string, data: Record<string, unknown>) => {
         try {
@@ -94,7 +97,7 @@ export function startWebTurn(flags: WebTurnFlags, session: string,
 
 export function queryTurns(args: string[]) {
   if (args.length === 2 && args[0] === 'capabilities' && args[1] === '--json') {
-    return { v: 1, ask_diagnostic: 1, ask_end: 1, ask_consumed: 1, turn_record: 1 }
+    return { v: 1, ask_diagnostic: 1, ask_end: 1, ask_consumed: 1, turn_record: 1, turn_steer: 1 }
   }
   const opt = new Map<string, string>()
   const rest = args.slice(1).filter(x => x !== '--json')

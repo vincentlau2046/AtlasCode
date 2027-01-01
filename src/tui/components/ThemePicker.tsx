@@ -11,6 +11,7 @@ import { useAppState, useSetAppState } from '../state/AppState.js';
 import { gracefulShutdown } from '../utils/gracefulShutdown.js';
 import { updateSettingsForSource } from '../utils/settings/settings.js';
 import type { ThemeSetting } from '../utils/theme.js';
+import { getTaskAppearance } from '../utils/taskAppearance.js';
 import { Select } from './CustomSelect/index.js';
 import { Byline } from './design-system/Byline.js';
 import { KeyboardShortcutHint } from './design-system/KeyboardShortcutHint.js';
@@ -46,8 +47,9 @@ export function ThemePicker(t0) {
   const [theme] = useTheme();
   const themeSetting = useThemeSetting();
   const {
-    columns
+    columns, rows
   } = useTerminalSize();
+  const compactPreview = rows <= 20;
   let t6;
   if ($[0] === Symbol.for("react.memo_cache_sentinel")) {
     t6 = getColorModuleUnavailableReason();
@@ -267,16 +269,19 @@ export function ThemePicker(t0) {
   } else {
     t24 = $[41];
   }
-  let t25;
-  if ($[42] !== t19 || $[43] !== t24) {
-    t25 = <Box flexDirection="column" gap={1}>{t19}{t24}</Box>;
-    $[42] = t19;
-    $[43] = t24;
-    $[44] = t25;
-  } else {
-    t25 = $[44];
-  }
-  const content = t25;
+  const running = getTaskAppearance('in_progress');
+  const blocked = getTaskAppearance('pending', true);
+  const completed = getTaskAppearance('completed');
+  const content = <Box flexDirection="column" gap={compactPreview ? 0 : 1}>
+    {t19}
+    <Text wrap="truncate-end">
+      <Text color={running.color}>{running.icon} Running</Text>{' · '}
+      <Text color={blocked.color}>{blocked.icon} Blocked</Text>{' · '}
+      <Text color={completed.color}>{completed.icon} Done</Text>{' · '}
+      <Text color="permission">Approval</Text>
+    </Text>
+    {compactPreview ? t23 : t24}
+  </Box>;
   if (!showIntroText) {
     let t26;
     if ($[45] !== content) {

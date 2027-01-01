@@ -1175,6 +1175,8 @@ export {
   type AppState,
 } from './messaging'
 
+export { readReviewFileHash, reviewWriteScope, type ReviewWriteEvidence } from './tools/files/reviewWriteEvidence.js'
+
 // §8.56 S-D2（2026-09-26）：任务列表存储域（旧仓 utils/tasks.ts 848L 逐字
 // 随迁 + Todo 型面 18L；Task 四件套 + TodoWrite 消费面，门控槽 ⑯ isTodoV2；
 // zod→TS 型转录 / lockfile namespace 面 / getTeamsDir·uniq 域内本地 /
@@ -1240,6 +1242,12 @@ export {
   finalizeTaskExecution,
   setTaskExecutionEventsEnabled,
 } from './tasks'
+export {
+  listExecutionRecords,
+  readExecutionRecord,
+  writeInteractiveExecutionRecord,
+  type TaskExecutionRecord,
+} from './tasks/execution.js'
 
 // W46-CR CR0：run_event 发射门门面（--run-events-version 1 opt-in；
 // print.ts headless 启动期消费——SDD §CR0 锚 96eb0cad。runEvents 本体在

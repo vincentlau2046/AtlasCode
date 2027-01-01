@@ -78,7 +78,8 @@ export const TaskCreateTool = buildTool({
     return null
   },
   async call({ subject, description, activeForm, metadata }, context) {
-    const taskId = await createTask(getTaskListId(), {
+    const taskListId = getTaskListId()
+    const taskId = await createTask(taskListId, {
       subject,
       description,
       activeForm,
@@ -108,7 +109,8 @@ export const TaskCreateTool = buildTool({
     }
 
     if (blockingErrors.length > 0) {
-      await deleteTask(getTaskListId(), taskId)
+      const rolledBack = await deleteTask(taskListId, taskId)
+      if (!rolledBack) blockingErrors.push(`Could not confirm removal of rejected task #${taskId}.`)
       throw new Error(blockingErrors.join('\n'))
     }
 

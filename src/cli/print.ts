@@ -81,10 +81,12 @@
 import { randomUUID } from 'crypto'
 import { readFile } from 'node:fs/promises'
 import { join, resolve } from 'path'
+import { isSessionPersistenceDisabled } from '../bootstrap'
 // 0.1.120 件 2：USD 计费面首建（D1 解除）——src/cost 独立域（钉 i），
 // 模型名归一强复用 K1-B① stripProviderPrefix（在 pricing.ts 内）。
 import { computeCostUsd, resolvePricing, type PricingOverrides } from '../cost'
 import {
+  isEnvTruthy,
   type AssistantMessage,
   type Message,
   type PermissionDecision,
@@ -235,9 +237,17 @@ import { getPlansDirectory, peekPlanSlug } from '../engine/tools/plan'
 // 物理分立，红线 1「答案不写审批 stdin」结构性满足；审批面零触碰）。
 // W-P40-5：AskUserQuestion 路由核前置单支化（askRouting 单源——本文件
 // 仅存通道实例装配，问题载荷路由/EOF/显式模式 deny 面全部域内）。
-import { StreamJsonAskChannel, StreamJsonLineHub } from './askChannel'
+import { AskStreamClosedError, StreamJsonAskChannel, StreamJsonLineHub } from './askChannel'
 import { routeAskUserQuestion } from './askRouting'
 import { routePlanApproval } from './planRouting'
+import { finishReview, parseReviewRequest, prepareReview, reviewReceipt } from './webReview.js'
+import {
+  claimHistoryForkTarget,
+  HistoryForkError,
+  prepareHistoryFork,
+  verifyHistoryForkTarget,
+} from './historyFork.js'
+import { readReviewFileHash, reviewWriteScope, type ReviewWriteEvidence } from '../engine'
 import { parseTaskExecutionLaunchFlags } from './handlers/taskExecutionLaunch'
 import { resolveProjectConfigKey } from '../kernel/utils/configWriteCore.js'
 import {
@@ -296,8 +306,10 @@ import {
 // ── 选项面（dispatch 侧 program.args 映射 = S-C4 回填；本文件定契约）────
 
 import { checkWebTurnFlags, startWebTurn, type WebTurnFlags } from './webTurn'
+import { serializeTurnControl, TurnSteer, TurnSteerInput } from './turnSteer'
 
 export interface HeadlessOptions extends WebTurnFlags {
+  webReviewRequest?: string
   continue?: boolean
   resume?: string | boolean
   resumeSessionAt?: string
@@ -1414,11 +1426,74 @@ export async function runHeadless(
   inputPrompt: string | AsyncIterable<string>,
   options: HeadlessOptions,
 ): Promise<void> {
+  let historyFork: Awaited<ReturnType<typeof prepareHistoryFork>> | undefined
+  if (options.resumeSessionAt !== undefined) {
+    if (!options.resume) {
+      process.stderr.write('Error: history_node_fork:invalid_options (--resume-session-at requires --resume)\n')
+      process.exit(1)
+    }
+    const sourceId = options.resume
+    const targetId = options.customSessionId
+    if (
+      typeof sourceId !== 'string' || !validateUuidLocal(sourceId) ||
+      !targetId || !validateUuidLocal(targetId) || sourceId.toLowerCase() === targetId.toLowerCase() ||
+      !validateUuidLocal(options.resumeSessionAt) || options.forkSession !== true ||
+      options.continue || options.rewindFiles !== undefined ||
+      options.webReviewRequest !== undefined || options.taskExecutionVersion !== undefined ||
+      options.disablePersistence || isSessionPersistenceDisabled() ||
+      isEnvTruthy(process.env.ATLAS_SKIP_PROMPT_HISTORY) ||
+      (process.env.NODE_ENV === 'test' && !isEnvTruthy(process.env.TEST_ENABLE_SESSION_PERSISTENCE)) ||
+      getSettingsWithErrors().settings.cleanupPeriodDays === 0
+    ) {
+      process.stderr.write('Error: history_node_fork:invalid_options\n')
+      process.exitCode = 2
+      return
+    }
+    try {
+      historyFork = await prepareHistoryFork(sourceId, targetId, options.resumeSessionAt)
+    } catch (error) {
+      if (!(error instanceof HistoryForkError)) throw error
+      process.stderr.write(`Error: ${error.message}\n`)
+      process.exitCode = 2
+      return
+    }
+  }
+  const reviewRequest = options.webReviewRequest === undefined ? undefined : parseReviewRequest(options.webReviewRequest)
+  if (options.webReviewRequest !== undefined && (
+    !reviewRequest || typeof inputPrompt !== 'string' || !inputPrompt.trim() ||
+    options.outputFormat !== 'stream-json' || !options.verbose || options.continue ||
+    options.forkSession || options.resumeSessionAt || options.rewindFiles ||
+    options.taskExecutionVersion !== undefined
+  )) {
+    process.stderr.write('Error: invalid --web-review-request or incompatible invocation.\n')
+    process.exitCode = 2
+    return
+  }
   // W-PRT-1 格 1（0.1.140）：headless run 计时锚——result duration_ms 数据源
   //（schema 必填；旧实 runHeadless 零计时面缺席）。函数体首执行点。
   const headlessStartedAt = Date.now()
-  const trackTurn = checkWebTurnFlags(options, typeof inputPrompt === 'string')
+  const steerEnabled = options.turnSteerVersion !== undefined
+  if (steerEnabled && (
+    options.turnSteerVersion !== '1' || options.turnRecordVersion !== '1' ||
+    typeof inputPrompt !== 'string' || !inputPrompt.trim() ||
+    options.outputFormat !== 'stream-json' || !options.verbose ||
+    options.rewindFiles || reviewRequest
+  )) {
+    process.stderr.write('Error: invalid_turn_steer_options\n')
+    process.exitCode = 2
+    return
+  }
+  let trackTurn: boolean
+  try {
+    trackTurn = checkWebTurnFlags(options, typeof inputPrompt === 'string')
+  } catch (error) {
+    if (!steerEnabled) throw error
+    process.stderr.write('Error: invalid_turn_steer_options\n')
+    process.exitCode = 2
+    return
+  }
   let webTurn: ReturnType<typeof startWebTurn> | undefined
+  const steerInput = steerEnabled ? new TurnSteerInput() : undefined
   // N9-debug（user-e2e 1606 §7 项 6）：debug 面真 sink 初始化（幂等；
   // --debug/--debug-to-stderr/--debug-file 经 argv 扫描启用，未启用 = no-op）
   initDebugSink()
@@ -1528,10 +1603,6 @@ export async function runHeadless(
       await emitTaskExecutionEvent('running', launch.req.turnId)
     }
   }
-  if (options.resumeSessionAt && !options.resume) {
-    process.stderr.write(`Error: --resume-session-at requires --resume\n`)
-    process.exit(1)
-  }
   if (options.rewindFiles && !options.resume) {
     process.stderr.write(`Error: --rewind-files requires --resume\n`)
     process.exit(1)
@@ -1562,6 +1633,45 @@ export async function runHeadless(
       `Error: When using --print, --output-format=stream-json requires --verbose\n`,
     )
     process.exit(1)
+  }
+
+  const { structuredIO, consumesRealStdin } = createStructuredIO(inputPrompt, {
+    replayUserMessages: options.replayUserMessages,
+  })
+  if (options.outputFormat === 'stream-json') installStreamJsonStdoutGuard()
+
+  let reviewEvidence: ReviewWriteEvidence | undefined
+  let reviewConversation: Message[] | undefined
+  let reviewReceiptSent = false
+  const emitReviewReceipt = async (receipt: ReturnType<typeof reviewReceipt>): Promise<void> => {
+    if (reviewReceiptSent) return
+    reviewReceiptSent = true
+    if (reviewEvidence) reviewEvidence.settled = true
+    await structuredIO.write(receipt as unknown as StdoutMessage)
+  }
+  if (reviewRequest) {
+    let rejected = false
+    if (options.resume !== undefined) {
+      if (options.resume !== reviewRequest.session_id) {
+        rejected = true
+      } else {
+        try {
+          reviewConversation = await loadResumedMessages(options)
+          rejected = reviewConversation.length === 0 || !!findDeferredToolUseState(reviewConversation)
+        } catch {
+          rejected = true
+        }
+      }
+    }
+    const prepared = rejected
+      ? { receipt: reviewReceipt(reviewRequest, 'failed', null, null) }
+      : await prepareReview(reviewRequest, getSessionEnv().getSessionId(), process.cwd())
+    if ('receipt' in prepared) {
+      await emitReviewReceipt(prepared.receipt)
+      process.exitCode = 1
+      return
+    }
+    reviewEvidence = prepared.evidence
   }
 
   // W-ISS-C C1 格 1（#8①，issue #8）：--model 未知 ref fail-fast（组装前判，
@@ -1600,13 +1710,24 @@ export async function runHeadless(
     process.exit(1)
   }
 
-  const { structuredIO, consumesRealStdin } = createStructuredIO(inputPrompt, {
-    replayUserMessages: options.replayUserMessages,
-  })
-
-  // stream-json：安装 stdout 守卫（首条 structuredIO.write 之前）
-  if (options.outputFormat === 'stream-json') {
-    installStreamJsonStdoutGuard()
+  if (historyFork) {
+    try {
+      const reservation = await claimHistoryForkTarget(historyFork)
+      const { flushSessionStorage, processResumedConversation } = await import('../engine')
+      await processResumedConversation({
+        messages: historyFork.messages,
+        sessionId: historyFork.sourceId,
+      }, { forkSession: true, sessionIdOverride: options.customSessionId })
+      await flushSessionStorage()
+      await verifyHistoryForkTarget(historyFork, reservation)
+    } catch (error) {
+      const failure = error instanceof HistoryForkError && error.message === 'history_node_fork:target_exists'
+        ? error
+        : new HistoryForkError('target_unavailable')
+      process.stderr.write(`Error: ${failure.message}\n`)
+      process.exitCode = 2
+      return
+    }
   }
 
   // 0.1.129 C1（呈批书 §1，批复 @af5684e9）：stream-json 审批通道（opt-in）。
@@ -1621,12 +1742,12 @@ export async function runHeadless(
   // 审批面零触碰：StreamJsonApprovalChannel 代码零改，仅输入源换成 hub
   // 过滤视图（新组合 = 本卡新增面；单审批通道在役 = 无 hub 直连逐字不变）。
   const lineHub =
-    options.askChannel === 'stream-json'
+    steerInput ?? (options.askChannel === 'stream-json'
       ? new StreamJsonLineHub(process.stdin, line =>
           process.stderr.write(`${line}\n`),
         )
-      : undefined
-  const approvalChannel =
+      : undefined)
+  const rawApprovalChannel =
     options.approvalChannel === 'stream-json'
       ? new StreamJsonApprovalChannel({
           write: message =>
@@ -1645,14 +1766,14 @@ export async function runHeadless(
             rehashTargetDefault(pathDisplay, process.cwd()),
         })
       : undefined
-  const askChannel =
+  const rawAskChannel =
     options.askChannel === 'stream-json'
       ? new StreamJsonAskChannel({
           sourceClosed: () => lineHub?.closed ?? false,
           observe: async (...args) => { await webTurn?.observe(...args) },
           write: message =>
             structuredIO.write(message as unknown as StdoutMessage),
-          input: (lineHub as StreamJsonLineHub).view(['ask_user_response']),
+          input: lineHub!.view(['ask_user_response']),
         })
       : undefined
 
@@ -1793,6 +1914,22 @@ export async function runHeadless(
     )
   }
   const abortController = createAbortController()
+  const approvalChannel = steerInput && rawApprovalChannel
+    ? { requestApproval: serializeTurnControl(
+        (input: Parameters<StreamJsonApprovalChannel['requestApproval']>[0]) =>
+          rawApprovalChannel.requestApproval(input),
+        abortController.signal,
+        () => new ApprovalStreamClosedError(),
+      ) }
+    : rawApprovalChannel
+  const askChannel = steerInput && rawAskChannel
+    ? { requestAnswers: serializeTurnControl(
+        (input: Parameters<StreamJsonAskChannel['requestAnswers']>[0]) =>
+          rawAskChannel.requestAnswers(input),
+        abortController.signal,
+        () => new AskStreamClosedError(),
+      ) }
+    : rawAskChannel
   // S-C5 修波 B1：-p 支 SIGINT = abort 在途 query（旧 print.ts L961 sigintHandler
   // 核心支逐字：abort 后 agent loop 经 deps.signal 干净 unwind → runHeadless
   // 返回 → 进程自然退出）。旧 sigintHandler 附 gracefulShutdown(0)（持久化 +
@@ -2192,8 +2329,8 @@ export async function runHeadless(
   }
 
   // ── 初始消息（session 域 resume 面 + 首 prompt）──
-  let conversation: Message[] = []
-  if (typeof options.resume === 'string' || options.continue) {
+  let conversation: Message[] = historyFork?.messages ?? reviewConversation ?? []
+  if (!historyFork && reviewConversation === undefined && (typeof options.resume === 'string' || options.continue)) {
     conversation = await loadResumedMessages(options)
   }
   // P0-B（0405 core-2）：sessionId 捕获必须在 resume 块之后——loadResumedMessages
@@ -2204,6 +2341,14 @@ export async function runHeadless(
   if (trackTurn) {
     webTurn = startWebTurn(options, sessionId, event =>
       structuredIO.write(event as unknown as StdoutMessage))
+  }
+  const turnSteer = steerInput && webTurn
+    ? new TurnSteer(webTurn.binding, abortController.signal, event =>
+        structuredIO.write(event as unknown as StdoutMessage))
+    : undefined
+  const cancelTurnSteer = (): void => {
+    steerInput?.cancel()
+    turnSteer?.finish('turn_cancelled')
   }
   // #240（cli-debug P3）：基线行 ① session 启动（resume 块后捕获 =
   // switch 后 ID，与 result 事件 session_id 同语义）
@@ -2338,6 +2483,13 @@ export async function runHeadless(
     ...bundle.deps,
     // abortController 创建在 canUseTool 块（序依赖）：构建后赋值
     signal: abortController.signal,
+    ...(turnSteer ? {
+      turnSteer: {
+        take: () => turnSteer.take(makeUserMessage),
+        isCurrent: () => turnSteer.canApply(),
+        applied: messages => turnSteer.applied(messages),
+      },
+    } : {}),
     // 0.1.93b RF-T2 站点⑤ per-round flush（f4 §11/§12 批复 @98c7e34d）：
     // afterRound = loop round_end 后逐轮 awaited 钩子——回合内入队的 SDK 事件
     // （task_notification bookend 族）不再滞留至回合末 writeTurnOutputs 站点②。
@@ -2697,7 +2849,7 @@ export async function runHeadless(
     })
   const cronScheduler: CronScheduler = createCronScheduler({
     onFire: prompt => {
-      if (stdinClosed) return
+      if (stdinClosed || reviewRequest) return
       // S1 裁登记：旧仓此处 enqueue 带 isMeta:true + workload:WORKLOAD_CRON
       //（transcript 可见性 / 计费 QoS），新仓两字段裁（见头注 S-C5 S1 登记）。
       queuedUserTurns.push(prompt)
@@ -2743,6 +2895,12 @@ export async function runHeadless(
     // 幂等再挂（本支零 LLM 调用，干净退出）/ allow = 工具执行 + tool_result
     // （挂起解除，LLM 续跑）/ deny·ask = 既有 is_error 决策流逐字。
     const deferredState = findDeferredToolUseState(conversation)
+    if (turnSteer) {
+      if (abortController.signal.aborted) throw new Error('turn_cancelled')
+      abortController.signal.addEventListener('abort', cancelTurnSteer, { once: true })
+      await turnSteer.ready()
+      steerInput?.start(value => turnSteer.receive(value))
+    }
     let reSuspended = false
     if (deferredState) {
       const re = await reEvaluateDeferredToolCalls({
@@ -2763,6 +2921,7 @@ export async function runHeadless(
         void loopDeps.transcript.record(conversation)
       }
       if (re.suspended && re.deferred) {
+        turnSteer?.finish(abortController.signal.aborted ? 'turn_cancelled' : 'turn_settled')
         await writeDeferredSuspendResult(re.deferred, 0, conversation)
         reSuspended = true
       }
@@ -2778,8 +2937,24 @@ export async function runHeadless(
       await drainToOutput()
     } else {
       // ── 执行 + 输出（旧 runHeadlessStreaming 流式环 → 新引擎阻塞环 + 输出面）──
-      loopResult = await runTurn(conversation)
+      if (reviewRequest && reviewEvidence) {
+        const observed = readReviewFileHash(reviewEvidence.path)
+        if (observed !== reviewRequest.expected_sha256) {
+          await emitReviewReceipt(reviewReceipt(reviewRequest, observed === null ? 'failed' : 'stale', observed, observed))
+          throw new Error('Review target changed before the model started')
+        }
+        loopResult = await reviewWriteScope.run(reviewEvidence, () => runTurn(conversation))
+        await emitReviewReceipt(finishReview(reviewRequest, reviewEvidence,
+          loopResult.terminated && !loopResult.emptyTerminated && !loopResult.deferred && !abortController.signal.aborted))
+      } else {
+        loopResult = await runTurn(conversation)
+      }
       conversation = loopResult.messages
+      turnSteer?.finish(abortController.signal.aborted
+        ? 'turn_cancelled'
+        : (loopResult.terminated && !loopResult.emptyTerminated) || loopResult.deferred
+          ? 'turn_settled'
+          : 'turn_failed')
       if (loopResult.deferred) {
         // ── AD-45 0.1.52 ②：defer 挂起（pre-hook 'defer' 裁定）──
         // 挂起 result（subtype 'deferred'，非常面 result）+ 干净退出：
@@ -2924,7 +3099,15 @@ export async function runHeadless(
     // 最后收尾面；SIGINT abort unwind 也经此支（reason 同 TUI 正常退出）。
     await runHeadlessSessionEndHooks('prompt_input_exit')
   } catch (error) {
+    turnSteer?.finish(abortController.signal.aborted ? 'turn_cancelled' : 'turn_failed')
     cronScheduler.stop()
+    if (reviewRequest && reviewEvidence && !reviewReceiptSent) {
+      try {
+        await emitReviewReceipt(finishReview(reviewRequest, reviewEvidence, false))
+      } catch {
+        // The existing result path also handles an unavailable stdout peer.
+      }
+    }
     // #240（cli-debug P3）：基线行 ⑤ 运行错误（level=error 过级别门）
     logForDebugging(headlessErrorLine(error), { level: 'error' })
     // 旧仓错误 result 消息逐字面（error_during_execution + is_error +
@@ -3006,6 +3189,9 @@ export async function runHeadless(
     // 全 reason 覆盖的对齐；fail-open 不改写 exitCode）
     await runHeadlessSessionEndHooks('other')
     process.exitCode = 1
+  } finally {
+    abortController.signal.removeEventListener('abort', cancelTurnSteer)
+    steerInput?.close()
   }
   // W-ALLOWLIST-1：实例门出口卸载（try/catch 两支公共尾；挂载点见快照点位
   // 注释。此后进程继续走 MCP 终结/debug sink——无推理通道，卸载安全）。

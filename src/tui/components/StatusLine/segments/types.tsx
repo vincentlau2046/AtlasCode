@@ -17,6 +17,7 @@ export interface SegmentRenderContext {
   input: StatusLineCommandInputLike
   /** 可见终端宽度（columns） */
   width: number
+  modelWidth?: number
   /** 密度模式 */
   density: 'simple' | 'detailed'
   /** 消息数组（TokSegment 反算 tok/s 用） */

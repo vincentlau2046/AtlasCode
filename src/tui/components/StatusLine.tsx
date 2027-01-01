@@ -27,6 +27,7 @@ import { getCurrentWorktreeSession } from '../utils/worktree.js';
 import { isVimModeEnabled } from './PromptInput/utils.js';
 import { segmentRegistry, renderSegmentLine, type StatusLineCommandInputLike, type SegmentRenderContext } from './StatusLine/segments/index.js';
 import { getSimpleLine1, getDetailedLine1, getDetailedLine2, loadStatusLineConfig } from './StatusLine/segments/statusLineConfig.js';
+import { DEFAULT_SIMPLE_LINE1, DEFAULT_DETAILED_LINE1, type SegmentConfig } from './StatusLine/segments/types.js';
 import { getDensitySnapshot, subscribeToDensity, getHoverSnapshot, subscribeToHover, setHover, toggleDensity, type StatusLineDensity } from './StatusLine/segments/densityStore.js';
 import { useTerminalSize } from '../hooks/useTerminalSize.js';
 
@@ -41,6 +42,12 @@ function useTerminalWidthSafe(): number {
     return 80;
   }
 }
+
+const COMPACT_STATUS_LINE: SegmentConfig[] = [
+  { type: 'model' },
+  { type: 'permission-mode' },
+  { type: 'context-bar' },
+];
 
 /**
  * 从 StatusLineInner 已有的 ref/props 组装 SegmentRenderContext.input
@@ -372,6 +379,7 @@ function StatusLineInner({
   // 动态操作提示已移至右栏 PersistentFooterIndicator（与 effort 共用持久槽位）
   // 终端宽度（segment 响应式截断用）
   const termWidth = useTerminalWidthSafe();
+  let compact = false;
 
   // 通道 B 渲染：按密度装配 segment 行
   let channelBContent: React.ReactNode = null;
@@ -379,6 +387,9 @@ function StatusLineInner({
     const line1Configs = density === 'simple'
       ? getSimpleLine1()
       : getDetailedLine1();
+    const availableWidth = termWidth - 4 - paddingX * 2;
+    const defaultLine = line1Configs === DEFAULT_SIMPLE_LINE1 || line1Configs === DEFAULT_DETAILED_LINE1;
+    compact = availableWidth <= 76 && defaultLine;
     const line2Configs = density === 'detailed'
       ? getDetailedLine2()
       : null;
@@ -395,7 +406,11 @@ function StatusLineInner({
 
     channelBContent = <Box flexDirection="column">
       <Box flexDirection="row">
-        {renderSegmentLine(line1Configs, segCtx, segmentRegistry)}
+        {renderSegmentLine(
+          compact ? COMPACT_STATUS_LINE : line1Configs,
+          compact ? { ...segCtx, modelWidth: Math.max(8, availableWidth - 36) } : segCtx,
+          segmentRegistry,
+        )}
       </Box>
       {line2Configs && renderSegmentLine(line2Configs, segCtx, segmentRegistry)}
     </Box>;
@@ -410,7 +425,7 @@ function StatusLineInner({
   const handleClick = React.useCallback(() => toggleDensity(), []);
 
   // hover 时的右端提示（dim，随密度提示下一个动作；不暴露任何 slash 命令名）
-  const hoverHint = hovered && useChannelB
+  const hoverHint = hovered && useChannelB && !compact
     ? <Text dimColor>⌖ {density === 'simple' ? '展开视图' : '收起视图'}</Text>
     : null;
 

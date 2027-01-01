@@ -65,7 +65,7 @@ export async function streamRenderedMessages(messages: Message[], tools: Tools, 
 } = {}): Promise<void> {
   const renderChunk = (range: readonly [number, number]) => renderToAnsiString(<AppStateProvider>
         <StaticKeybindingProvider>
-          <Messages messages={messages} tools={tools} commands={[]} verbose={verbose} toolJSX={null} toolUseConfirmQueue={[]} inProgressToolUseIDs={new Set()} isMessageSelectorVisible={false} conversationId="export" screen="prompt" streamingToolUses={[]} showAllInTranscript={true} isLoading={false} renderRange={range} />
+          <Messages messages={messages} tools={tools} commands={[]} verbose={verbose} toolJSX={null} toolUseConfirmQueue={[]} inProgressToolUseIDs={new Set()} isMessageSelectorVisible={false} conversationId="export" screen="transcript" streamingToolUses={[]} showAllInTranscript isLoading={false} renderRange={range} includePreCompactHistory />
         </StaticKeybindingProvider>
       </AppStateProvider>, columns);
 
@@ -73,12 +73,12 @@ export async function streamRenderedMessages(messages: Message[], tools: Tools, 
   // see from here — normalize splits each Message into one NormalizedMessage
   // per content block (unbounded per message), collapse merges some back.
   // Ceiling is the exact normalize output count + chunkSize so the loop
-  // always reaches the empty slice where break fires (collapse only shrinks).
+  // covers all renderable slices, even when a whole slice draws no rows.
   let ceiling = chunkSize;
   for (const m of messages) ceiling += normalizedUpperBound(m);
   for (let offset = 0; offset < ceiling; offset += chunkSize) {
     const ansi = await renderChunk([offset, offset + chunkSize]);
-    if (stripAnsi(ansi).trim() === '') break;
+    if (stripAnsi(ansi).trim() === '') continue;
     await sink(ansi);
     onProgress?.(offset + chunkSize);
   }

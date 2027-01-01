@@ -197,7 +197,7 @@ export function SystemTextMessage(t0) {
     return t6;
   }
   const isStopHookSummary = message.subtype === "stop_hook_summary";
-  if (!isStopHookSummary && !verbose && message.level === "info") {
+  if (!isStopHookSummary && message.subtype !== "task_run_outcome" && !verbose && message.level === "info") {
     return null;
   }
   if (message.subtype === "api_error") {

@@ -413,10 +413,17 @@ async function updateTaskUnsafe(
   return updated
 }
 
+export class TaskEditConflictError extends Error {
+  constructor() {
+    super('Task list changed. Reopen the editor to load the latest task.')
+  }
+}
+
 export async function updateTask(
   taskListId: string,
   taskId: string,
   updates: Partial<Omit<Task, 'id'>>,
+  editBase?: { revision: number; subject: string; description: string },
 ): Promise<Task | null> {
   // Check existence before locking — proper-lockfile throws if the
   // target file doesn't exist, and we want a clean null result.
@@ -432,6 +439,18 @@ export async function updateTask(
   let release: (() => Promise<void>) | undefined
   try {
     release = await lockfile.lock(lockPath, LOCK_OPTIONS)
+    if (editBase) {
+      const revision = await readTaskListRevision(taskListId)
+      const current = await getTask(taskListId, taskId)
+      if (!current) return null
+      if (
+        revision !== editBase.revision ||
+        current.subject !== editBase.subject ||
+        current.description !== editBase.description
+      ) {
+        throw new TaskEditConflictError()
+      }
+    }
     const updated = await updateTaskUnsafe(taskListId, taskId, updates)
     if (!updated) {
       return null
@@ -441,6 +460,64 @@ export async function updateTask(
   } finally {
     await release?.()
   }
+}
+
+async function withTaskListLock<T>(taskListId: string, work: () => Promise<T>): Promise<T> {
+  const path = await ensureTaskListLockFile(taskListId)
+  const release = await lockfile.lock(path, LOCK_OPTIONS)
+  try {
+    return await work()
+  } finally {
+    await release()
+  }
+}
+
+/** Claim only reviewed, ready work. Reserve its execution evidence before changing the task. */
+export async function claimInteractiveTask(
+  taskListId: string,
+  taskId: string,
+  executionId: string,
+  expectedRevision: number,
+  recordStart: (task: Task) => Promise<void>,
+): Promise<Task> {
+  return withTaskListLock(taskListId, async () => {
+    const task = await getTask(taskListId, taskId)
+    if (!task) throw new Error('Task no longer exists.')
+    if (await readTaskListRevision(taskListId) !== expectedRevision) {
+      throw new Error('Task list changed. Review the task again.')
+    }
+    if (task.status !== 'pending' || task.owner) {
+      throw new Error('This task already has an owner or is no longer pending.')
+    }
+    const unresolved = new Set((await listTasks(taskListId)).filter(item => item.status !== 'completed').map(item => item.id))
+    const blockers = task.blockedBy.filter(id => unresolved.has(id))
+    if (blockers.length) throw new Error(`Task is blocked by ${blockers.map(id => `#${id}`).join(', ')}.`)
+
+    await recordStart(task)
+    await bumpTaskListRevisionLocked(taskListId)
+    const claimed = await updateTaskUnsafe(taskListId, taskId, { owner: executionId, status: 'in_progress' })
+    if (!claimed) throw new Error('Task was removed before it could be claimed.')
+    return claimed
+  })
+}
+
+/** Persist the execution result before releasing only its own claim. */
+export async function settleInteractiveTask(
+  taskListId: string,
+  taskId: string,
+  executionId: string,
+  recordEnd: (revision: number) => Promise<void>,
+): Promise<void> {
+  await withTaskListLock(taskListId, async () => {
+    await recordEnd(await readTaskListRevision(taskListId))
+    const current = await getTask(taskListId, taskId)
+    if (!current || current.owner !== executionId) return
+    await bumpTaskListRevisionLocked(taskListId)
+    await updateTaskUnsafe(taskListId, taskId, {
+      owner: undefined,
+      ...(current.status === 'in_progress' ? { status: 'pending' as const } : {}),
+    })
+  })
 }
 
 export async function deleteTask(

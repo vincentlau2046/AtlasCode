@@ -3681,7 +3681,11 @@ export async function doesMessageExistInSession(
 
 export async function getLastSessionLog(
   sessionId: UUID,
+  options?: { originalProjectOnly?: boolean },
 ): Promise<LogOption | null> {
+  const scopedPath = options?.originalProjectOnly
+    ? join(getProjectDir(getOriginalCwd()), `${sessionId}.jsonl`)
+    : undefined
   // Single read: load all session data at once instead of reading the file twice
   const {
     messages,
@@ -3695,7 +3699,7 @@ export async function getLastSessionLog(
     contentReplacements,
     contextCollapseCommits,
     contextCollapseSnapshot,
-  } = await loadSessionFile(sessionId)
+  } = await (scopedPath ? loadTranscriptFile(scopedPath) : loadSessionFile(sessionId))
   if (messages.size === 0) return null
   // Prime the shared session messages dedup cache (engine 域单一事实源，R7)
   // so recordTranscript (called after REPL mount on --resume) skips a second
@@ -3726,7 +3730,7 @@ export async function getLastSessionLog(
       customTitle,
       buildFileHistorySnapshotChain(fileHistorySnapshots, transcript),
       tag,
-      getTranscriptPathForSession(sessionId),
+      scopedPath ?? getTranscriptPathForSession(sessionId),
       buildAttributionSnapshotChain(attributionSnapshots, transcript),
       agentSetting,
       contentReplacements.get(sessionId) ?? [],
