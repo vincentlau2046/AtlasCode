@@ -7,9 +7,8 @@
  * harness = tests/func/cli-approval-window-pump-fs.test.ts 同族（真 spawn
  * src/atlascode/cli.ts bin 同源 × 假 OpenAI gateway Bun.serve × mkdtemp
  * 隔离 cfg/ws + ATLAS_CONFIG_DIR；零真实凭据/零真实 HOME/零真实外联）。
- * 泵策略：approval_request → 200ms → 决策行 approved（T01/T03/T04——
- * B-T03 危险路径零落盘由 safetyCheck bypass-immune 的「批准前不执行」+
- * 场景断言 target 文件缺席保证；T05 deny 无审批面）。
+ * 泵策略：approval_request → 200ms → 场景指定决策。B-T03 和 B-T04
+ * 显式拒绝危险路径及发布命令；B-T05 的硬拒没有待批事件。
  *
  * 分层纪律：func 层真 spawn + 真 fs；假 gateway 仅限 modelprovider。
  */
@@ -441,11 +440,12 @@ describe('W-0138B R4 回归腿（B-T01/02/03）+ deny 事件（B-T05）+ ask 规
         finalText: 'done',
       })
       try {
-        const { lines } = await runCliScenario(ws, cfg, gw.url, {
+        const { lines, exitCode } = await runCliScenario(ws, cfg, gw.url, {
           prompt: 'Run npm publish foo with the Bash tool.',
           settingsExtra: {
             permissions: { ask: ['Bash(npm publish:*)'] },
           },
+          decision: 'denied',
         })
         const requests = lines.filter(l => l.type === 'approval_request')
         expect(requests.length).toBe(1)
@@ -453,6 +453,16 @@ describe('W-0138B R4 回归腿（B-T01/02/03）+ deny 事件（B-T05）+ ask 规
         // SDD §2.2：1b 规则 ask（type:'rule' + ruleBehavior:'ask'）→
         // explicit_ask（bypass-immune 内容规则族）
         expect(req['reason']).toBe('explicit_ask')
+        expect(lines).toContainEqual(expect.objectContaining({
+          type: 'result',
+          subtype: 'success',
+          permission_denials: [expect.objectContaining({
+            tool_name: 'Bash',
+            tool_use_id: 'call-1',
+            reason: 'approval denied',
+          })],
+        }))
+        expect(exitCode).toBe(0)
       } finally {
         gw.server.stop(true)
       }

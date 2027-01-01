@@ -317,8 +317,9 @@ export async function runProbeStdio(
   const t = plan.transport
   const budgetMs = opts.totalBudgetMs ?? MCP_PROBE_TOTAL_BUDGET_MS
   const start = performance.now()
+  let deadlineFired = false
   const isDeadlineExceeded = (): boolean =>
-    performance.now() - start >= budgetMs
+    deadlineFired || performance.now() - start >= budgetMs
   const resources: ProbeResources = {}
   try {
     // spawn 即登记（finally 回收面；spawn error 经 client reportError 注入）
@@ -341,7 +342,11 @@ export async function runProbeStdio(
           p,
           new Promise<never>((_, reject) => {
             const ms = Math.max(0, budgetMs - (performance.now() - start))
-            timer = setTimeout(() => reject(new Error('probe deadline')), ms)
+            timer = setTimeout(() => {
+              // Timer rounding can fire just before the fractional clock cutoff.
+              deadlineFired = true
+              reject(new Error('probe deadline'))
+            }, ms)
           }),
         ])
       } finally {
